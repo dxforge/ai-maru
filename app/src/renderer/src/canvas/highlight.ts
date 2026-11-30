@@ -9,14 +9,67 @@ import { bundledThemes } from 'shiki/themes'
 const LIGHT_THEME = 'github-light'
 const DARK_THEME = 'github-dark-dimmed'
 
-// shiki 의 언어 id·alias 에 없는 흔한 확장자다.
-const EXTRA_EXTENSIONS: Record<string, string> = {
+// shiki 의 언어 id·alias 에 없는 흔한 확장자와, 확장자 없는 파일·점으로 시작하는 파일의 이름을 소문자로 적는다. 두 언어가
+// 함께 쓰는 확장자는 더 흔한 언어로 넣는다. `.h` 는 C 로, `.mm` 은 FreeMind 마인드맵(XML)보다 흔한 것으로 보이는
+// Objective-C++ 로 넣는다. 두 언어가 모두 흔한 확장자(`.m` 은 Objective-C·MATLAB, `.pl` 은 Perl·Prolog)는 넣지 않는다.
+// 하나로 고르면 다른 언어의 파일을 틀린 문법으로 칠하기 때문이다.
+export const EXTRA_EXTENSIONS: Record<string, string> = {
   h: 'c',
   hh: 'cpp',
   hpp: 'cpp',
   hxx: 'cpp',
   cc: 'cpp',
-  cxx: 'cpp'
+  cxx: 'cpp',
+  ino: 'cpp',
+  mm: 'objective-cpp',
+  rake: 'ruby',
+  gemspec: 'ruby',
+  ru: 'ruby',
+  rakefile: 'ruby',
+  gemfile: 'ruby',
+  guardfile: 'ruby',
+  podfile: 'ruby',
+  vagrantfile: 'ruby',
+  brewfile: 'ruby',
+  containerfile: 'docker',
+  gnumakefile: 'make',
+  mk: 'make',
+  jenkinsfile: 'groovy',
+  gradle: 'groovy',
+  pyi: 'python',
+  pyw: 'python',
+  pm: 'perl',
+  ex: 'elixir',
+  exs: 'elixir',
+  hrl: 'erlang',
+  ml: 'ocaml',
+  mli: 'ocaml',
+  fsx: 'fsharp',
+  fsi: 'fsharp',
+  cljs: 'clojure',
+  cljc: 'clojure',
+  edn: 'clojure',
+  el: 'emacs-lisp',
+  rkt: 'racket',
+  scm: 'scheme',
+  cr: 'crystal',
+  sol: 'solidity',
+  sv: 'system-verilog',
+  svh: 'system-verilog',
+  vhd: 'vhdl',
+  frag: 'glsl',
+  vert: 'glsl',
+  phtml: 'php',
+  htm: 'html',
+  svg: 'xml',
+  plist: 'xml',
+  xaml: 'xml',
+  csproj: 'xml',
+  j2: 'jinja',
+  patch: 'diff',
+  bib: 'bibtex',
+  env: 'dotenv',
+  '.env': 'dotenv'
 }
 
 const LANGUAGES = new Map<string, string>()
@@ -26,11 +79,15 @@ for (const l of bundledLanguagesInfo) {
 }
 for (const [ext, id] of Object.entries(EXTRA_EXTENSIONS)) LANGUAGES.set(ext, id)
 
+const DOCKER_PREFIXES = ['dockerfile.', 'containerfile.']
+
 export function languageFor(name: string): string | null {
   const lower = name.toLowerCase()
+  if (DOCKER_PREFIXES.some((p) => lower.startsWith(p)) && !lower.endsWith('.dockerignore'))
+    return 'docker'
   const dot = lower.lastIndexOf('.')
   const ext = dot > 0 ? lower.slice(dot + 1) : ''
-  return LANGUAGES.get(ext) ?? LANGUAGES.get(lower) ?? null
+  return LANGUAGES.get(ext) ?? LANGUAGES.get(lower) ?? (lower.startsWith('.env.') ? 'dotenv' : null)
 }
 
 /** 줄마다의 토큰을 줄바꿈으로 이은 HTML 로 만든다. 색은 `--shiki-light`·`--shiki-dark` 로 두고 CSS 가 고른다. */
