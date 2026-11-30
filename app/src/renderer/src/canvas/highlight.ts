@@ -9,14 +9,65 @@ import { bundledThemes } from 'shiki/themes'
 const LIGHT_THEME = 'github-light'
 const DARK_THEME = 'github-dark-dimmed'
 
-// shiki 의 언어 id·alias 에 없는 흔한 확장자다.
-const EXTRA_EXTENSIONS: Record<string, string> = {
+// shiki 의 언어 id·alias 에 없는 흔한 확장자와, 확장자 없는 파일·점으로 시작하는 파일의 소문자 이름이다. 두 언어가 함께
+// 쓰는 확장자(`.m` 은 Objective-C·MATLAB, `.pl` 은 Perl·Prolog)는 넣지 않는다.
+export const EXTRA_EXTENSIONS: Record<string, string> = {
   h: 'c',
   hh: 'cpp',
   hpp: 'cpp',
   hxx: 'cpp',
   cc: 'cpp',
-  cxx: 'cpp'
+  cxx: 'cpp',
+  ino: 'cpp',
+  mm: 'objective-cpp',
+  rake: 'ruby',
+  gemspec: 'ruby',
+  ru: 'ruby',
+  rakefile: 'ruby',
+  gemfile: 'ruby',
+  guardfile: 'ruby',
+  podfile: 'ruby',
+  vagrantfile: 'ruby',
+  brewfile: 'ruby',
+  containerfile: 'docker',
+  gnumakefile: 'make',
+  mk: 'make',
+  jenkinsfile: 'groovy',
+  gradle: 'groovy',
+  pyi: 'python',
+  pyw: 'python',
+  pm: 'perl',
+  ex: 'elixir',
+  exs: 'elixir',
+  hrl: 'erlang',
+  ml: 'ocaml',
+  mli: 'ocaml',
+  fsx: 'fsharp',
+  fsi: 'fsharp',
+  cljs: 'clojure',
+  cljc: 'clojure',
+  edn: 'clojure',
+  el: 'emacs-lisp',
+  rkt: 'racket',
+  scm: 'scheme',
+  cr: 'crystal',
+  sol: 'solidity',
+  sv: 'system-verilog',
+  svh: 'system-verilog',
+  vhd: 'vhdl',
+  frag: 'glsl',
+  vert: 'glsl',
+  phtml: 'php',
+  htm: 'html',
+  svg: 'xml',
+  plist: 'xml',
+  xaml: 'xml',
+  csproj: 'xml',
+  j2: 'jinja',
+  patch: 'diff',
+  bib: 'bibtex',
+  env: 'dotenv',
+  '.env': 'dotenv'
 }
 
 const LANGUAGES = new Map<string, string>()

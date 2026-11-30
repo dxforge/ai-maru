@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { highlightCode, languageFor, tokensHtml } from './highlight'
+import { bundledLanguages, bundledLanguagesInfo } from 'shiki/langs'
+import { EXTRA_EXTENSIONS, highlightCode, languageFor, tokensHtml } from './highlight'
 
 describe('languageFor', () => {
   it('확장자를 shiki 의 언어 id·alias 로 찾고, 대소문자를 가리지 않는다', () => {
@@ -23,6 +24,50 @@ describe('languageFor', () => {
     expect(languageFor('a.h')).toBe('c')
     expect(languageFor('a.hpp')).toBe('cpp')
     expect(languageFor('a.cc')).toBe('cpp')
+  })
+
+  it('shiki 에 없는 Ruby·다른 언어의 흔한 확장자와 확장자 없는 파일 이름도 고른다', () => {
+    const cases: [string, string][] = [
+      ['a.rake', 'ruby'],
+      ['a.gemspec', 'ruby'],
+      ['config.ru', 'ruby'],
+      ['Rakefile', 'ruby'],
+      ['Gemfile', 'ruby'],
+      ['Guardfile', 'ruby'],
+      ['Podfile', 'ruby'],
+      ['Containerfile', 'docker'],
+      ['GNUmakefile', 'make'],
+      ['Jenkinsfile', 'groovy'],
+      ['build.gradle', 'groovy'],
+      ['a.pyi', 'python'],
+      ['a.ex', 'elixir'],
+      ['a.mm', 'objective-cpp'],
+      ['.env', 'dotenv']
+    ]
+    for (const [name, lang] of cases) expect(languageFor(name), name).toBe(lang)
+  })
+
+  it('더한 표의 값은 모두 shiki 에 묶인 언어이고, 키는 shiki 의 id·alias 를 덮지 않는다', () => {
+    const shikiNames = new Set(bundledLanguagesInfo.flatMap((l) => [l.id, ...(l.aliases ?? [])]))
+    for (const [key, id] of Object.entries(EXTRA_EXTENSIONS)) {
+      expect(bundledLanguages, key).toHaveProperty(id)
+      expect(shikiNames.has(key), key).toBe(false)
+    }
+  })
+
+  it('두 언어가 함께 쓰는 확장자는 고르지 않는다', () => {
+    expect(languageFor('a.m')).toBeNull()
+    expect(languageFor('a.pl')).toBeNull()
+  })
+
+  it('표의 파일 이름 뒤에 다른 확장자가 붙으면 그 이름으로 고르지 않는다', () => {
+    expect(languageFor('Gemfile.lock')).toBeNull()
+    expect(languageFor('Podfile.lock')).toBeNull()
+  })
+
+  it('표의 키는 마크다운 코드 블록의 언어 이름으로도 찾는다', () => {
+    expect(languageFor('rakefile')).toBe('ruby')
+    expect(languageFor('patch')).toBe('diff')
   })
 
   it('확장자가 없으면 파일 이름으로 고르고, 모르면 null 이다', () => {
@@ -54,6 +99,10 @@ describe('highlightCode', () => {
     expect(html).toContain('--shiki-light:')
     expect(html).toContain('--shiki-dark:')
     expect(html).toContain('"&lt;"')
+  })
+
+  it('표로 찾은 언어도 shiki 가 그 문법을 읽어 강조한다', async () => {
+    expect(await highlightCode('task :default do\nend', 'Rakefile')).toContain('--shiki-light:')
   })
 
   it('모르는 언어면 null 이다', async () => {
