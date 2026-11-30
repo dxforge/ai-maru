@@ -79,18 +79,15 @@ for (const l of bundledLanguagesInfo) {
 }
 for (const [ext, id] of Object.entries(EXTRA_EXTENSIONS)) LANGUAGES.set(ext, id)
 
-// `.env.local`·`Dockerfile.dev` 처럼 접미사가 정해지지 않은 이름은 표의 키로 다 받을 수 없어 앞부분으로 고른다.
-const PREFIXES: [string, string][] = [
-  ['.env.', 'dotenv'],
-  ['dockerfile.', 'docker']
-]
+const DOCKER_PREFIXES = ['dockerfile.', 'containerfile.']
 
 export function languageFor(name: string): string | null {
   const lower = name.toLowerCase()
-  for (const [prefix, id] of PREFIXES) if (lower.startsWith(prefix)) return id
+  if (DOCKER_PREFIXES.some((p) => lower.startsWith(p)) && !lower.endsWith('.dockerignore'))
+    return 'docker'
   const dot = lower.lastIndexOf('.')
   const ext = dot > 0 ? lower.slice(dot + 1) : ''
-  return LANGUAGES.get(ext) ?? LANGUAGES.get(lower) ?? null
+  return LANGUAGES.get(ext) ?? LANGUAGES.get(lower) ?? (lower.startsWith('.env.') ? 'dotenv' : null)
 }
 
 /** 줄마다의 토큰을 줄바꿈으로 이은 HTML 로 만든다. 색은 `--shiki-light`·`--shiki-dark` 로 두고 CSS 가 고른다. */

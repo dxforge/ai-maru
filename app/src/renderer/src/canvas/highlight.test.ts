@@ -65,16 +65,38 @@ describe('languageFor', () => {
     expect(languageFor('Podfile.lock')).toBeNull()
   })
 
-  it('이름이 `.env.`·`dockerfile.` 로 시작하면 접미사와 상관없이 dotenv·docker 로 고른다', () => {
+  it('이름이 `.env.`·`dockerfile.`·`containerfile.` 로 시작하면 접미사로 언어를 못 찾아도 dotenv·docker 로 고른다', () => {
     const cases: [string, string][] = [
       ['.env.local', 'dotenv'],
       ['.env.example', 'dotenv'],
       ['.ENV.Production', 'dotenv'],
       ['Dockerfile.dev', 'docker'],
       ['dockerfile.prod', 'docker'],
-      ['Dockerfile.test.arm64', 'docker']
+      ['Dockerfile.test.arm64', 'docker'],
+      ['Containerfile.dev', 'docker']
     ]
     for (const [name, lang] of cases) expect(languageFor(name), name).toBe(lang)
+  })
+
+  it('`.env.` 뒤가 언어의 확장자면 그 언어로 고른다', () => {
+    const cases: [string, string][] = [
+      ['.env.json', 'json'],
+      ['.env.js', 'javascript'],
+      ['.env.yaml', 'yaml'],
+      ['.env.sh', 'shellscript']
+    ]
+    for (const [name, lang] of cases) expect(languageFor(name), name).toBe(lang)
+  })
+
+  it('`dockerfile.` 뒤가 언어의 확장자여도 docker 로 고른다', () => {
+    expect(languageFor('Dockerfile.go')).toBe('docker')
+    expect(languageFor('Dockerfile.python')).toBe('docker')
+    expect(languageFor('Containerfile.rb')).toBe('docker')
+  })
+
+  it('Dockerfile 별 `.dockerignore` 는 docker 로 고르지 않는다', () => {
+    expect(languageFor('Dockerfile.dockerignore')).toBeNull()
+    expect(languageFor('Dockerfile.dev.dockerignore')).toBeNull()
   })
 
   it('`.env`·`dockerfile` 로 시작해도 바로 뒤가 `.` 이 아니면 앞부분으로 고르지 않는다', () => {
