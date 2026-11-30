@@ -65,6 +65,23 @@ describe('languageFor', () => {
     expect(languageFor('Podfile.lock')).toBeNull()
   })
 
+  it('이름이 `.env.`·`dockerfile.` 로 시작하면 접미사와 상관없이 dotenv·docker 로 고른다', () => {
+    const cases: [string, string][] = [
+      ['.env.local', 'dotenv'],
+      ['.env.example', 'dotenv'],
+      ['.ENV.Production', 'dotenv'],
+      ['Dockerfile.dev', 'docker'],
+      ['dockerfile.prod', 'docker'],
+      ['Dockerfile.test.arm64', 'docker']
+    ]
+    for (const [name, lang] of cases) expect(languageFor(name), name).toBe(lang)
+  })
+
+  it('`.env`·`dockerfile` 로 시작해도 바로 뒤가 `.` 이 아니면 앞부분으로 고르지 않는다', () => {
+    expect(languageFor('.envrc')).toBeNull()
+    expect(languageFor('dockerfile_notes.txt')).toBeNull()
+  })
+
   it('표의 키는 마크다운 코드 블록의 언어 이름으로도 찾는다', () => {
     expect(languageFor('rakefile')).toBe('ruby')
     expect(languageFor('patch')).toBe('diff')

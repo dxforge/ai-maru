@@ -9,8 +9,10 @@ import { bundledThemes } from 'shiki/themes'
 const LIGHT_THEME = 'github-light'
 const DARK_THEME = 'github-dark-dimmed'
 
-// shiki 의 언어 id·alias 에 없는 흔한 확장자와, 확장자 없는 파일·점으로 시작하는 파일의 소문자 이름이다. 두 언어가 함께
-// 쓰는 확장자(`.m` 은 Objective-C·MATLAB, `.pl` 은 Perl·Prolog)는 넣지 않는다.
+// shiki 의 언어 id·alias 에 없는 흔한 확장자와, 확장자 없는 파일·점으로 시작하는 파일의 이름을 소문자로 적는다. 두 언어가
+// 함께 쓰는 확장자는 더 흔한 언어로 넣는다. `.h` 는 C 로, `.mm` 은 FreeMind 마인드맵(XML)보다 흔한 것으로 보이는
+// Objective-C++ 로 넣는다. 두 언어가 모두 흔한 확장자(`.m` 은 Objective-C·MATLAB, `.pl` 은 Perl·Prolog)는 넣지 않는다.
+// 하나로 고르면 다른 언어의 파일을 틀린 문법으로 칠하기 때문이다.
 export const EXTRA_EXTENSIONS: Record<string, string> = {
   h: 'c',
   hh: 'cpp',
@@ -77,8 +79,15 @@ for (const l of bundledLanguagesInfo) {
 }
 for (const [ext, id] of Object.entries(EXTRA_EXTENSIONS)) LANGUAGES.set(ext, id)
 
+// `.env.local`·`Dockerfile.dev` 처럼 접미사가 정해지지 않은 이름은 표의 키로 다 받을 수 없어 앞부분으로 고른다.
+const PREFIXES: [string, string][] = [
+  ['.env.', 'dotenv'],
+  ['dockerfile.', 'docker']
+]
+
 export function languageFor(name: string): string | null {
   const lower = name.toLowerCase()
+  for (const [prefix, id] of PREFIXES) if (lower.startsWith(prefix)) return id
   const dot = lower.lastIndexOf('.')
   const ext = dot > 0 ? lower.slice(dot + 1) : ''
   return LANGUAGES.get(ext) ?? LANGUAGES.get(lower) ?? null
