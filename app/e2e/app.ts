@@ -31,7 +31,7 @@ import electronPath from 'electron'
 import { encodeFrame } from '../src/main/frame'
 import { appSocketPath, foreground, killPtys, runDir } from '../src/main/pty'
 import { gitEnv } from '../src/main/test-repo-env'
-import type { CanvasMarkdown } from '../src/shared/canvas'
+import type { CanvasCode, CanvasMarkdown } from '../src/shared/canvas'
 import { PROTOCOL_VERSION, TAG_TEXT } from '../src/shared/protocol'
 import type { PtyOpen } from '../src/shared/pty'
 import { clampSidebarWidth, STATE_VERSIONS } from '../src/shared/screen'
@@ -116,7 +116,9 @@ export const expect = baseExpect.extend({
 export type Launched = { app: ElectronApplication; page: Page }
 
 export type CanvasItem =
-  CanvasMarkdown | { id: string; kind: 'image'; name: string; mime: string; svg: string }
+  | CanvasMarkdown
+  | CanvasCode
+  | { id: string; kind: 'image'; name: string; mime: string; svg: string }
 
 /** main 을 거치지 않고 renderer 에 문서를 보낸다. main 이 붙이는 cell 은 여기서 보낼 때 선택된 cell 로 붙인다. */
 export async function putCanvas(app: ElectronApplication, item: CanvasItem): Promise<void> {

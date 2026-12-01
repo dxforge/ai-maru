@@ -12,7 +12,7 @@ import { prefersDark } from '../colorScheme'
 import { HoverScrollbars } from '../overlayScroll'
 import CodeView from './CodeView.vue'
 
-const { doc } = defineProps<{ doc: CanvasEntry }>()
+const { doc, zoom } = defineProps<{ doc: CanvasEntry; zoom: number }>()
 const root = useTemplateRef<HTMLElement>('root')
 
 // 첫 묶음은 렌더할 때 넣는다. 카드를 펼치거나 넣은 뒤 `CardStream` 이 카드 자리를 재는 post watcher 가 이 컴포넌트의
@@ -140,13 +140,14 @@ onBeforeUnmount(reset)
     ref="root"
     class="markdown zoomable"
     :class="{ classic }"
+    :style="{ fontSize: `${zoom}em` }"
     @pointerover="hover"
     @click="follow"
   >
     <!-- eslint-disable-next-line vue/no-v-html -- MarkdownBody 가 낸 HTML 이다. lexing 한 묶음은 DOMPurify 로 걸렀고, 글자 묶음은 escape 했다 -->
     <div v-html="first" />
   </div>
-  <CodeView v-else-if="code" :key="code.id" :body="code" />
+  <CodeView v-else-if="code" :key="code.id" :body="code" :style="{ '--text-zoom': zoom }" />
   <!-- 같은 id 로 다른 이미지가 오면 `doc.url` 을 key 로 새 요소에 그린다. 앞 이미지에 붙인 확대·축소를 남기지 않기 위해서다.
        이미지 요소에도 `ref="root"` 를 다는 것은, `root` 가 바뀌면 `watch(root)` 의 `reset()` 이 앞 이미지에 씌운 스크롤바를
        해제하기 때문이다. -->

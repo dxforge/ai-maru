@@ -59,7 +59,9 @@ onBeforeUnmount(() => scrollbars.release())
 
 <style scoped>
 .code {
-  --code-line: calc(var(--text-2) * 1.5);
+  /* `--text-zoom` 은 `CanvasDoc` 이 주는 글자 배율이다. 줄 강조 띠의 자리도 `--code-line` 으로 재므로 배율을 따라간다. */
+  --code-text: calc(var(--text-2) * var(--text-zoom, 1));
+  --code-line: calc(var(--code-text) * 1.5);
   overflow-x: auto;
   background: var(--raised);
   border-radius: var(--radius-1);
@@ -82,7 +84,7 @@ onBeforeUnmount(() => scrollbars.release())
 pre {
   margin: 0;
   font:
-    var(--text-2) / var(--code-line) var(--font-mono),
+    var(--code-text) / var(--code-line) var(--font-mono),
     monospace;
 }
 

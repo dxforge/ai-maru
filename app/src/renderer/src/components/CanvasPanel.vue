@@ -45,6 +45,13 @@ watch(
   { flush: 'pre' }
 )
 
+const stream = useTemplateRef<{ keep(change: () => void): Promise<void> }>('stream')
+
+function zoom(key: string, scale: number): void {
+  if (stream.value) void stream.value.keep(() => canvas.setZoom(key, scale))
+  else canvas.setZoom(key, scale)
+}
+
 function onTransition(e: TransitionEvent): void {
   if (e.target === panel.value && e.propertyName === 'flex-basis') thaw()
 }
@@ -94,6 +101,7 @@ function onTransition(e: TransitionEvent): void {
     </header>
     <!-- 보기를 바꾸면 다시 만든다. 그대로 두면 새로 보이는 문서를 모두 방금 온 문서로 강조하기 때문이다. -->
     <CardStream
+      ref="stream"
       :key="canvas.shownKey.value"
       :items="canvas.shown.value"
       :expanded="canvas.expanded"
@@ -111,8 +119,12 @@ function onTransition(e: TransitionEvent): void {
           :name="canvas.nameOf(item.cell)"
         />{{ clockTime(item.at) }}</template
       >
-      <template #actions="{ item }"><DocActions :doc="item" /></template>
-      <template #body="{ item }"><CanvasDoc :doc="item" /></template>
+      <template #actions="{ item }"
+        ><DocActions :doc="item" :zoom="canvas.zoomOf(item.key)" @zoom="zoom(item.key, $event)"
+      /></template>
+      <template #body="{ item }"
+        ><CanvasDoc :doc="item" :zoom="canvas.zoomOf(item.key)"
+      /></template>
     </CardStream>
   </aside>
 </template>

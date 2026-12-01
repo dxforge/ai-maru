@@ -186,6 +186,31 @@ describe('createCanvas', () => {
     expect(c.expanded.has(k('a'))).toBe(true)
   })
 
+  it('글자 배율은 100% 에서 시작해 그 문서에만 걸리고, 접었다 펴거나 같은 id 로 다시 와도 잇는다', () => {
+    const c = createCanvas()
+    c.put(md('a', 'A'))
+    c.put(md('b', 'B'))
+    c.put({ ...md('a', 'A'), cell: 'c-b' })
+    expect(c.zoomOf(k('a'))).toBe(1)
+    c.setZoom(k('a'), 1.5)
+    expect([c.zoomOf(k('a')), c.zoomOf(k('b')), c.zoomOf(k('a', 'c-b'))]).toEqual([1.5, 1, 1])
+    c.expand(k('a'), false)
+    c.expand(k('a'), true)
+    c.put(md('a', 'A2'))
+    expect(c.zoomOf(k('a'))).toBe(1.5)
+    c.setZoom(k('a'), 1)
+    expect(c.zoomOf(k('a'))).toBe(1)
+  })
+
+  it('지운 문서의 글자 배율은 버려, 같은 id 로 다시 오면 100% 다', () => {
+    const c = createCanvas()
+    c.put(md('a', 'A'))
+    c.setZoom(k('a'), 2)
+    c.remove(k('a'))
+    c.put(md('a', 'A2'))
+    expect(c.zoomOf(k('a'))).toBe(1)
+  })
+
   it('여러 문서를 함께 펼치고, 모두 접기·모두 펼치기는 모든 문서를 접고 펼친다', () => {
     const c = createCanvas()
     c.choose('all')

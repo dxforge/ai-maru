@@ -84,6 +84,7 @@ export type Canvas = ReturnType<typeof createCanvas>
 export function createCanvas(now: () => number = Date.now) {
   const docs = ref<CanvasEntry[]>([])
   const expanded = reactive(new Set<string>())
+  const zooms = reactive(new Map<string, number>())
   const open = ref(false)
 
   // 붙잡은 동안(`hold(true)`) 온 문서는 목록에 넣지 않고 쌓아 둔다. 목록이 바뀌면 커서 아래의 버튼이 다른 문서의
@@ -229,6 +230,11 @@ export function createCanvas(now: () => number = Date.now) {
     release(docs.value[i])
     docs.value.splice(i, 1)
     expanded.delete(key)
+    zooms.delete(key)
+  }
+
+  function setZoom(key: string, scale: number): void {
+    zooms.set(key, scale)
   }
 
   function expand(key: string, on: boolean): void {
@@ -265,6 +271,8 @@ export function createCanvas(now: () => number = Date.now) {
     flush,
     remove,
     expand,
+    zoomOf: (key: string): number => zooms.get(key) ?? 1,
+    setZoom,
     expandAll: (): void => docs.value.filter(inView).forEach((d) => expanded.add(d.key)),
     collapseAll: (): void => docs.value.filter(inView).forEach((d) => expanded.delete(d.key)),
     close: (): void => setOpen(false),
