@@ -1,5 +1,5 @@
 import { computed, reactive, readonly, ref, shallowRef, toRaw } from 'vue'
-import type { CanvasItem, CanvasOwner } from '../../../shared/canvas'
+import { isMermaidPath, type CanvasItem, type CanvasOwner } from '../../../shared/canvas'
 import {
   cellLabel,
   focusedPane,
@@ -289,6 +289,7 @@ function release(entry: CanvasEntry): void {
 const bodies = new WeakMap<CanvasEntry, MarkdownBody>()
 const codeBodies = new WeakMap<CanvasEntry, CodeBody>()
 const sources = new WeakMap<CanvasEntry, DocSource>()
+const diagrams = new WeakSet<CanvasEntry>()
 
 export const CODE_WAIT_MS = 100
 
@@ -308,6 +309,14 @@ export function sourceOf(entry: CanvasEntry): DocSource | undefined {
 export function canCopy(entry: CanvasEntry): boolean {
   const source = sourceOf(entry)
   return source !== undefined && 'text' in source
+}
+
+/**
+ * 제목 줄의 글자 배율 버튼을 둘 문서인가. 이미지 문서와 mermaid 파일 문서는 내용이 그림뿐이라 글자 배율을 따르지 않는다.
+ * 그 크기는 그림의 zoom bar(`zoomBox.ts`)가 맡는다.
+ */
+export function canZoomText(entry: CanvasEntry): boolean {
+  return entry.kind !== 'image' && !diagrams.has(toRaw(entry))
 }
 
 export async function copyOf(
@@ -340,6 +349,7 @@ function toEntry(item: CanvasItem, at: number): CanvasEntry {
     const entry: CanvasEntry = { id: item.id, kind: 'markdown', title, at, ...owner }
     bodies.set(entry, new MarkdownBody(parts))
     sources.set(entry, docSource(item, heading))
+    if (item.path && isMermaidPath(item.path)) diagrams.add(entry)
     return entry
   }
   if (item.kind === 'code') {

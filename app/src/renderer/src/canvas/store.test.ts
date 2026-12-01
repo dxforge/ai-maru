@@ -6,6 +6,7 @@ import { CodeBody } from './code'
 import { MarkdownBody } from './markdown'
 import {
   bodyOf,
+  canZoomText,
   clockTime,
   CODE_WAIT_MS,
   codeBodyOf,
@@ -360,6 +361,28 @@ describe('복사·저장할 내용', () => {
       path: '/r/f.mmd'
     })
     expect(await copyOf(docOf(c, '/r/f.mmd')!)).toEqual({ text: 'graph LR\n' })
+  })
+
+  it('글자 배율 버튼은 마크다운·코드 문서에 두고, 이미지와 mermaid 파일 문서에는 두지 않는다', async () => {
+    const c = createCanvas()
+    c.put(md('m', '# 제목\n'))
+    c.put({
+      id: '/r/f.mmd',
+      kind: 'markdown',
+      text: '```mermaid\ngraph LR\n```\n',
+      path: '/r/f.mmd'
+    })
+    c.put({ id: '/r/n.md', kind: 'markdown', text: '```mermaid\ngraph LR\n```\n', path: '/r/n.md' })
+    c.put({ id: 'c', kind: 'code', name: 'a.ts', text: 'a\n' })
+    c.put({ id: 'i', kind: 'image', name: 'p', mime: 'image/png', bytes: new Uint8Array([1]) })
+    await vi.waitFor(() => expect(docOf(c, 'c')).toBeDefined())
+    expect(['m', '/r/f.mmd', '/r/n.md', 'c', 'i'].map((id) => canZoomText(docOf(c, id)!))).toEqual([
+      true,
+      false,
+      true,
+      true,
+      false
+    ])
   })
 
   it('이미지는 복사하지 않고, 받은 바이트를 그대로 저장한다', async () => {

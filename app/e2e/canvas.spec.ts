@@ -2075,7 +2075,7 @@ test('마크다운 문서의 제목 줄 버튼으로 본문 글자를 키우면 
   expect(await fontSize(p)).toBeCloseTo(base.p * 0.9, 1)
 })
 
-test('코드 뷰도 제목 줄 버튼으로 글자를 키우고, 줄 강조 띠는 커진 줄을 따라가며, 이미지 문서에는 글자 배율 버튼이 없다', async ({
+test('코드 뷰도 제목 줄 버튼으로 글자를 키우고, 줄 강조 띠는 커진 줄을 따라가며, 이미지·mermaid 파일 문서에는 글자 배율 버튼이 없다', async ({
   launch
 }) => {
   const { app, page } = await launch()
@@ -2117,6 +2117,18 @@ test('코드 뷰도 제목 줄 버튼으로 글자를 키우고, 줄 강조 띠�
   await showTools(card(page, 'i'))
   await expect(card(page, 'i').locator('.row .save')).toBeVisible()
   await expect(zoomButton(page, 'i', 'Zoom in')).toHaveCount(0)
+
+  await leavePanel(page)
+  await putCanvas(app, {
+    id: 'f',
+    kind: 'markdown',
+    text: mermaid('flowchart LR\n  A --> B'),
+    path: '/Users/me/flow.mmd'
+  })
+  await expect(card(page, 'f')).toHaveCount(1)
+  await showTools(card(page, 'f'))
+  await expect(card(page, 'f').locator('.row .save')).toBeVisible()
+  await expect(zoomButton(page, 'f', 'Zoom in')).toHaveCount(0)
 })
 
 test('제목 줄 버튼으로 글자 배율을 바꿔도 Canvas 맨 윗줄에 보이던 글이 그 자리에 남는다', async ({

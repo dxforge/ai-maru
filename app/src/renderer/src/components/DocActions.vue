@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Check, Copy, Download } from '@lucide/vue'
 import { onBeforeUnmount, ref } from 'vue'
-import { canCopy, copyOf, fileOf, type CanvasEntry } from '../canvas/store'
+import { canCopy, canZoomText, copyOf, fileOf, type CanvasEntry } from '../canvas/store'
 import { stepZoom, zoomLabel } from '../canvas/zoom'
 import { COPIED_MS } from '../canvas/zoomBox'
 
@@ -43,7 +43,7 @@ onBeforeUnmount(() => clearTimeout(timer))
 </script>
 
 <template>
-  <span v-if="doc.kind !== 'image'" class="zoom">
+  <span v-if="canZoomText(doc)" class="zoom">
     <button
       v-tooltip="'Zoom out'"
       class="zoom-out"
