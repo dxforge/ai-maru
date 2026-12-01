@@ -27,26 +27,28 @@ export async function fullHtml(body: Pick<MarkdownBody, 'length' | 'html'>): Pro
 
 /**
  * 첫 묶음을 감싼 요소 하나만 든 `el` 에 `body` 의 나머지 묶음을 task 마다 하나씩 붙인다. 묶음을 붙일 때마다 그 HTML 로
- * `added` 를 부른다. 돌려준 함수를 부르면 더 붙이지 않는다.
+ * `added` 를 부른다. 돌려준 `stop` 을 부르면 더 붙이지 않는다.
  *
  * 화면 밖 묶음은 그리지 않는다. 그래야 묶음을 붙일 때마다 Chrome 이 프레임마다 하는 일이 문서 크기만큼 늘지 않기
  * 때문이다. 아직 그린 적 없는 묶음의 높이는 첫 묶음의 높이를 그 HTML 길이로 나눈 값에 그 묶음의 HTML 길이를 곱해
  * 어림한다. 이 값은 첫 묶음의 높이가 바뀔 때마다 다시 잰다. 한 번만 재면 Canvas 가 열리며 폭이 바뀌는 중에 잰 값이
- * 남기 때문이다.
+ * 남기 때문이다. 돌려준 `measure` 는 그 값을 바로 다시 잰다. 첫 묶음의 글자 크기를 바꾼 쪽은 스크롤을 맞추기 전에
+ * `measure` 를 부른다. ResizeObserver 는 다음 프레임에 재기 때문이다. 스크롤을 먼저 맞추면 그 뒤에 화면 밖 묶음의 높이가
+ * 바뀌어 맞춘 자리가 밀린다.
  */
 export function fillBody(
   el: HTMLElement,
   body: Pick<MarkdownBody, 'length' | 'html'>,
   added?: (html: string) => void
-): () => void {
+): { stop(): void; measure(): void } {
   let stopped = false
   // 첫 묶음의 HTML 이 비면(문서 머리가 HTML 주석이나 링크 참조 정의뿐이면) 어림할 기준이 없으므로 화면 밖 묶음도 그린다.
   const first = body.length > 1 ? body.html(0).length : 0
-  const resize = new ResizeObserver(([e]) => {
-    // 첫 묶음이 보이지 않아 높이가 0 이면 앞서 잰 값을 그대로 둔다.
-    if (e!.contentRect.height)
-      el.style.setProperty(CHAR_HEIGHT, `${e!.contentRect.height / first}px`)
-  })
+  // 첫 묶음이 보이지 않아 높이가 0 이면 앞서 잰 값을 그대로 둔다.
+  const set = (height: number): void => {
+    if (height) el.style.setProperty(CHAR_HEIGHT, `${height / first}px`)
+  }
+  const resize = new ResizeObserver(([e]) => set(e!.contentRect.height))
   if (first) resize.observe(el.firstElementChild!)
   void (async () => {
     for (let i = 1; i < body.length; i++) {
@@ -60,8 +62,13 @@ export function fillBody(
       added?.(html)
     }
   })()
-  return () => {
-    stopped = true
-    resize.disconnect()
+  return {
+    stop() {
+      stopped = true
+      resize.disconnect()
+    },
+    measure() {
+      if (first && !stopped) set(el.firstElementChild!.getBoundingClientRect().height)
+    }
   }
 }

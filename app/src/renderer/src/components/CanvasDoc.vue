@@ -23,11 +23,11 @@ const body = computed(() => bodyOf(doc))
 const first = computed(() => body.value?.html(0) ?? '')
 const code = computed(() => codeBodyOf(doc))
 // 요소가 바뀌거나 사라지면(같은 id 로 이미지가 오면 이 컴포넌트는 남고 요소가 이미지 요소로 바뀐다) 앞 요소에 붙이던 것을 멈춘다.
-let stop: (() => void) | undefined
+let fill: ReturnType<typeof fillBody> | undefined
 let blocks: BlockHighlighter | undefined
 function reset(): void {
-  stop?.()
-  stop = undefined
+  fill?.stop()
+  fill = undefined
   blocks?.stop()
   blocks = undefined
   waiting = undefined
@@ -42,8 +42,14 @@ watch(
     if (!el || !body.value) return
     blocks = new BlockHighlighter(el, body.value.highlights)
     added(first.value)
-    stop = fillBody(el, body.value, added)
+    fill = fillBody(el, body.value, added)
   },
+  { flush: 'post' }
+)
+// 글자 배율이 바뀌면 그린 직후에 화면 밖 묶음의 어림 높이를 다시 잰다. `CardStream` 은 그 뒤에 읽던 자리로 스크롤을 맞춘다.
+watch(
+  () => zoom,
+  () => fill?.measure(),
   { flush: 'post' }
 )
 

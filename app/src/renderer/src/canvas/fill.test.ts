@@ -63,6 +63,22 @@ describe('fillBody', () => {
     expect(el.style.getPropertyValue('--char-height')).toBe('5px')
   })
 
+  it('measure 를 부르면 ResizeObserver 를 기다리지 않고 첫 묶음의 지금 높이로 글자당 높이를 다시 재고, 멈춘 뒤에는 재지 않는다', () => {
+    const el = withFirst()
+    let height = 80
+    el.firstElementChild!.getBoundingClientRect = () => ({ height }) as DOMRect
+    const fill = fillBody(el, { length: 2, html: () => '<p>0</p>' })
+    fill.measure()
+    expect(el.style.getPropertyValue('--char-height')).toBe('10px')
+    height = 0
+    fill.measure()
+    expect(el.style.getPropertyValue('--char-height')).toBe('10px')
+    height = 40
+    fill.stop()
+    fill.measure()
+    expect(el.style.getPropertyValue('--char-height')).toBe('10px')
+  })
+
   it('붙인 묶음은 화면 밖이면 그리지 않고, 그 높이를 글자당 높이에 그 묶음의 글자 수를 곱해 어림한다', async () => {
     const el = withFirst()
     const b = { length: 3, html: (i: number) => `<p>${'x'.repeat(i * 4)}</p>` }
@@ -86,7 +102,7 @@ describe('fillBody', () => {
       if (i === 1) stop()
       return `<p>${i}</p>`
     })
-    const stop = fillBody(el, b)
+    const { stop } = fillBody(el, b)
     const resize = FakeResizeObserver.last!
     const other = withFirst()
     fillBody(other, body(3))

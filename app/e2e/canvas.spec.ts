@@ -2285,3 +2285,96 @@ test('인라인 코드가 든 긴 문단이나 코드 뷰의 줄 강조 띠 위�
   await expect.poll(drift).toBeGreaterThan(aboveBand - 30)
   expect(await drift()).toBeLessThan(aboveBand + 30)
 })
+
+test('100KB 를 넘어 묶음으로 나뉜 문서의 뒤쪽을 읽다가 글자 배율을 바꿔도 맨 윗줄 아래의 제목이 그 자리에 남고, 위로 스크롤해 앞서 그린 묶음을 다시 그려도 보던 글이 튀지 않는다', async ({
+  launch
+}) => {
+  test.setTimeout(120_000)
+  const { app, page } = await launch()
+  await putCanvas(app, { id: 'a', kind: 'markdown', text: mixedDoc(450_000), title: 'A' })
+  await expect(markdown(page).getByText('END-MARK')).toHaveCount(1)
+  const parts = markdown(page).locator(':scope > .part')
+  const n = await parts.count()
+  expect(n).toBeGreaterThan(2)
+  // `seen` 은 끝에서 두 번째 묶음의 마지막 제목, `target` 은 마지막 묶음 안으로 40 절 들어간 제목이다. `seen` 을 지나
+  // `target` 으로 건너뛰면 `seen` 의 묶음은 100% 로 그린 높이를 기억한 채 화면 밖으로 나가고, 그보다 앞 묶음은 그린 적
+  // 없이 어림 높이로 남는다.
+  const seen = parts
+    .nth(n - 2)
+    .locator('h2')
+    .last()
+  const target = parts
+    .nth(n - 1)
+    .locator('h2')
+    .nth(40)
+  // `place` 는 `h` 의 위 끝이 맨 윗줄(위에 붙은 제목 묶음의 아래 끝)에서 `below` px 아래에 오게 스크롤한다. 스크롤하고
+  // 잠시 뒤 화면 밖 묶음을 그리며 높이를 다시 재서 자리가 한 번 움직이므로, `below` 에 멈출 때까지 다시 맞춘다.
+  const place = (h: Locator, below: number) =>
+    expect
+      .poll(() =>
+        h.evaluate(async (el, below) => {
+          const s = el.closest('.scroll')!
+          const line = () =>
+            Math.max(
+              s.getBoundingClientRect().top,
+              document.querySelector('.canvas .pins.top')!.getBoundingClientRect().bottom
+            )
+          s.scrollTop += el.getBoundingClientRect().top - line() - below
+          await new Promise((r) => setTimeout(r, 500))
+          return Math.round(el.getBoundingClientRect().top - line())
+        }, below)
+      )
+      .toBe(below)
+  // 두 프레임과 잠시를 기다려 ResizeObserver 가 화면 밖 묶음의 어림 높이를 다시 잰 뒤에 잰다.
+  const settled = (h: Locator) =>
+    h.evaluate(async (el) => {
+      for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame)
+      await new Promise((r) => setTimeout(r, 300))
+      const pins = document.querySelector('.canvas .pins.top')!.getBoundingClientRect().bottom
+      return el.getBoundingClientRect().top - pins
+    })
+
+  await place(seen, 50)
+  await place(target, 50)
+  const reading = await settled(target)
+  const row = page.locator('.canvas .pins.top .row[data-id="a"]')
+  await showTools(row)
+  await row.getByRole('button', { name: 'Zoom in' }).click()
+  await expect(zoomButton(page, 'a', 'Reset zoom')).toHaveText('110%')
+  const after = await settled(target)
+  expect(after).toBeGreaterThan(reading - 2)
+  expect(after).toBeLessThan(reading + 40)
+
+  // 300px 씩 위로 스크롤하며, 그때마다 화면 가운데의 그려진 제목이 꼭 300px 내려오는지 본다. `seen` 의 묶음은 100% 로
+  // 그린 높이를 기억한 채 건너뛰고 있어서, 그 아래 끝이 화면에 가까워지면 110% 로 다시 그려지며 높이가 바뀐다. 그래도
+  // 보던 글은 움직이지 않아야 한다. 건너뛴 묶음 안의 글은 그 묶음의 상자 밖에 놓이므로, 기준 제목과 멈출 자리는 그린
+  // 글과 묶음의 상자로 고른다.
+  const { moves, part } = await seen.evaluate(async (seen) => {
+    const s = seen.closest('.scroll')!
+    const view = s.getBoundingClientRect()
+    const heads = [...seen.closest('.markdown')!.querySelectorAll('h2')]
+    const box = seen.closest('.part')!
+    const part = { before: box.getBoundingClientRect().height, after: 0 }
+    const out: number[] = []
+    for (let i = 0; i < 300 && box.getBoundingClientRect().bottom < view.bottom; i++) {
+      const mid = view.top + view.height / 2
+      const ref = heads.find((h) => {
+        const r = h.getBoundingClientRect()
+        return (
+          r.top > mid - 300 &&
+          r.top < mid + 300 &&
+          h.checkVisibility({ contentVisibilityAuto: true })
+        )
+      })!
+      const before = ref.getBoundingClientRect().top
+      s.scrollTop -= 300
+      for (let f = 0; f < 2; f++) await new Promise(requestAnimationFrame)
+      out.push(Math.round(ref.getBoundingClientRect().top - before))
+    }
+    part.after = box.getBoundingClientRect().height
+    return { moves: out, part }
+  })
+  expect(part.after).toBeGreaterThan(part.before * 1.05)
+  expect(moves.length).toBeGreaterThan(10)
+  expect(moves.filter((d) => Math.abs(d - 300) > 1)).toEqual([])
+})
