@@ -1465,7 +1465,9 @@ const WIDE_CODE = `\`${'src/some/long/path/'.repeat(8)}file.ts\``
 const wideTable = (cell: string) =>
   `| 항목 | 설명 | 파일 |\n|---|---|---|\n| ${cell} | ${WIDE_CODE} |`
 
-test('끊을 곳 없는 코드가 든 넓은 표에서도 한국어를 낱말 안에서 끊지 않고, 카드보다 넓은 표는 표만 가로로 스크롤한다', async ({
+const tableViews = (page: Page) => markdown(page).locator('.table-view')
+
+test('끊을 곳 없는 코드가 든 넓은 표에서도 한국어를 낱말 안에서 끊지 않고, 카드보다 넓은 표는 글 열을 넓혀 표만 가로로 스크롤하며, 들어가는 표는 스크롤하지 않는다', async ({
   launch
 }) => {
   const { app, page } = await launch()
@@ -1473,31 +1475,64 @@ test('끊을 곳 없는 코드가 든 넓은 표에서도 한국어를 낱말 �
   await putCanvas(app, {
     id: 'a',
     kind: 'markdown',
-    text: `${wideTable(`파서 | ${prose}`)}\n\n본문\n\n| 이름 | 설명 |\n|---|---|\n| 첫째 | ${prose} |\n`,
+    text: [
+      wideTable(`파서 | ${prose}`),
+      '본문',
+      `| 파일 | 줄 |\n|---|---|\n| ${WIDE_CODE} | 12 |`,
+      `| 이름 | 설명 |\n|---|---|\n| 첫째 | ${prose} |`,
+      `| 이유 | 방법 | 결과 |\n|---|---|---|\n| ${prose} | ${prose} | ${prose} |`
+    ].join('\n\n'),
     title: 'A'
   })
   await settle(page)
-  const tables = markdown(page).locator('table')
-  await expect(tables).toHaveCount(2)
+  const views = tableViews(page)
+  await expect(views).toHaveCount(4)
 
-  // 낱말마다 글자들의 위 끝이 하나면 한 줄에 있다.
-  const broken = await tables.locator('th, td').evaluateAll((cells) =>
+  // 글자만 든 cell 마다 글자 폭·낱말 폭을 잰다. 낱말의 글자들이 놓인 줄의 위 끝이 하나면 한 줄에 있다.
+  const cells = await views.locator('th, td').evaluateAll((cells) =>
     cells.flatMap((cell) => {
       const node = cell.firstChild!
       if (node.nodeType !== Node.TEXT_NODE) return []
-      return [...node.textContent!.matchAll(/\S+/g)].flatMap((m) => {
+      const text = document.createRange()
+      text.selectNodeContents(cell)
+      const words = [...node.textContent!.matchAll(/\S+/g)].map((m) => {
         const range = document.createRange()
         range.setStart(node, m.index)
         range.setEnd(node, m.index + m[0].length)
-        return new Set([...range.getClientRects()].map((r) => r.top)).size > 1 ? [m[0]] : []
+        const rects = [...range.getClientRects()]
+        return {
+          text: m[0],
+          width: range.getBoundingClientRect().width,
+          lines: new Set(rects.map((r) => r.top)).size
+        }
       })
+      const { paddingLeft, paddingRight } = getComputedStyle(cell)
+      return [
+        {
+          text: node.textContent!,
+          width: cell.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight),
+          textWidth: text.getBoundingClientRect().width,
+          words
+        }
+      ]
     })
   )
-  expect(broken).toEqual([])
+  expect(cells.flatMap((c) => c.words.filter((w) => w.lines > 1).map((w) => w.text))).toEqual([])
+
+  const cell = (text: string) => cells.find((c) => c.text === text)!
+  const [longest] = cell(prose)
+    .words.map((w) => w.width)
+    .sort((a, b) => b - a)
+  expect(cell(prose).width).toBeGreaterThan(longest * 2)
+  // 짧은 열에서 가장 넓은 글이다. 이 글의 폭이 열의 폭이다.
+  for (const short of ['항목', '12'])
+    expect(cell(short).width - cell(short).textWidth, short).toBeLessThan(2)
 
   const overflow = (l: Locator) => l.evaluate((e) => e.scrollWidth - e.clientWidth)
-  expect(await overflow(tables.first())).toBeGreaterThan(0)
-  expect(await overflow(tables.nth(1))).toBe(0)
+  expect(await overflow(views.nth(0))).toBeGreaterThan(0)
+  expect(await overflow(views.nth(1))).toBeGreaterThan(0)
+  expect(await overflow(views.nth(2))).toBe(0)
+  expect(await overflow(views.nth(3))).toBe(0)
   const scroller = page.locator('.canvas .scroll')
   expect(await overflow(scroller)).toBe(0)
   expect(await overflow(markdown(page))).toBe(0)
@@ -1505,10 +1540,10 @@ test('끊을 곳 없는 코드가 든 넓은 표에서도 한국어를 낱말 �
   const left = (l: Locator) => l.evaluate((e) => e.getBoundingClientRect().left)
   const paragraph = markdown(page).locator('p')
   const before = await left(paragraph)
-  await tables.first().hover()
+  await views.first().hover()
   await page.mouse.wheel(10_000, 0)
   await expect
-    .poll(() => tables.first().evaluate((t) => t.scrollWidth - t.clientWidth - t.scrollLeft))
+    .poll(() => views.first().evaluate((t) => t.scrollWidth - t.clientWidth - t.scrollLeft))
     .toBeLessThan(1)
   expect(await scroller.evaluate((e) => e.scrollLeft)).toBe(0)
   expect(await left(paragraph)).toBe(before)
@@ -1537,7 +1572,7 @@ test('고전 스크롤바 설정에서 넓은 표는 포인터가 들어온 표�
   launch
 }) => {
   const { app, page } = await launch({}, undefined, CLASSIC_SCROLLBARS)
-  const tables = markdown(page).locator('table')
+  const tables = tableViews(page)
   await putCanvas(app, {
     id: 'a',
     kind: 'markdown',

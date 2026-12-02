@@ -130,8 +130,8 @@ const classic = scrollbars.classic
 function hover(e: PointerEvent): void {
   if (!classic) return
   const target = e.target as Element
-  for (const tag of ['pre', 'table'] as const) {
-    const block = target.closest<HTMLElement>(tag)
+  for (const selector of ['pre', '.table-view']) {
+    const block = target.closest<HTMLElement>(selector)
     if (block) scrollbars.attach(block)
   }
   const view = target.closest<HTMLElement>('.zoom-view')
@@ -206,7 +206,7 @@ onBeforeUnmount(reset)
 
 /* 고전 스크롤바 설정에서 스크롤바를 씌우기 전의 블록이 시스템 스크롤바로 높이를 바꾸지 않게 한다. */
 .markdown.classic :deep(pre),
-.markdown.classic :deep(table),
+.markdown.classic :deep(.table-view),
 .zoomable.classic :deep(.zoom-view) {
   scrollbar-width: none;
 }
@@ -240,12 +240,19 @@ onBeforeUnmount(reset)
   color: var(--muted);
 }
 
-/* 카드보다 넓은 표는 표만 가로로 스크롤한다. `overflow-y` 를 `hidden` 으로 두는 것은, 비우면 `auto` 로 계산되어
-   `scrollParent` 가 표 안의 각주 번호에서 이 표를 스크롤러로 고르기 때문이다. */
-.markdown :deep(table) {
-  display: block;
+/* `overflow-y` 를 `hidden` 으로 두는 것은, 비우면 `auto` 로 계산되어 `scrollParent` 가 표 안의 각주 번호에서 이 요소를
+   스크롤러로 고르기 때문이다. */
+.markdown :deep(.table-view) {
   overflow: auto hidden;
+}
+
+/* 최소 폭이 카드보다 넓어 스크롤하는 표는 글이 긴 열이 가장 긴 낱말 폭까지 줄지 않게 최소 폭보다 넓힌다. 자동 표 레이아웃은
+   넓힌 폭을 열마다 (본래 폭 - 최소 폭) 비율로 나누므로 두 폭이 같은 열은 넓어지지 않는다. 폭 406px 카드에서 잰 표의
+   높이는 16em 까지 줄고 20em 에서는 더 줄지 않았다. */
+.markdown :deep(table) {
   border-collapse: collapse;
+  width: calc-size(min-content, max(100%, size + clamp(0px, (size - 100%) * 999, 16em)));
+  max-width: max-content;
 }
 
 .markdown :deep(th),

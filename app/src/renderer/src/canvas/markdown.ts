@@ -179,12 +179,21 @@ export function renderPart(part: Part): string {
 }
 
 function sanitize(tokens: Token[]): string {
-  return sanitizer().sanitize(marked.parser(tokens), {
+  const body = sanitizer().sanitize(marked.parser(tokens), {
     ALLOWED_TAGS,
     ALLOWED_ATTR,
     ALLOW_DATA_ATTR: false,
-    ALLOW_ARIA_ATTR: false
-  })
+    ALLOW_ARIA_ATTR: false,
+    RETURN_DOM: true
+  }) as HTMLElement
+  // 표마다 가로로 스크롤할 요소로 감싼다. `div` 와 앱의 class 를 문서에 허용하지 않으려고 sanitize 한 뒤에 감싼다.
+  for (const table of body.querySelectorAll('table')) {
+    const view = document.createElement('div')
+    view.className = 'table-view'
+    table.replaceWith(view)
+    view.append(table)
+  }
+  return body.innerHTML
 }
 
 export class MarkdownBody {
