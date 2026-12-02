@@ -306,7 +306,7 @@ const footnoteDoc = (tag: string, filler: string) =>
 // 끝에 있어 제목 줄 바로 아래까지 올라오지 못할 수 있으므로, 스크롤러가 끝에 닿았으면 그것도 도착으로 본다.
 async function landed(target: Locator): Promise<boolean> {
   return target.evaluate((el) => {
-    const viewport = el.closest<HTMLElement>('[data-overlayscrollbars-viewport]')!
+    const viewport = el.closest<HTMLElement>('.canvas .scroll')!
     const box = viewport.getBoundingClientRect()
     const floor =
       document.querySelector('.canvas .pins.top')?.getBoundingClientRect().bottom ?? box.top
@@ -1459,6 +1459,113 @@ test('고전 스크롤바 설정에서 코드 블록은 포인터가 들어온 �
   await pres.first().hover()
   await expect(pres.first()).toHaveAttribute('data-overlayscrollbars')
   expect(await barHeight(0)).toBe(0)
+})
+
+const WIDE_CODE = `\`${'src/some/long/path/'.repeat(8)}file.ts\``
+const wideTable = (cell: string) =>
+  `| 항목 | 설명 | 파일 |\n|---|---|---|\n| ${cell} | ${WIDE_CODE} |`
+
+test('끊을 곳 없는 코드가 든 넓은 표에서도 한국어를 낱말 안에서 끊지 않고, 카드보다 넓은 표는 표만 가로로 스크롤한다', async ({
+  launch
+}) => {
+  const { app, page } = await launch()
+  const prose = '설정 파일을 다시 쓰지 않고 메모리에만 둔다 '.repeat(6).trim()
+  await putCanvas(app, {
+    id: 'a',
+    kind: 'markdown',
+    text: `${wideTable(`파서 | ${prose}`)}\n\n본문\n\n| 이름 | 설명 |\n|---|---|\n| 첫째 | ${prose} |\n`,
+    title: 'A'
+  })
+  await settle(page)
+  const tables = markdown(page).locator('table')
+  await expect(tables).toHaveCount(2)
+
+  // 낱말마다 글자들의 위 끝이 하나면 한 줄에 있다.
+  const broken = await tables.locator('th, td').evaluateAll((cells) =>
+    cells.flatMap((cell) => {
+      const node = cell.firstChild!
+      if (node.nodeType !== Node.TEXT_NODE) return []
+      return [...node.textContent!.matchAll(/\S+/g)].flatMap((m) => {
+        const range = document.createRange()
+        range.setStart(node, m.index)
+        range.setEnd(node, m.index + m[0].length)
+        return new Set([...range.getClientRects()].map((r) => r.top)).size > 1 ? [m[0]] : []
+      })
+    })
+  )
+  expect(broken).toEqual([])
+
+  const overflow = (l: Locator) => l.evaluate((e) => e.scrollWidth - e.clientWidth)
+  expect(await overflow(tables.first())).toBeGreaterThan(0)
+  expect(await overflow(tables.nth(1))).toBe(0)
+  const scroller = page.locator('.canvas .scroll')
+  expect(await overflow(scroller)).toBe(0)
+  expect(await overflow(markdown(page))).toBe(0)
+
+  const left = (l: Locator) => l.evaluate((e) => e.getBoundingClientRect().left)
+  const paragraph = markdown(page).locator('p')
+  const before = await left(paragraph)
+  await tables.first().hover()
+  await page.mouse.wheel(10_000, 0)
+  await expect
+    .poll(() => tables.first().evaluate((t) => t.scrollWidth - t.clientWidth - t.scrollLeft))
+    .toBeLessThan(1)
+  expect(await scroller.evaluate((e) => e.scrollLeft)).toBe(0)
+  expect(await left(paragraph)).toBe(before)
+})
+
+test('overlay 스크롤바 설정에서도 카드보다 넓은 표 안의 각주 번호를 누르면 정의로 가고, ↩ 를 누르면 그 번호로 돌아온다', async ({
+  launch
+}) => {
+  const { app, page } = await launch({}, undefined, OVERLAY_SCROLLBARS)
+  await putCanvas(app, {
+    id: 'a',
+    kind: 'markdown',
+    text: `${long('a')}\n\n${wideTable('파서 | 설명[^1]')}\n\n${long('b')}\n\n[^1]: 정의\n`,
+    title: 'A'
+  })
+  await settle(page)
+  const ref = markdown(page).locator('td sup')
+  await ref.locator('a').click()
+  const note = markdown(page).locator('.footnotes li')
+  await expect.poll(() => landed(note)).toBe(true)
+  await note.getByTitle('본문으로 돌아가기').click()
+  await expect.poll(() => landed(ref)).toBe(true)
+})
+
+test('고전 스크롤바 설정에서 넓은 표는 포인터가 들어온 표에만 스크롤바를 씌우고, 씌우기 전에도 씌운 뒤에도 스크롤바가 표의 높이를 바꾸지 않는다', async ({
+  launch
+}) => {
+  const { app, page } = await launch({}, undefined, CLASSIC_SCROLLBARS)
+  const tables = markdown(page).locator('table')
+  await putCanvas(app, {
+    id: 'a',
+    kind: 'markdown',
+    text: `${wideTable('가 | 나')}\n\n본문\n\n${wideTable('다 | 라')}`,
+    title: 'A'
+  })
+  await settle(page)
+  await expect(tables).toHaveCount(2)
+  const table = tables.first()
+  const height = () => table.evaluate((t: HTMLElement) => t.offsetHeight)
+  const before = await height()
+  expect(await table.evaluate((t: HTMLElement) => t.offsetHeight - t.clientHeight)).toBe(0)
+  await expect(table).not.toHaveAttribute('data-overlayscrollbars')
+
+  await table.locator('td').first().hover()
+  await expect(table).toHaveAttribute('data-overlayscrollbars')
+  await expect(tables.nth(1)).not.toHaveAttribute('data-overlayscrollbars')
+  expect(await height()).toBe(before)
+  expect(await table.evaluate((t) => t.scrollWidth > t.clientWidth)).toBe(true)
+
+  const handle = table.locator('> .os-scrollbar-horizontal .os-scrollbar-handle')
+  const box = (await handle.boundingBox())!
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + 60, y, { steps: 4 })
+  await page.mouse.up()
+  expect(await table.evaluate((t) => t.scrollLeft)).toBeGreaterThan(60)
 })
 
 test('고전 스크롤바 설정에서 다이어그램 블록의 스크롤바 손잡이를 끌면 끈 쪽으로 스크롤하고, 다이어그램을 끄는 동작으로 받지 않는다', async ({

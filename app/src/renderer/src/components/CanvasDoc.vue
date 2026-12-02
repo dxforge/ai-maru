@@ -130,8 +130,10 @@ const classic = scrollbars.classic
 function hover(e: PointerEvent): void {
   if (!classic) return
   const target = e.target as Element
-  const pre = target.closest<HTMLElement>('pre')
-  if (pre) scrollbars.attach(pre)
+  for (const tag of ['pre', 'table'] as const) {
+    const block = target.closest<HTMLElement>(tag)
+    if (block) scrollbars.attach(block)
+  }
   const view = target.closest<HTMLElement>('.zoom-view')
   if (view) scrollbars.attach(view, 'both')
 }
@@ -204,6 +206,7 @@ onBeforeUnmount(reset)
 
 /* 고전 스크롤바 설정에서 스크롤바를 씌우기 전의 블록이 시스템 스크롤바로 높이를 바꾸지 않게 한다. */
 .markdown.classic :deep(pre),
+.markdown.classic :deep(table),
 .zoomable.classic :deep(.zoom-view) {
   scrollbar-width: none;
 }
@@ -237,7 +240,11 @@ onBeforeUnmount(reset)
   color: var(--muted);
 }
 
+/* 카드보다 넓은 표는 표만 가로로 스크롤한다. `overflow-y` 를 `hidden` 으로 두는 것은, 비우면 `auto` 로 계산되어
+   `scrollParent` 가 표 안의 각주 번호에서 이 표를 스크롤러로 고르기 때문이다. */
 .markdown :deep(table) {
+  display: block;
+  overflow: auto hidden;
   border-collapse: collapse;
 }
 
@@ -245,6 +252,8 @@ onBeforeUnmount(reset)
 .markdown :deep(td) {
   padding: var(--space-2) var(--space-4);
   border: 1px solid var(--line);
+  /* 한국어는 글자마다 끊을 수 있어, 끊을 곳이 없는 인라인 코드 열에 폭을 내주고 한 글자 폭까지 줄어든다. */
+  word-break: keep-all;
 }
 
 .zoomable :deep(.zoom) {
