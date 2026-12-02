@@ -1488,29 +1488,27 @@ test('끊을 곳 없는 코드가 든 넓은 표에서도 한국어를 낱말 �
   const views = tableViews(page)
   await expect(views).toHaveCount(4)
 
-  // 글자만 든 cell 마다 글자 폭·낱말 폭을 잰다. 낱말의 글자들이 놓인 줄의 위 끝이 하나면 한 줄에 있다.
-  const cells = await views.locator('th, td').evaluateAll((cells) =>
-    cells.flatMap((cell) => {
-      const node = cell.firstChild!
+  const cells = await views.locator('th, td').evaluateAll((els) =>
+    els.flatMap((el) => {
+      const node = el.firstChild!
       if (node.nodeType !== Node.TEXT_NODE) return []
       const text = document.createRange()
-      text.selectNodeContents(cell)
+      text.selectNodeContents(el)
       const words = [...node.textContent!.matchAll(/\S+/g)].map((m) => {
         const range = document.createRange()
         range.setStart(node, m.index)
         range.setEnd(node, m.index + m[0].length)
-        const rects = [...range.getClientRects()]
         return {
           text: m[0],
           width: range.getBoundingClientRect().width,
-          lines: new Set(rects.map((r) => r.top)).size
+          lines: new Set([...range.getClientRects()].map((r) => r.top)).size
         }
       })
-      const { paddingLeft, paddingRight } = getComputedStyle(cell)
+      const { paddingLeft, paddingRight } = getComputedStyle(el)
       return [
         {
           text: node.textContent!,
-          width: cell.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight),
+          width: el.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight),
           textWidth: text.getBoundingClientRect().width,
           words
         }
@@ -1520,33 +1518,86 @@ test('끊을 곳 없는 코드가 든 넓은 표에서도 한국어를 낱말 �
   expect(cells.flatMap((c) => c.words.filter((w) => w.lines > 1).map((w) => w.text))).toEqual([])
 
   const cell = (text: string) => cells.find((c) => c.text === text)!
-  const [longest] = cell(prose)
-    .words.map((w) => w.width)
-    .sort((a, b) => b - a)
+  const longest = Math.max(...cell(prose).words.map((w) => w.width))
   expect(cell(prose).width).toBeGreaterThan(longest * 2)
-  // 짧은 열에서 가장 넓은 글이다. 이 글의 폭이 열의 폭이다.
+  // '항목'·'12' 는 짧은 열에서 가장 넓은 글이다. 짧은 열이 넓어지지 않았으면 그 열의 폭은 이 글의 폭과 같다.
   for (const short of ['항목', '12'])
     expect(cell(short).width - cell(short).textWidth, short).toBeLessThan(2)
 
   const overflow = (l: Locator) => l.evaluate((e) => e.scrollWidth - e.clientWidth)
-  expect(await overflow(views.nth(0))).toBeGreaterThan(0)
-  expect(await overflow(views.nth(1))).toBeGreaterThan(0)
-  expect(await overflow(views.nth(2))).toBe(0)
-  expect(await overflow(views.nth(3))).toBe(0)
-  const scroller = page.locator('.canvas .scroll')
-  expect(await overflow(scroller)).toBe(0)
+  expect(
+    await views.evaluateAll((els) => els.map((el) => el.scrollWidth > el.clientWidth))
+  ).toEqual([true, true, false, false])
+  expect(await overflow(page.locator('.canvas .scroll'))).toBe(0)
   expect(await overflow(markdown(page))).toBe(0)
 
-  const left = (l: Locator) => l.evaluate((e) => e.getBoundingClientRect().left)
   const paragraph = markdown(page).locator('p')
-  const before = await left(paragraph)
+  const left = () => paragraph.evaluate((e) => e.getBoundingClientRect().left)
+  const before = await left()
   await views.first().hover()
   await page.mouse.wheel(10_000, 0)
   await expect
     .poll(() => views.first().evaluate((t) => t.scrollWidth - t.clientWidth - t.scrollLeft))
     .toBeLessThan(1)
-  expect(await scroller.evaluate((e) => e.scrollLeft)).toBe(0)
-  expect(await left(paragraph)).toBe(before)
+  expect(await left()).toBe(before)
+})
+
+test('Canvas 를 넓혀 표가 들어가면 스크롤이 없어지고, 다시 좁히면 스크롤한다', async ({
+  launch
+}) => {
+  const { app, page } = await launch()
+  await putCanvas(app, {
+    id: 'a',
+    kind: 'markdown',
+    text: `| 파일 | 줄 |\n|---|---|\n| \`${'a'.repeat(56)}\` | 12 |`,
+    title: 'A'
+  })
+  await settle(page)
+  const overflows = () => tableViews(page).evaluate((e) => e.scrollWidth > e.clientWidth)
+  expect(await overflows()).toBe(true)
+  await dragCanvas(page, -200)
+  await expect.poll(overflows).toBe(false)
+  await dragCanvas(page, 200)
+  await expect.poll(overflows).toBe(true)
+})
+
+test('HTML 로 적은 표에서 cell 안의 표는 옆 열을 좁히지 않고, 카드보다 넓은 오른쪽 정렬 표도 첫 열부터 스크롤해 본다', async ({
+  launch
+}) => {
+  const { app, page } = await launch()
+  const prose = '설정 파일을 다시 쓰지 않고 메모리에만 둔다 '.repeat(3).trim()
+  await putCanvas(app, {
+    id: 'a',
+    kind: 'markdown',
+    text: [
+      `<table><tr><td><table><tr><td>${prose}</td></tr></table></td><td>${prose}</td></tr></table>`,
+      '본문',
+      `<table align="right"><tr><td>가</td><td><code>${'a'.repeat(80)}</code></td></tr></table>`,
+      '본문',
+      '<table align="right"><tr><td>가</td></tr></table>'
+    ].join('\n\n'),
+    title: 'A'
+  })
+  await settle(page)
+  const views = markdown(page).locator('> .table-view, > div > .table-view')
+  await expect(views).toHaveCount(3)
+  const [nested, plain] = await views
+    .nth(0)
+    .locator('> table > tbody > tr > td')
+    .evaluateAll((cells) => cells.map((c) => c.getBoundingClientRect().width))
+  expect(nested / plain).toBeLessThan(1.3)
+
+  const edges = (l: Locator) =>
+    l.evaluate((view) => {
+      const [v, t] = [view, view.firstElementChild!].map((e) => e.getBoundingClientRect())
+      return {
+        left: t.left - v.left,
+        right: v.right - t.right,
+        scrolls: view.scrollWidth > view.clientWidth
+      }
+    })
+  expect(await edges(views.nth(1))).toMatchObject({ left: 0, scrolls: true })
+  expect(await edges(views.nth(2))).toMatchObject({ right: 0, scrolls: false })
 })
 
 test('overlay 스크롤바 설정에서도 카드보다 넓은 표 안의 각주 번호를 누르면 정의로 가고, ↩ 를 누르면 그 번호로 돌아온다', async ({
@@ -1591,15 +1642,8 @@ test('고전 스크롤바 설정에서 넓은 표는 포인터가 들어온 표�
   await expect(table).toHaveAttribute('data-overlayscrollbars')
   await expect(tables.nth(1)).not.toHaveAttribute('data-overlayscrollbars')
   expect(await height()).toBe(before)
-  expect(await table.evaluate((t) => t.scrollWidth > t.clientWidth)).toBe(true)
 
-  const handle = table.locator('> .os-scrollbar-horizontal .os-scrollbar-handle')
-  const box = (await handle.boundingBox())!
-  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
-  await page.mouse.move(x, y)
-  await page.mouse.down()
-  await page.mouse.move(x + 60, y, { steps: 4 })
-  await page.mouse.up()
+  await dragHandle(page, table.locator('> .os-scrollbar-horizontal .os-scrollbar-handle'), 60)
   expect(await table.evaluate((t) => t.scrollLeft)).toBeGreaterThan(60)
 })
 

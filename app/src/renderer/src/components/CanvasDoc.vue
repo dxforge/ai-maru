@@ -130,12 +130,14 @@ const classic = scrollbars.classic
 function hover(e: PointerEvent): void {
   if (!classic) return
   const target = e.target as Element
-  for (const selector of ['pre', '.table-view']) {
+  for (const [selector, axis] of [
+    ['pre', 'x'],
+    ['.table-view', 'x'],
+    ['.zoom-view', 'both']
+  ] as const) {
     const block = target.closest<HTMLElement>(selector)
-    if (block) scrollbars.attach(block)
+    if (block) scrollbars.attach(block, axis)
   }
-  const view = target.closest<HTMLElement>('.zoom-view')
-  if (view) scrollbars.attach(view, 'both')
 }
 onBeforeUnmount(reset)
 </script>
@@ -246,20 +248,33 @@ onBeforeUnmount(reset)
   overflow: auto hidden;
 }
 
-/* 최소 폭이 카드보다 넓어 스크롤하는 표는 글이 긴 열이 가장 긴 낱말 폭까지 줄지 않게 최소 폭보다 넓힌다. 자동 표 레이아웃은
-   넓힌 폭을 열마다 (본래 폭 - 최소 폭) 비율로 나누므로 두 폭이 같은 열은 넓어지지 않는다. 폭 406px 카드에서 잰 표의
-   높이는 16em 까지 줄고 20em 에서는 더 줄지 않았다. */
+/* `min-content` 가 카드보다 넓어 스크롤하는 표는 글이 긴 열이 가장 긴 낱말 폭까지 줄지 않게 `min-content` 보다 넓힌다. 자동 표
+   레이아웃은 넓힌 폭을 열마다 (`max-content` - `min-content`) 비율로 나누므로 두 폭이 같은 열은 넓어지지 않는다. 16em 은
+   폭 406px 카드에서 표 둘의 높이를 재어 골랐다. 0em 에서 319px·467px, 16em 과 20em 에서 140px·131px, 24em 에서
+   140px·109px 이었다. */
 .markdown :deep(table) {
   border-collapse: collapse;
-  width: calc-size(min-content, max(100%, size + clamp(0px, (size - 100%) * 999, 16em)));
+  /* `align` 속성의 float 는 카드보다 넓은 표를 스크롤할 수 없는 왼쪽으로 넘긴다. */
+  float: none;
+  width: calc-size(fit-content, size + clamp(0px, (size - 100%) * 999, 16em));
   max-width: max-content;
+}
+
+/* cell 안의 표는 카드에 들어가도 위의 폭을 주면 넓어져 옆 열을 좁힌다. */
+.markdown :deep(table table) {
+  width: auto;
+}
+
+.markdown :deep(table[align='right']) {
+  margin-left: auto;
 }
 
 .markdown :deep(th),
 .markdown :deep(td) {
   padding: var(--space-2) var(--space-4);
   border: 1px solid var(--line);
-  /* 한국어는 글자마다 끊을 수 있어, 끊을 곳이 없는 인라인 코드 열에 폭을 내주고 한 글자 폭까지 줄어든다. */
+  /* 기본값에서는 한국어를 글자마다 끊을 수 있으므로, 한국어 열이 끊을 곳 없는 인라인 코드 열에 폭을 내주고 한 글자
+     폭까지 줄어든다. */
   word-break: keep-all;
 }
 

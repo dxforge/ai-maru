@@ -16,9 +16,9 @@ function render(...blocks: string[]): HTMLElement {
 
 // 앱 CSS 가 걸리거나 창 위에 뜨거나 앱 UI 처럼 보일 수 있는 요소·속성
 const UNSAFE = [
-  'div:not(.table-view), span, style, script, dialog, form, button, textarea, select, img, iframe',
+  'div:not(.table-view:has(> table:only-child)), span, style, script, dialog, form, button, textarea, select, img, iframe',
   'input:not([type="checkbox"][disabled])',
-  '[style], [id], [popover], [popovertarget], [class]:not(code[class^="language-"], .table-view)'
+  '[style], [id], [popover], [popovertarget], [class]:not(code[class^="language-"], div.table-view:has(> table:only-child))'
 ].join(', ')
 
 function unsafe(el: HTMLElement): string[] {
