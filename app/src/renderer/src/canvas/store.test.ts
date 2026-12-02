@@ -6,6 +6,7 @@ import { CodeBody } from './code'
 import { MarkdownBody } from './markdown'
 import {
   bodyOf,
+  canZoomText,
   clockTime,
   CODE_WAIT_MS,
   codeBodyOf,
@@ -186,6 +187,31 @@ describe('createCanvas', () => {
     expect(c.expanded.has(k('a'))).toBe(true)
   })
 
+  it('글자 배율은 100% 에서 시작해 그 문서에만 걸리고, 접었다 펴거나 같은 id 로 다시 와도 잇는다', () => {
+    const c = createCanvas()
+    c.put(md('a', 'A'))
+    c.put(md('b', 'B'))
+    c.put({ ...md('a', 'A'), cell: 'c-b' })
+    expect(c.zoomOf(k('a'))).toBe(1)
+    c.setZoom(k('a'), 1.5)
+    expect([c.zoomOf(k('a')), c.zoomOf(k('b')), c.zoomOf(k('a', 'c-b'))]).toEqual([1.5, 1, 1])
+    c.expand(k('a'), false)
+    c.expand(k('a'), true)
+    c.put(md('a', 'A2'))
+    expect(c.zoomOf(k('a'))).toBe(1.5)
+    c.setZoom(k('a'), 1)
+    expect(c.zoomOf(k('a'))).toBe(1)
+  })
+
+  it('지운 문서의 글자 배율은 버려, 같은 id 로 다시 오면 100% 다', () => {
+    const c = createCanvas()
+    c.put(md('a', 'A'))
+    c.setZoom(k('a'), 2)
+    c.remove(k('a'))
+    c.put(md('a', 'A2'))
+    expect(c.zoomOf(k('a'))).toBe(1)
+  })
+
   it('여러 문서를 함께 펼치고, 모두 접기·모두 펼치기는 모든 문서를 접고 펼친다', () => {
     const c = createCanvas()
     c.choose('all')
@@ -335,6 +361,28 @@ describe('복사·저장할 내용', () => {
       path: '/r/f.mmd'
     })
     expect(await copyOf(docOf(c, '/r/f.mmd')!)).toEqual({ text: 'graph LR\n' })
+  })
+
+  it('글자 배율 버튼은 마크다운·코드 문서에 두고, 이미지와 mermaid 파일 문서에는 두지 않는다', async () => {
+    const c = createCanvas()
+    c.put(md('m', '# 제목\n'))
+    c.put({
+      id: '/r/f.mmd',
+      kind: 'markdown',
+      text: '```mermaid\ngraph LR\n```\n',
+      path: '/r/f.mmd'
+    })
+    c.put({ id: '/r/n.md', kind: 'markdown', text: '```mermaid\ngraph LR\n```\n', path: '/r/n.md' })
+    c.put({ id: 'c', kind: 'code', name: 'a.ts', text: 'a\n' })
+    c.put({ id: 'i', kind: 'image', name: 'p', mime: 'image/png', bytes: new Uint8Array([1]) })
+    await vi.waitFor(() => expect(docOf(c, 'c')).toBeDefined())
+    expect(['m', '/r/f.mmd', '/r/n.md', 'c', 'i'].map((id) => canZoomText(docOf(c, id)!))).toEqual([
+      true,
+      false,
+      true,
+      true,
+      false
+    ])
   })
 
   it('이미지는 복사하지 않고, 받은 바이트를 그대로 저장한다', async () => {

@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { Check, Copy, Download } from '@lucide/vue'
 import { onBeforeUnmount, ref } from 'vue'
-import { canCopy, copyOf, fileOf, type CanvasEntry } from '../canvas/store'
+import { canCopy, canZoomText, copyOf, fileOf, type CanvasEntry } from '../canvas/store'
+import { stepZoom, zoomLabel } from '../canvas/zoom'
 import { COPIED_MS } from '../canvas/zoomBox'
 
-const { doc } = defineProps<{ doc: CanvasEntry }>()
+const { doc, zoom } = defineProps<{ doc: CanvasEntry; zoom: number }>()
+const emit = defineEmits<{ zoom: [scale: number] }>()
 
 const done = ref<'copy' | 'save'>()
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -41,6 +43,35 @@ onBeforeUnmount(() => clearTimeout(timer))
 </script>
 
 <template>
+  <span v-if="canZoomText(doc)" class="zoom">
+    <button
+      v-tooltip="'Zoom out'"
+      class="zoom-out"
+      aria-label="Zoom out"
+      @mousedown.prevent
+      @click="emit('zoom', stepZoom(zoom, -1))"
+    >
+      −
+    </button>
+    <button
+      v-tooltip="'Reset zoom'"
+      class="zoom-reset"
+      aria-label="Reset zoom"
+      @mousedown.prevent
+      @click="emit('zoom', 1)"
+    >
+      {{ zoomLabel(zoom) }}
+    </button>
+    <button
+      v-tooltip="'Zoom in'"
+      class="zoom-in"
+      aria-label="Zoom in"
+      @mousedown.prevent
+      @click="emit('zoom', stepZoom(zoom, 1))"
+    >
+      +
+    </button>
+  </span>
   <button
     v-if="canCopy(doc)"
     v-tooltip="'Copy'"
@@ -81,5 +112,19 @@ button {
 
 button:hover {
   color: var(--fg);
+}
+
+.zoom {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 100%;
+  font-size: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.zoom-reset {
+  width: auto;
+  min-width: 36px;
 }
 </style>

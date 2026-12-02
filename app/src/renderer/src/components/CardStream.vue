@@ -17,6 +17,7 @@ import {
   useTemplateRef,
   watch
 } from 'vue'
+import { keepReading } from '../canvas/keepReading'
 import StreamRow from './StreamRow.vue'
 import {
   ROW_H,
@@ -121,6 +122,23 @@ watch(
   },
   { flush: 'post' }
 )
+
+// 쓰는 쪽이 항목 본문의 크기를 바꿀 때(글자 배율) `change` 로 감싸 부른다. 항목이 그대로라 위 watch 가 돌지 않으므로,
+// 맨 윗줄에 보이던 내용을 따로 재서 그 자리에 남긴다. 브라우저의 scroll anchoring 은 크기가 바뀐 카드 안에서 읽던 자리를
+// 지켜 주지 않는다. 보이는 맨 윗줄은 위에 붙은 제목 묶음의 아래 끝이다. 숨은 묶음은 아래 끝이 0 이라 스크롤 영역의 위
+// 끝을 쓴다.
+async function keep(change: () => void): Promise<void> {
+  const el = scroller.value
+  let restore: (() => void) | null = null
+  if (el && list.value) {
+    const pins = stage.value?.querySelector('.pins.top')?.getBoundingClientRect().bottom ?? 0
+    restore = keepReading(el, list.value, Math.max(el.getBoundingClientRect().top, pins))
+  }
+  change()
+  await nextTick()
+  restore?.()
+}
+defineExpose({ keep })
 
 function request(key: string, on: boolean, how: NonNullable<typeof place>): void {
   place = how

@@ -1933,7 +1933,7 @@ test('접힌 카드도 제목 줄의 복사 버튼을 누르면 마크다운 원
   await expect(markdown(page)).toHaveCount(0)
 })
 
-test('키보드로 제목 줄에 들어오면 앞에서든 뒤에서든 복사·저장·✕ 버튼에 포커스가 간다', async ({
+test('키보드로 제목 줄에 들어오면 앞에서든 뒤에서든 제목 줄 버튼(글자 배율·복사·저장·✕)에 포커스가 간다', async ({
   launch
 }) => {
   const { app, page } = await launch()
@@ -1948,11 +1948,11 @@ test('키보드로 제목 줄에 들어오면 앞에서든 뒤에서든 복사·
 
   await card(page, 'b').locator('.head').focus()
   await page.keyboard.press('Tab')
-  await expect(card(page, 'b').locator('.copy')).toBeFocused()
+  await expect(card(page, 'b').locator('.zoom-out')).toBeFocused()
   await expect(tools).toBeVisible()
   // 키보드로 나타난 버튼은 나타난 직후에도 눌린다.
   await page.keyboard.press('Enter')
-  await expect(card(page, 'b').locator('.copy')).toHaveClass(/done/)
+  await expect(card(page, 'b').locator('.zoom-reset')).toHaveText('90%')
 
   await card(page, 'a').locator('.head').focus()
   await expect(tools).toBeHidden()
@@ -2026,4 +2026,355 @@ test('포인터가 제목 줄에 들어와 시각이 있던 자리에 ✕ 가 �
   await page.mouse.down()
   await page.mouse.up()
   await expect(card(page, 'a')).toHaveCount(0)
+})
+
+// 제목이 위에 붙은 문서는 붙은 제목 줄의 버튼을 쓴다.
+const zoomButton = (page: Page, id: string, name: string) =>
+  page
+    .locator(`.canvas .card[data-id="${id}"] > .row, .canvas .pins .row[data-id="${id}"]`)
+    .getByRole('button', { name })
+const fontSize = (el: Locator) => el.evaluate((e) => parseFloat(getComputedStyle(e).fontSize))
+
+test('마크다운 문서의 제목 줄 버튼으로 본문 글자를 키우면 줄이 카드 폭 안에서 다시 감기고, 배율 글자는 100% 로 가며, 같은 id 로 다시 와도 배율을 잇는다', async ({
+  launch
+}) => {
+  const { app, page } = await launch()
+  const text = `# 제목\n\n${'낱말 '.repeat(200)}\n`
+  await putCanvas(app, { id: 'a', kind: 'markdown', text, title: 'A' })
+  const p = markdown(page).locator('p').first()
+  const h1 = markdown(page).locator('h1')
+  // 패널이 열리는 동안에는 폭이 바뀌므로, 버튼이 나타난 뒤에 잰다.
+  await showTools(card(page, 'a'))
+  const base = {
+    p: await fontSize(p),
+    h1: await fontSize(h1),
+    height: await p.evaluate((e) => e.clientHeight)
+  }
+  const reset = zoomButton(page, 'a', 'Reset zoom')
+  await expect(reset).toHaveText('100%')
+  await zoomButton(page, 'a', 'Zoom in').click()
+  await zoomButton(page, 'a', 'Zoom in').click()
+  await expect(reset).toHaveText('125%')
+  expect(await fontSize(p)).toBeCloseTo(base.p * 1.25, 1)
+  expect(await fontSize(h1)).toBeCloseTo(base.h1 * 1.25, 1)
+  expect(await p.evaluate((e) => e.clientHeight)).toBeGreaterThan(base.height * 1.4)
+  expect(await markdown(page).evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0)
+
+  await leavePanel(page)
+  await putCanvas(app, { id: 'a', kind: 'markdown', text: `${text}\n끝\n`, title: 'A' })
+  await expect(markdown(page)).toContainText('끝')
+  expect(await fontSize(p)).toBeCloseTo(base.p * 1.25, 1)
+
+  await showTools(card(page, 'a'))
+  await expect(reset).toHaveText('125%')
+  await reset.click()
+  await expect(reset).toHaveText('100%')
+  expect(await fontSize(p)).toBeCloseTo(base.p, 1)
+  await zoomButton(page, 'a', 'Zoom out').click()
+  await expect(reset).toHaveText('90%')
+  expect(await fontSize(p)).toBeCloseTo(base.p * 0.9, 1)
+})
+
+test('코드 뷰도 제목 줄 버튼으로 글자를 키우고, 줄 강조 띠는 커진 줄을 따라가며, 이미지·mermaid 파일 문서에는 글자 배율 버튼이 없다', async ({
+  launch
+}) => {
+  const { app, page } = await launch()
+  const text = Array.from({ length: 20 }, (_, i) => `line${i + 1}`).join('\n')
+  await putCanvas(app, { id: 'c', kind: 'code', name: 'a.txt', text, line: 7 })
+  const code = page.locator('.canvas .code .text')
+  await expect(code).toContainText('line20')
+  const base = await fontSize(code)
+  const aligned = () =>
+    page.locator('.canvas .code').evaluate((root) => {
+      const gutter = root.querySelector('.gutter')!.firstChild!
+      const start = gutter.textContent!.indexOf('7\n')
+      const range = document.createRange()
+      range.setStart(gutter, start)
+      range.setEnd(gutter, start + 1)
+      const glyph = range.getBoundingClientRect()
+      const band = root.querySelector('.band')!.getBoundingClientRect()
+      return glyph.top >= band.top && glyph.bottom <= band.bottom
+    })
+  expect(await aligned()).toBe(true)
+
+  await showTools(card(page, 'c'))
+  await zoomButton(page, 'c', 'Zoom in').click()
+  await zoomButton(page, 'c', 'Zoom in').click()
+  await zoomButton(page, 'c', 'Zoom in').click()
+  await expect(zoomButton(page, 'c', 'Reset zoom')).toHaveText('150%')
+  expect(await fontSize(code)).toBeCloseTo(base * 1.5, 1)
+  expect(await aligned()).toBe(true)
+
+  await leavePanel(page)
+  await putCanvas(app, {
+    id: 'i',
+    kind: 'image',
+    name: 'shot.svg',
+    mime: 'image/svg+xml',
+    svg: svg(40)
+  })
+  await expect(card(page, 'i')).toHaveCount(1)
+  await showTools(card(page, 'i'))
+  await expect(card(page, 'i').locator('.row .save')).toBeVisible()
+  await expect(zoomButton(page, 'i', 'Zoom in')).toHaveCount(0)
+
+  await leavePanel(page)
+  await putCanvas(app, {
+    id: 'f',
+    kind: 'markdown',
+    text: mermaid('flowchart LR\n  A --> B'),
+    path: '/Users/me/flow.mmd'
+  })
+  await expect(card(page, 'f')).toHaveCount(1)
+  await showTools(card(page, 'f'))
+  await expect(card(page, 'f').locator('.row .save')).toBeVisible()
+  await expect(zoomButton(page, 'f', 'Zoom in')).toHaveCount(0)
+})
+
+test('제목 줄 버튼으로 글자 배율을 바꿔도 Canvas 맨 윗줄에 보이던 글이 그 자리에 남는다', async ({
+  launch
+}) => {
+  const { app, page } = await launch()
+  const long = (name: string, n: number): string =>
+    Array.from(
+      { length: n },
+      (_, i) =>
+        `## ${name} ${i}\n\n문단 ${i} 의 글이다. 여러 낱말이 든 긴 줄이다. 여러 낱말이 든 긴 줄이다.`
+    ).join('\n\n')
+  await putCanvas(app, { id: 'b', kind: 'markdown', text: long('B', 30), title: 'B' })
+  await putCanvas(app, { id: 'a', kind: 'markdown', text: long('A', 60), title: 'A' })
+  const heading = (text: string) =>
+    page.locator('.canvas .markdown h2').filter({ hasText: new RegExp(`^${text}$`) })
+  const top = (text: string) => heading(text).evaluate((el) => el.getBoundingClientRect().top)
+  // 스크롤하고 잠시 뒤 화면 밖 묶음을 그리며 높이를 다시 재서 제목의 자리가 한 번 움직인다. 그래서 제목이 맨 윗줄에서
+  // 100px 아래에 멈출 때까지 다시 맞춘다.
+  const scrollTo = (text: string) =>
+    expect
+      .poll(() =>
+        heading(text).evaluate(async (el) => {
+          const s = el.closest('.scroll')!
+          s.scrollTop += el.getBoundingClientRect().top - s.getBoundingClientRect().top - 100
+          await new Promise((r) => setTimeout(r, 500))
+          return Math.round(el.getBoundingClientRect().top - s.getBoundingClientRect().top)
+        })
+      )
+      .toBe(100)
+  const press = async (id: string, name: string) => {
+    const row = page.locator(`.canvas .pins.top .row[data-id="${id}"]`)
+    await showTools(row)
+    await row.getByRole('button', { name }).click()
+  }
+  await expect(heading('B 29')).toHaveCount(1)
+
+  await scrollTo('A 30')
+  const reading = await top('A 30')
+  await press('a', 'Zoom in')
+  await expect(zoomButton(page, 'a', 'Reset zoom')).toHaveText('110%')
+  await expect.poll(() => top('A 30')).toBeLessThan(reading + 40)
+  expect(await top('A 30')).toBeGreaterThan(reading - 2)
+  await press('a', 'Zoom out')
+  await expect(zoomButton(page, 'a', 'Reset zoom')).toHaveText('100%')
+  await expect.poll(() => top('A 30')).toBeCloseTo(reading, 0)
+
+  // 키운 문서가 위에 있으면 아래 문서의 보던 제목은 움직이지 않는다.
+  await scrollTo('B 10')
+  const below = await top('B 10')
+  await press('a', 'Zoom in')
+  await expect(zoomButton(page, 'a', 'Reset zoom')).toHaveText('110%')
+  await expect.poll(() => top('B 10')).toBeCloseTo(below, 0)
+})
+
+test('인라인 코드가 든 긴 문단이나 코드 뷰의 줄 강조 띠 위를 읽다가 글자 배율을 바꿔도 맨 윗줄의 글자가 그 자리에 남는다', async ({
+  launch
+}) => {
+  const { app, page } = await launch()
+  const words = Array.from({ length: 600 }, (_, i) => `낱말${i}`).join(' ')
+  const code = Array.from({ length: 600 }, (_, i) => `line${i + 1}`).join('\n')
+  await putCanvas(app, { id: 'c', kind: 'code', name: 'a.txt', text: code, line: 500 })
+  await putCanvas(app, {
+    id: 'p',
+    kind: 'markdown',
+    text: `## 앞\n\n${words} \`끝\`\n\n## 뒤\n\n${words}`,
+    title: 'P'
+  })
+  await expect(page.locator('.canvas .code .text')).toContainText('line600')
+  // `sel` 의 위 끝이 스크롤 영역 위 끝에서 `above` px 위에 멈출 때까지 맞춘다. 스크롤하고 잠시 뒤 화면 밖 묶음을 그리며
+  // 높이를 다시 재서 자리가 한 번 움직이기 때문이다.
+  const place = (sel: string, above: number) =>
+    expect
+      .poll(() =>
+        page.locator(sel).evaluate(async (el, above) => {
+          const s = el.closest('.scroll')!
+          s.scrollTop += el.getBoundingClientRect().top - s.getBoundingClientRect().top + above
+          await new Promise((r) => setTimeout(r, 500))
+          return Math.round(s.getBoundingClientRect().top - el.getBoundingClientRect().top)
+        }, above)
+      )
+      .toBe(above)
+  type Mark = { node: Node; offset: number; line: number }
+  // 보이는 맨 윗줄(위에 붙은 제목 묶음의 아래 끝)에 걸친 글자를 기억하고, 그 글자의 위 끝과 맨 윗줄의 거리를 돌려준다.
+  const mark = (sel: string) =>
+    page.locator(sel).evaluate((el) => {
+      const s = el.closest('.scroll')!
+      const pins = document.querySelector('.canvas .pins.top')!.getBoundingClientRect().bottom
+      const line = Math.max(s.getBoundingClientRect().top, pins) + 2
+      const r = document.caretRangeFromPoint(el.getBoundingClientRect().left + 8, line)!
+      const at: Mark = { node: r.startContainer, offset: r.startOffset, line }
+      ;(window as unknown as { mark: Mark }).mark = at
+      const glyph = document.createRange()
+      glyph.setStart(at.node, at.offset)
+      glyph.setEnd(at.node, at.offset + 1)
+      return glyph.getBoundingClientRect().top - line
+    })
+  const drift = () =>
+    page.evaluate(() => {
+      const { node, offset, line } = (window as unknown as { mark: Mark }).mark
+      const glyph = document.createRange()
+      glyph.setStart(node, offset)
+      glyph.setEnd(node, offset + 1)
+      return glyph.getBoundingClientRect().top - line
+    })
+  const zoomIn = async (id: string, label: string) => {
+    const row = page.locator(`.canvas .pins.top .row[data-id="${id}"]`)
+    await showTools(row)
+    await row.getByRole('button', { name: 'Zoom in' }).click()
+    await expect(zoomButton(page, id, 'Reset zoom')).toHaveText(label)
+  }
+
+  await place('.canvas .markdown p >> nth=0', 600)
+  const inParagraph = await mark('.canvas .markdown p >> nth=0')
+  await zoomIn('p', '110%')
+  await expect.poll(drift).toBeGreaterThan(inParagraph - 30)
+  expect(await drift()).toBeLessThan(inParagraph + 30)
+
+  // 제목 묶음 바로 아래 끝에 걸친 제목은 그 안의 같은 비율 자리가 묶음 아래 끝에 남는다. 스크롤 영역의 위 끝을 기준으로
+  // 삼으면 묶음 높이×(배율−1)만큼 밀린다.
+  // 두 문서는 이어 올려 어느 쪽이 위에 올지 정해지지 않는다. 제목 뒤에 긴 문단을 두어, 아래에 있어도 스크롤 끝에 막히지
+  // 않고 맨 윗줄까지 올라오게 한다.
+  const tail = page.locator('.canvas .markdown h2').filter({ hasText: /^뒤$/ })
+  await expect
+    .poll(() =>
+      tail.evaluate(async (el) => {
+        const s = el.closest('.scroll')!
+        const pins = () =>
+          document.querySelector('.canvas .pins.top')!.getBoundingClientRect().bottom
+        s.scrollTop += el.getBoundingClientRect().top - (pins() - 5)
+        await new Promise((r) => setTimeout(r, 500))
+        return Math.round(pins() - el.getBoundingClientRect().top)
+      })
+    )
+    .toBe(5)
+  const box = () =>
+    tail.evaluate((el) => {
+      const pins = document.querySelector('.canvas .pins.top')!.getBoundingClientRect().bottom
+      const r = el.getBoundingClientRect()
+      return { line: pins, top: r.top, height: r.height }
+    })
+  const before = await box()
+  await zoomIn('p', '125%')
+  await expect.poll(async () => (await box()).height).toBeGreaterThan(before.height)
+  const after = await box()
+  expect(after.top).toBeCloseTo(
+    before.line - ((before.line - before.top) * after.height) / before.height,
+    0
+  )
+
+  await place('.canvas .code .text', 800)
+  const aboveBand = await mark('.canvas .code .text')
+  await zoomIn('c', '110%')
+  await expect.poll(drift).toBeGreaterThan(aboveBand - 30)
+  expect(await drift()).toBeLessThan(aboveBand + 30)
+})
+
+test('100KB 를 넘어 묶음으로 나뉜 문서의 뒤쪽을 읽다가 글자 배율을 바꿔도 맨 윗줄 아래의 제목이 그 자리에 남고, 위로 스크롤해 앞서 그린 묶음을 다시 그려도 보던 글이 튀지 않는다', async ({
+  launch
+}) => {
+  test.setTimeout(120_000)
+  const { app, page } = await launch()
+  await putCanvas(app, { id: 'a', kind: 'markdown', text: mixedDoc(450_000), title: 'A' })
+  await expect(markdown(page).getByText('END-MARK')).toHaveCount(1)
+  const parts = markdown(page).locator(':scope > .part')
+  const n = await parts.count()
+  expect(n).toBeGreaterThan(2)
+  // `seen` 은 끝에서 두 번째 묶음의 마지막 제목, `target` 은 마지막 묶음 안으로 40 절 들어간 제목이다. `seen` 을 지나
+  // `target` 으로 건너뛰면 `seen` 의 묶음은 100% 로 그린 높이를 기억한 채 화면 밖으로 나가고, 그보다 앞 묶음은 그린 적
+  // 없이 어림 높이로 남는다.
+  const seen = parts
+    .nth(n - 2)
+    .locator('h2')
+    .last()
+  const target = parts
+    .nth(n - 1)
+    .locator('h2')
+    .nth(40)
+  // `place` 는 `h` 의 위 끝이 맨 윗줄(위에 붙은 제목 묶음의 아래 끝)에서 `below` px 아래에 오게 스크롤한다. 스크롤하고
+  // 잠시 뒤 화면 밖 묶음을 그리며 높이를 다시 재서 자리가 한 번 움직이므로, `below` 에 멈출 때까지 다시 맞춘다.
+  const place = (h: Locator, below: number) =>
+    expect
+      .poll(() =>
+        h.evaluate(async (el, below) => {
+          const s = el.closest('.scroll')!
+          const line = () =>
+            Math.max(
+              s.getBoundingClientRect().top,
+              document.querySelector('.canvas .pins.top')!.getBoundingClientRect().bottom
+            )
+          s.scrollTop += el.getBoundingClientRect().top - line() - below
+          await new Promise((r) => setTimeout(r, 500))
+          return Math.round(el.getBoundingClientRect().top - line())
+        }, below)
+      )
+      .toBe(below)
+  // 두 프레임과 잠시를 기다려 ResizeObserver 가 화면 밖 묶음의 어림 높이를 다시 잰 뒤에 잰다.
+  const settled = (h: Locator) =>
+    h.evaluate(async (el) => {
+      for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame)
+      await new Promise((r) => setTimeout(r, 300))
+      const pins = document.querySelector('.canvas .pins.top')!.getBoundingClientRect().bottom
+      return el.getBoundingClientRect().top - pins
+    })
+
+  await place(seen, 50)
+  await place(target, 50)
+  const reading = await settled(target)
+  const row = page.locator('.canvas .pins.top .row[data-id="a"]')
+  await showTools(row)
+  await row.getByRole('button', { name: 'Zoom in' }).click()
+  await expect(zoomButton(page, 'a', 'Reset zoom')).toHaveText('110%')
+  const after = await settled(target)
+  expect(after).toBeGreaterThan(reading - 2)
+  expect(after).toBeLessThan(reading + 40)
+
+  // 300px 씩 위로 스크롤하며, 그때마다 화면 가운데의 그려진 제목이 꼭 300px 내려오는지 본다. `seen` 의 묶음은 100% 로
+  // 그린 높이를 기억한 채 건너뛰고 있어서, 그 아래 끝이 화면에 가까워지면 110% 로 다시 그려지며 높이가 바뀐다. 그래도
+  // 보던 글은 움직이지 않아야 한다. 건너뛴 묶음 안의 글은 그 묶음의 상자 밖에 놓이므로, 기준 제목과 멈출 자리는 그린
+  // 글과 묶음의 상자로 고른다.
+  const { moves, part } = await seen.evaluate(async (seen) => {
+    const s = seen.closest('.scroll')!
+    const view = s.getBoundingClientRect()
+    const heads = [...seen.closest('.markdown')!.querySelectorAll('h2')]
+    const box = seen.closest('.part')!
+    const part = { before: box.getBoundingClientRect().height, after: 0 }
+    const out: number[] = []
+    for (let i = 0; i < 300 && box.getBoundingClientRect().bottom < view.bottom; i++) {
+      const mid = view.top + view.height / 2
+      const ref = heads.find((h) => {
+        const r = h.getBoundingClientRect()
+        return (
+          r.top > mid - 300 &&
+          r.top < mid + 300 &&
+          h.checkVisibility({ contentVisibilityAuto: true })
+        )
+      })!
+      const before = ref.getBoundingClientRect().top
+      s.scrollTop -= 300
+      for (let f = 0; f < 2; f++) await new Promise(requestAnimationFrame)
+      out.push(Math.round(ref.getBoundingClientRect().top - before))
+    }
+    part.after = box.getBoundingClientRect().height
+    return { moves: out, part }
+  })
+  expect(part.after).toBeGreaterThan(part.before * 1.05)
+  expect(moves.length).toBeGreaterThan(10)
+  expect(moves.filter((d) => Math.abs(d - 300) > 1)).toEqual([])
 })

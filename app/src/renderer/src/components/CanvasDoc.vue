@@ -12,7 +12,7 @@ import { prefersDark } from '../colorScheme'
 import { HoverScrollbars } from '../overlayScroll'
 import CodeView from './CodeView.vue'
 
-const { doc } = defineProps<{ doc: CanvasEntry }>()
+const { doc, zoom } = defineProps<{ doc: CanvasEntry; zoom: number }>()
 const root = useTemplateRef<HTMLElement>('root')
 
 // 첫 묶음은 렌더할 때 넣는다. 카드를 펼치거나 넣은 뒤 `CardStream` 이 카드 자리를 재는 post watcher 가 이 컴포넌트의
@@ -23,11 +23,11 @@ const body = computed(() => bodyOf(doc))
 const first = computed(() => body.value?.html(0) ?? '')
 const code = computed(() => codeBodyOf(doc))
 // 요소가 바뀌거나 사라지면(같은 id 로 이미지가 오면 이 컴포넌트는 남고 요소가 이미지 요소로 바뀐다) 앞 요소에 붙이던 것을 멈춘다.
-let stop: (() => void) | undefined
+let fill: ReturnType<typeof fillBody> | undefined
 let blocks: BlockHighlighter | undefined
 function reset(): void {
-  stop?.()
-  stop = undefined
+  fill?.stop()
+  fill = undefined
   blocks?.stop()
   blocks = undefined
   waiting = undefined
@@ -42,8 +42,14 @@ watch(
     if (!el || !body.value) return
     blocks = new BlockHighlighter(el, body.value.highlights)
     added(first.value)
-    stop = fillBody(el, body.value, added)
+    fill = fillBody(el, body.value, added)
   },
+  { flush: 'post' }
+)
+// 글자 배율이 바뀌면 그린 직후에 화면 밖 묶음의 어림 높이를 다시 잰다. `CardStream` 은 그 뒤에 읽던 자리로 스크롤을 맞춘다.
+watch(
+  () => zoom,
+  () => fill?.measure(),
   { flush: 'post' }
 )
 
@@ -140,13 +146,14 @@ onBeforeUnmount(reset)
     ref="root"
     class="markdown zoomable"
     :class="{ classic }"
+    :style="{ fontSize: `${zoom}em` }"
     @pointerover="hover"
     @click="follow"
   >
     <!-- eslint-disable-next-line vue/no-v-html -- MarkdownBody 가 낸 HTML 이다. lexing 한 묶음은 DOMPurify 로 걸렀고, 글자 묶음은 escape 했다 -->
     <div v-html="first" />
   </div>
-  <CodeView v-else-if="code" :key="code.id" :body="code" />
+  <CodeView v-else-if="code" :key="code.id" :body="code" :style="{ '--text-zoom': zoom }" />
   <!-- 같은 id 로 다른 이미지가 오면 `doc.url` 을 key 로 새 요소에 그린다. 앞 이미지에 붙인 확대·축소를 남기지 않기 위해서다.
        이미지 요소에도 `ref="root"` 를 다는 것은, `root` 가 바뀌면 `watch(root)` 의 `reset()` 이 앞 이미지에 씌운 스크롤바를
        해제하기 때문이다. -->
