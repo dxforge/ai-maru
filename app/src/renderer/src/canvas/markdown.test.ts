@@ -16,9 +16,9 @@ function render(...blocks: string[]): HTMLElement {
 
 // 앱 CSS 가 걸리거나 창 위에 뜨거나 앱 UI 처럼 보일 수 있는 요소·속성
 const UNSAFE = [
-  'div, span, style, script, dialog, form, button, textarea, select, img, iframe',
+  'div:not(.table-view:has(> table:only-child)), span, style, script, dialog, form, button, textarea, select, img, iframe',
   'input:not([type="checkbox"][disabled])',
-  '[style], [id], [popover], [popovertarget], [class]:not(code[class^="language-"])'
+  '[style], [id], [popover], [popovertarget], [class]:not(code[class^="language-"], div.table-view:has(> table:only-child))'
 ].join(', ')
 
 function unsafe(el: HTMLElement): string[] {
@@ -34,6 +34,22 @@ describe('renderPart', () => {
     const el = render('# Title', 'some **bold** text')
     expect(el.querySelector('h1')?.textContent).toBe('Title')
     expect(el.querySelector('strong')?.textContent).toBe('bold')
+  })
+
+  it('표는 markdown 이든 HTML 이든 스크롤할 요소로 하나씩 감싸고, 문서가 적은 같은 이름의 div 는 남기지 않는다', () => {
+    const el = render(
+      '| a |\n|---|\n| 1 |',
+      '<table><tr><td>2<table><tr><td>3</td></tr></table></td></tr></table>',
+      '<div class="table-view">text</div>'
+    )
+    const views = [...el.querySelectorAll('.table-view')]
+    expect(views.map((v) => [...v.children].map((c) => c.nodeName))).toEqual([
+      ['TABLE'],
+      ['TABLE'],
+      ['TABLE']
+    ])
+    expect(el.querySelectorAll('table')).toHaveLength(3)
+    expect(el.textContent).toContain('text')
   })
 
   it('앱 class·popover·dialog·입력창·style 은 요소나 속성으로 남지 않는다', () => {

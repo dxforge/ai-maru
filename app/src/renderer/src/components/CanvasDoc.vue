@@ -130,10 +130,14 @@ const classic = scrollbars.classic
 function hover(e: PointerEvent): void {
   if (!classic) return
   const target = e.target as Element
-  const pre = target.closest<HTMLElement>('pre')
-  if (pre) scrollbars.attach(pre)
-  const view = target.closest<HTMLElement>('.zoom-view')
-  if (view) scrollbars.attach(view, 'both')
+  for (const [selector, axis] of [
+    ['pre', 'x'],
+    ['.table-view', 'x'],
+    ['.zoom-view', 'both']
+  ] as const) {
+    const block = target.closest<HTMLElement>(selector)
+    if (block) scrollbars.attach(block, axis)
+  }
 }
 onBeforeUnmount(reset)
 </script>
@@ -204,6 +208,7 @@ onBeforeUnmount(reset)
 
 /* 고전 스크롤바 설정에서 스크롤바를 씌우기 전의 블록이 시스템 스크롤바로 높이를 바꾸지 않게 한다. */
 .markdown.classic :deep(pre),
+.markdown.classic :deep(.table-view),
 .zoomable.classic :deep(.zoom-view) {
   scrollbar-width: none;
 }
@@ -237,14 +242,40 @@ onBeforeUnmount(reset)
   color: var(--muted);
 }
 
+/* `overflow-y` 를 `hidden` 으로 두는 것은, 비우면 `auto` 로 계산되어 `scrollParent` 가 표 안의 각주 번호에서 이 요소를
+   스크롤러로 고르기 때문이다. */
+.markdown :deep(.table-view) {
+  overflow: auto hidden;
+}
+
+/* `min-content` 가 카드보다 넓어 스크롤하는 표는 글이 긴 열이 가장 긴 낱말 폭까지 줄지 않게 `min-content` 보다 넓힌다. 자동 표
+   레이아웃은 넓힌 폭을 열마다 (`max-content` - `min-content`) 비율로 나누므로 두 폭이 같은 열은 넓어지지 않는다. 16em 은
+   폭 406px 카드에서 표 둘의 높이를 재어 골랐다. 0em 에서 319px·467px, 16em 과 20em 에서 140px·131px, 24em 에서
+   140px·109px 이었다. */
 .markdown :deep(table) {
   border-collapse: collapse;
+  /* `align` 속성의 float 는 카드보다 넓은 표를 스크롤할 수 없는 왼쪽으로 넘긴다. */
+  float: none;
+  width: calc-size(fit-content, size + clamp(0px, (size - 100%) * 999, 16em));
+  max-width: max-content;
+}
+
+/* cell 안의 표는 카드에 들어가도 위의 폭을 주면 넓어져 옆 열을 좁힌다. */
+.markdown :deep(table table) {
+  width: auto;
+}
+
+.markdown :deep(table[align='right']) {
+  margin-left: auto;
 }
 
 .markdown :deep(th),
 .markdown :deep(td) {
   padding: var(--space-2) var(--space-4);
   border: 1px solid var(--line);
+  /* 기본값에서는 한국어를 글자마다 끊을 수 있으므로, 한국어 열이 끊을 곳 없는 인라인 코드 열에 폭을 내주고 한 글자
+     폭까지 줄어든다. */
+  word-break: keep-all;
 }
 
 .zoomable :deep(.zoom) {
