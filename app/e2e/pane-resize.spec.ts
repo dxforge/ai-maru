@@ -35,46 +35,46 @@ async function center(page: Page) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
 }
 
-test('경계를 끄는 동안은 cols×rows 만 보이고, 놓을 때 pty 크기가 한 번 바뀐다', async ({
+test('경계를 끄는 동안은 cols×rows 만 보이고, 놓을 때 pty 크기가 한 번 바뀐다. ⌃⌘방향키를 누르고 있는 동안은 경계만 움직이고, ⌃⌘ 를 놓을 때 한 번 반영한다', async ({
   launch
 }) => {
   const { app, page } = await launch()
   await split(app, page, 'split-right', 2)
   await countResizes(page)
-  const before = await shellSize(page)
-  const cell = await cellSize(page)
-  const from = await center(page)
+  let dragged = 0
 
-  await page.mouse.move(from.x, from.y)
-  await page.mouse.down()
-  await page.mouse.move(from.x - 10 * cell.width, from.y, { steps: 10 })
-  await expect(badges(page)).toHaveCount(2)
-  await expect(badges(page).nth(1)).toHaveText(`${before.cols + 10}×${before.rows}`)
-  await page.mouse.up()
-  await expect(badges(page)).toHaveCount(0)
+  await test.step('경계를 끄는 동안은 cols×rows 만 보이고, 놓을 때 pty 크기가 한 번 바뀐다', async () => {
+    const before = await shellSize(page)
+    const cell = await cellSize(page)
+    const from = await center(page)
 
-  expect((await shellSize(page)).cols).toBe(before.cols + 10)
-  expect(await resizes(page, 'drag')).toBe(1)
-})
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    await page.mouse.move(from.x - 10 * cell.width, from.y, { steps: 10 })
+    await expect(badges(page)).toHaveCount(2)
+    await expect(badges(page).nth(1)).toHaveText(`${before.cols + 10}×${before.rows}`)
+    await page.mouse.up()
+    await expect(badges(page)).toHaveCount(0)
 
-test('⌃⌘방향키를 누르고 있는 동안은 경계만 움직이고, ⌃⌘ 를 놓을 때 한 번 반영한다', async ({
-  launch
-}) => {
-  const { app, page } = await launch()
-  await split(app, page, 'split-right', 2)
-  await countResizes(page)
-  const before = await shellSize(page)
+    expect((await shellSize(page)).cols).toBe(before.cols + 10)
+    dragged = await resizes(page, 'drag')
+    expect(dragged).toBe(1)
+  })
 
-  await page.keyboard.down('Control')
-  await page.keyboard.down('Meta')
-  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft')
-  await expect(badges(page).nth(1)).toHaveText(`${before.cols + 4}×${before.rows}`)
-  await page.keyboard.up('Meta')
-  await page.keyboard.up('Control')
-  await expect(badges(page)).toHaveCount(0)
+  await test.step('⌃⌘방향키를 누르고 있는 동안은 경계만 움직이고, ⌃⌘ 를 놓을 때 한 번 반영한다', async () => {
+    const before = await shellSize(page)
 
-  expect((await shellSize(page)).cols).toBe(before.cols + 4)
-  expect(await resizes(page, 'keys')).toBe(1)
+    await page.keyboard.down('Control')
+    await page.keyboard.down('Meta')
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft')
+    await expect(badges(page).nth(1)).toHaveText(`${before.cols + 4}×${before.rows}`)
+    await page.keyboard.up('Meta')
+    await page.keyboard.up('Control')
+    await expect(badges(page)).toHaveCount(0)
+
+    expect((await shellSize(page)).cols).toBe(before.cols + 4)
+    expect((await resizes(page, 'keys')) - dragged).toBe(1)
+  })
 })
 
 test('경계를 더블클릭하면 그 줄이 다시 같은 크기가 되고, 끈 크기는 재시작 뒤에도 남는다', async ({
@@ -103,11 +103,11 @@ test('경계를 더블클릭하면 그 줄이 다시 같은 크기가 되고, �
     .toBeLessThanOrEqual(cell.width)
 })
 
-test('columns 보기에서 cell 오른쪽 끝을 끌면 마지막 pane 의 열 수와 카드 폭이 그만큼 바뀐다', async ({
+test('columns 보기에서 cell 오른쪽 끝을 끌면 마지막 pane 의 열 수와 카드 폭이 그만큼 바뀌고, Reset Cell Width 로 column-cols 에 돌아간다', async ({
   launch
 }) => {
   const launched = await launch()
-  const { page } = launched
+  const { app, page } = launched
   await toggleView(launched, 'columns')
   await expect(panes(page)).toHaveCount(1)
   const before = await shellSize(page)
@@ -120,30 +120,11 @@ test('columns 보기에서 cell 오른쪽 끝을 끌면 마지막 pane 의 열 �
   await page.mouse.down()
   await page.mouse.move(edge.x + edge.width / 2 + 6 * cell.width, y, { steps: 3 })
   await page.mouse.up()
-
   await expect.poll(async () => (await shellSize(page)).cols).toBe(before.cols + 6)
   expect((await cellViews(page).first().boundingBox())!.width).toBeCloseTo(
     card.width + 6 * cell.width,
     0
   )
-})
-
-test('columns 보기에서 cell 오른쪽 끝을 끌어 바꾼 열 수는 Reset Cell Width 로 column-cols 에 돌아간다', async ({
-  launch
-}) => {
-  const launched = await launch()
-  const { app, page } = launched
-  await toggleView(launched, 'columns')
-  const before = await shellSize(page)
-  const cell = await cellSize(page)
-  const edge = (await page.locator('.cell-edge').first().boundingBox())!
-
-  const y = edge.y + edge.height / 2
-  await page.mouse.move(edge.x + edge.width / 2, y)
-  await page.mouse.down()
-  await page.mouse.move(edge.x + edge.width / 2 + 6 * cell.width, y, { steps: 3 })
-  await page.mouse.up()
-  await expect.poll(async () => (await shellSize(page)).cols).toBe(before.cols + 6)
 
   await clickMenu(app, 'reset-cell-width')
   await expect.poll(async () => (await shellSize(page)).cols).toBe(before.cols)

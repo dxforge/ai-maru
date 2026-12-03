@@ -195,55 +195,53 @@ test('maru pane new --background 로 띄운 pane 은 background 로 pty 가 돌�
   await expect(screen(page, 1)).toShow('started-7')
 })
 
-test('maru pane background 로 떠 있는 pane 을 돌리고, ⌘P 전환기에서 그 pane 을 고르면 꺼낸다', async ({
+test('maru pane background 로 떠 있는 pane 을 돌리고, ⌘P 전환기에서 그 pane 을 고르면 꺼낸다. 다른 pane 이 maru pane background 로 포커스 없는 pane 을 돌려도 입력창의 포커스는 그대로다', async ({
   launch,
   dataDir
 }) => {
   const { app, page } = await launch()
   await split(app, page, 'split-right', 2)
-  await typesInto(page, 1, 'sent')
-  const pty = (await panes(page).nth(1).getAttribute('data-pty'))!
-  const listed = await cli(dataDir, pty, ['pane', 'list'])
-  const id = listed
-    .split('\n')
-    .find((l) => l.includes(pty))!
-    .split('\t')[0]
-  expect(await cli(dataDir, pty, ['pane', 'background', id])).toBe('')
-  await expect(panes(page).nth(1)).toHaveClass(/background/)
-  await expect(panes(page).nth(0).locator('.terminal-view')).toHaveClass(/active/)
-  await cli(dataDir, pty, ['pane', 'background', id])
-  await expect(panes(page).nth(1)).toHaveClass(/background/)
 
-  await clickMenu(app, 'go-to-pane')
-  const items = page.locator('.palette.switcher .pane-item')
-  await expect(items).toHaveCount(2)
-  await items.nth(1).click()
-  await expect(panes(page).nth(1)).not.toHaveClass(/background/)
-  await expect(panes(page).nth(1).locator('.terminal-view')).toHaveClass(/active/)
-  await expect(screen(page, 1)).toShow('sent-2')
-})
+  await test.step('maru pane background 로 떠 있는 pane 을 돌리고, ⌘P 전환기에서 그 pane 을 고르면 꺼낸다', async () => {
+    await typesInto(page, 1, 'sent')
+    const pty = (await panes(page).nth(1).getAttribute('data-pty'))!
+    const listed = await cli(dataDir, pty, ['pane', 'list'])
+    const id = listed
+      .split('\n')
+      .find((l) => l.includes(pty))!
+      .split('\t')[0]
+    expect(await cli(dataDir, pty, ['pane', 'background', id])).toBe('')
+    await expect(panes(page).nth(1)).toHaveClass(/background/)
+    await expect(panes(page).nth(0).locator('.terminal-view')).toHaveClass(/active/)
+    await cli(dataDir, pty, ['pane', 'background', id])
+    await expect(panes(page).nth(1)).toHaveClass(/background/)
 
-test('다른 pane 이 maru pane background 로 포커스 없는 pane 을 돌려도 입력창의 포커스는 그대로다', async ({
-  launch,
-  dataDir
-}) => {
-  const { app, page } = await launch()
-  await split(app, page, 'split-right', 2)
-  const pty = (await panes(page).nth(1).getAttribute('data-pty'))!
-  const other = (await panes(page).nth(0).getAttribute('data-pty'))!
-  const id = (await cli(dataDir, pty, ['pane', 'list']))
-    .split('\n')
-    .find((l) => l.includes(other))!
-    .split('\t')[0]
-  const head = page.locator('.sidebar .workspace-head').nth(0)
-  await head.hover()
-  await head.locator('.workspace-menu-button').click()
-  const input = page.locator('.sidebar .workspace-name-input')
-  await expect(input).toBeFocused()
+    await clickMenu(app, 'go-to-pane')
+    const items = page.locator('.palette.switcher .pane-item')
+    await expect(items).toHaveCount(2)
+    await items.nth(1).click()
+    await expect(panes(page).nth(1)).not.toHaveClass(/background/)
+    await expect(panes(page).nth(1).locator('.terminal-view')).toHaveClass(/active/)
+    await expect(screen(page, 1)).toShow('sent-2')
+  })
 
-  await cli(dataDir, pty, ['pane', 'background', id])
-  await expect(panes(page).nth(0)).toHaveClass(/background/)
-  await expect(input).toBeFocused()
+  await test.step('다른 pane 이 maru pane background 로 포커스 없는 pane 을 돌려도 입력창의 포커스는 그대로다', async () => {
+    const pty = (await panes(page).nth(1).getAttribute('data-pty'))!
+    const other = (await panes(page).nth(0).getAttribute('data-pty'))!
+    const id = (await cli(dataDir, pty, ['pane', 'list']))
+      .split('\n')
+      .find((l) => l.includes(other))!
+      .split('\t')[0]
+    const head = page.locator('.sidebar .workspace-head').nth(0)
+    await head.hover()
+    await head.locator('.workspace-menu-button').click()
+    const input = page.locator('.sidebar .workspace-name-input')
+    await expect(input).toBeFocused()
+
+    await cli(dataDir, pty, ['pane', 'background', id])
+    await expect(panes(page).nth(0)).toHaveClass(/background/)
+    await expect(input).toBeFocused()
+  })
 })
 
 test('background 로 띄운 pane 은 보이는 pane 을 나눠도 터미널 크기가 바뀌지 않는다', async ({

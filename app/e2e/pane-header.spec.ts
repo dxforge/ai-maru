@@ -24,6 +24,15 @@ import {
   zshHome
 } from './app'
 
+function bandAbovePane(page: Page): Promise<{ gap: number; below: number }> {
+  return page.evaluate(() => {
+    const card = document.querySelector('.panes.selected')!.getBoundingClientRect()
+    const r = document.querySelector('.cell-band')!.getBoundingClientRect()
+    const pane = document.querySelector('.pane-header')!.getBoundingClientRect()
+    return { gap: r.top - card.top, below: pane.top - r.bottom }
+  })
+}
+
 function bandBelowPane(page: Page): Promise<{ gap: number; above: number }> {
   return page.evaluate(() => {
     const card = document.querySelector('.panes.selected')!
@@ -303,27 +312,22 @@ for (const header of ['bottom', 'top'] as const) {
     )
     expect(lines).toEqual(['none', '""', '""'])
     await expect(async () => expectRowsMatch(await measure(page))).toPass()
+
+    if (header === 'bottom')
+      await test.step('pane 을 나누면 pane 마다 cell 의 어느 가장자리에 닿는지 class 로 단다', async () => {
+        const edges = await page.evaluate(() =>
+          [...document.querySelectorAll('.panes.selected .pane')].map((p) =>
+            ['left', 'top', 'right', 'bottom'].filter((e) => p.classList.contains(`at-${e}`))
+          )
+        )
+        expect(edges).toEqual([
+          ['left', 'top', 'bottom'],
+          ['top', 'right'],
+          ['right', 'bottom']
+        ])
+      })
   })
 }
-
-test('pane 을 나누면 pane 마다 cell 의 어느 가장자리에 닿는지 class 로 단다', async ({
-  launch
-}) => {
-  const { app, page } = await launch()
-  await split(app, page, 'split-right', 2)
-  await split(app, page, 'split-down', 3)
-
-  const edges = await page.evaluate(() =>
-    [...document.querySelectorAll('.panes.selected .pane')].map((p) =>
-      ['left', 'top', 'right', 'bottom'].filter((e) => p.classList.contains(`at-${e}`))
-    )
-  )
-  expect(edges).toEqual([
-    ['left', 'top', 'bottom'],
-    ['top', 'right'],
-    ['right', 'bottom']
-  ])
-})
 
 test('창 크기를 바꿔도 pane 경계는 행·열 격자에 놓인다', async ({ launch }) => {
   const { app, page } = await launch()
@@ -339,29 +343,31 @@ test('창 크기를 바꿔도 pane 경계는 행·열 격자에 놓인다', asyn
   await expect(panes(page)).toHaveCount(3)
 })
 
-test('사이드바나 Canvas 를 열고 닫아도 pane 경계는 행·열 격자에 놓인다', async ({ launch }) => {
+test('사이드바나 Canvas 를 열고 닫아도 pane 경계는 행·열 격자에 놓인다. pane 을 닫으면 남은 pane 이 다시 행·열 격자에 놓이고 행을 채운다', async ({
+  launch
+}) => {
   const { app, page } = await launch()
   await split(app, page, 'split-right', 2)
   await split(app, page, 'split-down', 3)
 
-  for (const id of ['toggle-sidebar', 'toggle-canvas'] as const) {
-    const before = await measure(page)
-    await clickMenu(app, id)
-    await expect.poll(async () => (await measure(page))[0].gridWidth).not.toBe(before[0].gridWidth)
+  await test.step('사이드바나 Canvas 를 열고 닫아도 pane 경계는 행·열 격자에 놓인다', async () => {
+    for (const id of ['toggle-sidebar', 'toggle-canvas'] as const) {
+      const before = await measure(page)
+      await clickMenu(app, id)
+      await expect
+        .poll(async () => (await measure(page))[0].gridWidth)
+        .not.toBe(before[0].gridWidth)
+      expectOnGrid(await measure(page))
+    }
+  })
+
+  await test.step('pane 을 닫으면 남은 pane 이 다시 행·열 격자에 놓이고 행을 채운다', async () => {
+    await clickMenu(app, 'close-pane')
+
+    await expect(panes(page)).toHaveCount(2)
+    await expect(async () => expectRowsMatch(await measure(page))).toPass()
     expectOnGrid(await measure(page))
-  }
-})
-
-test('pane 을 닫으면 남은 pane 이 다시 행·열 격자에 놓이고 행을 채운다', async ({ launch }) => {
-  const { app, page } = await launch()
-  await split(app, page, 'split-right', 2)
-  await split(app, page, 'split-down', 3)
-
-  await clickMenu(app, 'close-pane')
-
-  await expect(panes(page)).toHaveCount(2)
-  await expect(async () => expectRowsMatch(await measure(page))).toPass()
-  expectOnGrid(await measure(page))
+  })
 })
 
 test('줌 1.5 에서 행 높이가 소수이고 영역 높이가 행의 배수 근처여도, 모든 pane 이 격자에 놓이고 헤더를 뺀 높이를 행으로 채운다', async ({
@@ -411,7 +417,25 @@ for (const header of ['bottom', 'top'] as const) {
   }) => {
     if (header === 'top') writeConfig(dataDir, '[layout]\nheader = "top"\n')
     const { app, page } = await launch()
+    if (header === 'top')
+      await test.step('헤더가 위면 single 의 cell 띠는 카드 맨 위, pane 헤더 위에 놓인다', async () => {
+        await expect(page.locator('.cell-band')).toHaveCount(1)
+        expect(await bandAbovePane(page)).toEqual({ gap: 0, below: 0 })
+      })
+
     await toggleView({ app, page }, 'columns')
+    if (header === 'top')
+      await test.step('헤더가 위면 columns 의 cell 띠는 카드 맨 위, pane 헤더 위에 놓인다', async () => {
+        await expect(page.locator('.cell-band')).toHaveCount(1)
+        expect(await bandAbovePane(page)).toEqual({ gap: 0, below: 0 })
+      })
+
+    if (header === 'bottom')
+      await test.step('columns 의 cell 띠는 기본으로 카드 맨 아래, pane 헤더 아래에 놓인다', async () => {
+        await expect(page.locator('.cell-band')).toHaveCount(1)
+        expect(await bandBelowPane(page)).toEqual({ gap: 0, above: 0 })
+      })
+
     await split(app, page, 'split-down', 2)
     await focusPane(app, page, 'focus-pane-up', 0)
 
@@ -444,30 +468,3 @@ test('pane 헤더는 기본으로 pane 맨 아래에 있고 본문은 헤더 위
   expect(covered.overlap).toBeCloseTo(0, 1)
   expect(covered.hit).toBe(true)
 })
-
-test('columns 의 cell 띠는 기본으로 카드 맨 아래, pane 헤더 아래에 놓인다', async ({ launch }) => {
-  const { app, page } = await launch()
-  await toggleView({ app, page }, 'columns')
-  await expect(page.locator('.cell-band')).toHaveCount(1)
-  expect(await bandBelowPane(page)).toEqual({ gap: 0, above: 0 })
-})
-
-for (const view of ['columns', 'single'] as const) {
-  test(`헤더가 위면 ${view} 의 cell 띠는 카드 맨 위, pane 헤더 위에 놓인다`, async ({
-    launch,
-    dataDir
-  }) => {
-    writeConfig(dataDir, '[layout]\nheader = "top"\n')
-    const { app, page } = await launch()
-    if (view === 'columns') await toggleView({ app, page }, 'columns')
-    await expect(page.locator('.cell-band')).toHaveCount(1)
-
-    const layout = await page.evaluate(() => {
-      const card = document.querySelector('.panes.selected')!.getBoundingClientRect()
-      const r = document.querySelector('.cell-band')!.getBoundingClientRect()
-      const pane = document.querySelector('.pane-header')!.getBoundingClientRect()
-      return { gap: r.top - card.top, below: pane.top - r.bottom }
-    })
-    expect(layout).toEqual({ gap: 0, below: 0 })
-  })
-}
