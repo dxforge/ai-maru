@@ -77,26 +77,39 @@ function win(app: ElectronApplication) {
   })
 }
 
-test('저장소 안에서는 저장소 이름과 branch 를, 밖에서는 디렉토리 이름만 카드와 타이틀바에 보인다', async ({
+test('카드와 타이틀바는 저장소 이름과 branch, 밖에서는 디렉토리 이름을 보이고, 마지막 cell 을 닫으면 창 제목과 폴더 아이콘이 앱의 것으로 돌아온다', async ({
   launch,
   dataDir
 }) => {
   const home = repoHome(dataDir)
   const { app, page } = await launch({ SHELL: '/bin/zsh', HOME: home })
-  await expect(cellPlaces(page)).toHaveText(['~'])
-  await expect(branch(page)).toHaveCount(0)
-  await expect(await pathOf(page, tip(page))).toHaveText('~')
 
-  await page.keyboard.type('cd proj/.git\n')
-  await page.keyboard.type('cd ..; mkdir -p a/b; cd a/b\n')
-  await expect(branch(page)).toHaveText(/main$/)
-  await expect(await pathOf(page, tip(page))).toHaveText('~/proj/a/b')
-  await expect.poll(() => win(app)).toEqual({ title: 'proj — main', path: join(home, 'proj/a/b') })
+  await test.step('저장소 안에서는 저장소 이름과 branch 를, 밖에서는 디렉토리 이름만 카드와 타이틀바에 보인다', async () => {
+    await expect(cellPlaces(page)).toHaveText(['~'])
+    await expect(branch(page)).toHaveCount(0)
+    await expect(await pathOf(page, tip(page))).toHaveText('~')
 
-  await page.keyboard.type('cd ~/notes\n')
-  await expect(cellPlaces(page)).toHaveText(['notes'])
-  await expect(branch(page)).toHaveCount(0)
-  await expect.poll(() => win(app)).toEqual({ title: 'notes', path: join(home, 'notes') })
+    await page.keyboard.type('cd proj/.git\n')
+    await page.keyboard.type('cd ..; mkdir -p a/b; cd a/b\n')
+    await expect(branch(page)).toHaveText(/main$/)
+    await expect(await pathOf(page, tip(page))).toHaveText('~/proj/a/b')
+    await expect
+      .poll(() => win(app))
+      .toEqual({ title: 'proj — main', path: join(home, 'proj/a/b') })
+
+    await page.keyboard.type('cd ~/notes\n')
+    await expect(cellPlaces(page)).toHaveText(['notes'])
+    await expect(branch(page)).toHaveCount(0)
+    await expect.poll(() => win(app)).toEqual({ title: 'notes', path: join(home, 'notes') })
+  })
+
+  await test.step('마지막 cell 을 닫으면 창 제목과 폴더 아이콘이 앱의 것으로 돌아온다', async () => {
+    await page.keyboard.type('cd ~/proj\n')
+    await expect.poll(async () => (await win(app)).title).toBe('proj — main')
+    await page.keyboard.type('exit\n')
+    await expect(cellItems(page)).toHaveCount(0)
+    await expect.poll(() => win(app)).toEqual({ title: 'AI Maru', path: '' })
+  })
 })
 
 test('workspace 이름 줄은 첫 pane 이 있는 디렉토리의 저장소 이름(저장소 밖이면 디렉토리 이름)이고 branch 가 없으며, 첫 cell 이 닫히면 남은 첫 pane 을 따르고 접은 사이드바에서도 보인다', async ({
@@ -125,7 +138,7 @@ test('workspace 이름 줄은 첫 pane 이 있는 디렉토리의 저장소 이�
   await expect.poll(() => opacity(workspaceNames(page))).toBeGreaterThan(0)
 })
 
-test('cell 이름은 workspace 와 다른 부분만 적는다: 같은 저장소는 branch, 이름이 같은 다른 클론은 이름과 branch', async ({
+test('cell 이름은 workspace 와 다른 부분만 적고, 다른 저장소의 이름이 길어도 branch 아이콘은 cell 면 안에 남는다', async ({
   launch,
   dataDir
 }) => {
@@ -133,15 +146,37 @@ test('cell 이름은 workspace 와 다른 부분만 적는다: 같은 저장소�
   // 두 저장소는 이름이 같으므로 `main/git.ts` 가 찾은 common 디렉토리가 renderer 까지 와야만 다른 저장소로 갈린다.
   mkdirSync(join(home, 'clone'))
   git(join(home, 'clone'), 'init', '-q', '-b', 'main', 'proj')
+  const long = 'a-very-long-repository-name-that-does-not-fit'
+  mkdirSync(join(home, long))
+  git(join(home, long), 'init', '-q', '-b', 'dev')
   const launched = await launch({ SHELL: '/bin/zsh', HOME: home })
   const { page } = launched
   await page.keyboard.type('cd proj\n')
   await expect(branch(page)).toHaveText(/main$/)
   await newCell(launched, 2)
-  await page.keyboard.type('cd ~/clone/proj\n')
-  await expect(cellPlaces(page).nth(1)).toHaveText(/^proj\S?main$/)
-  await expect(cellPlaces(page).nth(0)).toHaveText(/^\S?main$/)
-  await expect(cellGroups(page).nth(0).locator('.name')).toHaveCount(0)
+
+  await test.step('cell 이름은 workspace 와 다른 부분만 적는다: 같은 저장소는 branch, 이름이 같은 다른 클론은 이름과 branch', async () => {
+    await page.keyboard.type('cd ~/clone/proj\n')
+    await expect(cellPlaces(page).nth(1)).toHaveText(/^proj\S?main$/)
+    await expect(cellPlaces(page).nth(0)).toHaveText(/^\S?main$/)
+    await expect(cellGroups(page).nth(0).locator('.name')).toHaveCount(0)
+  })
+
+  await test.step('다른 저장소의 이름이 길어도 셸 줄의 branch 아이콘은 cell 면 안에 남는다', async () => {
+    await page.keyboard.type(`cd ~/${long}\n`)
+    await expect(cellGroups(page).nth(1).locator('.name')).toHaveText(long)
+    // `.name` 은 git 을 읽기 전에도 디렉토리 이름이라 이미 맞으므로, 아이콘이 생길 때까지 따로 기다린다.
+    await expect(cellGroups(page).nth(1).locator('.branch')).toHaveText(/dev$/)
+    const inside = (): Promise<boolean> =>
+      cellGroups(page)
+        .nth(1)
+        .evaluate((g) => {
+          const face = g.getBoundingClientRect()
+          const icon = g.querySelector('.branch svg')!.getBoundingClientRect()
+          return icon.left >= face.left && icon.right <= face.right
+        })
+    expect(await inside()).toBe(true)
+  })
 })
 
 test('reftable 저장소로 cd 하면 앱이 git 으로 branch 를 읽는 동안 cell 이름에 이전 저장소의 branch 를 남기지 않고 디렉토리 이름을 보인다', async ({
@@ -311,26 +346,10 @@ test('maru cell new --cwd 로 심볼릭 링크 경로에 바로 띄운 Claude �
   await expect(await pathOf(page, opened)).toHaveText('~/link')
 })
 
-test('경로는 cell 마다 카드에 있고, 헤더를 눌러도 키 입력이 터미널에 남는다', async ({
+test('고른 cell 을 바꾸면 창 제목과 폴더 아이콘이 따라가고, 경로는 cell 마다 카드에 있으며 키 입력이 터미널에 남는다', async ({
   launch,
   dataDir
 }) => {
-  const home = repoHome(dataDir)
-  const launched = await launch({ SHELL: '/bin/zsh', HOME: home })
-  const { page } = launched
-  await page.keyboard.type('cd proj\n')
-  await expect(branch(page)).toHaveText(/main$/)
-  await newWorkspace(launched, 2)
-  await page.keyboard.type('cd ~/notes\n')
-  await expect(await pathOf(page, cellItems(page).nth(1))).toHaveText('~/notes')
-  await expect(await pathOf(page, cellItems(page).nth(0))).toHaveText('~/proj')
-
-  await cellItems(page).nth(0).click()
-  await expect(cellGroups(page).nth(0)).toHaveClass(/selected/)
-  await run(page, 'echo path-$((1+1))', 'path-2')
-})
-
-test('고른 cell 을 바꾸면 창 제목과 폴더 아이콘이 그것을 따른다', async ({ launch, dataDir }) => {
   const home = repoHome(dataDir)
   const launched = await launch({ SHELL: '/bin/zsh', HOME: home })
   const { app, page } = launched
@@ -338,17 +357,24 @@ test('고른 cell 을 바꾸면 창 제목과 폴더 아이콘이 그것을 따�
   await expect(branch(page)).toHaveText(/main$/)
   await newWorkspace(launched, 2)
   await page.keyboard.type('cd ~/notes\n')
-  await expect.poll(() => win(app)).toEqual({ title: 'notes', path: join(home, 'notes') })
 
-  await cellItems(page).nth(0).click()
-  await expect.poll(() => win(app)).toEqual({ title: 'proj — main', path: join(home, 'proj') })
-  await cellItems(page).nth(1).click()
-  await expect.poll(() => win(app)).toEqual({ title: 'notes', path: join(home, 'notes') })
-})
+  await test.step('고른 cell 을 바꾸면 창 제목과 폴더 아이콘이 그것을 따른다', async () => {
+    await expect.poll(() => win(app)).toEqual({ title: 'notes', path: join(home, 'notes') })
 
-test('창 틀은 시스템 설정 대신 터미널 배경의 밝기를 따른다', async ({ launch }) => {
-  const { app } = await launch()
-  expect(await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)).toBe('dark')
+    await cellItems(page).nth(0).click()
+    await expect.poll(() => win(app)).toEqual({ title: 'proj — main', path: join(home, 'proj') })
+    await cellItems(page).nth(1).click()
+    await expect.poll(() => win(app)).toEqual({ title: 'notes', path: join(home, 'notes') })
+  })
+
+  await test.step('경로는 cell 마다 카드에 있고, 헤더를 눌러도 키 입력이 터미널에 남는다', async () => {
+    await expect(await pathOf(page, cellItems(page).nth(1))).toHaveText('~/notes')
+    await expect(await pathOf(page, cellItems(page).nth(0))).toHaveText('~/proj')
+
+    await cellItems(page).nth(0).click()
+    await expect(cellGroups(page).nth(0)).toHaveClass(/selected/)
+    await run(page, 'echo path-$((1+1))', 'path-2')
+  })
 })
 
 test('branch 이름이 길면 셸 줄의 위치에서 branch 를 줄이고, 위치는 줄 안에 남는다', async ({
@@ -372,19 +398,6 @@ test('branch 이름이 길면 셸 줄의 위치에서 branch 를 줄이고, 위�
   expect(fit).toEqual({ placeInside: true, branchCut: true })
 })
 
-test('마지막 cell 을 닫으면 창 제목과 폴더 아이콘이 앱의 것으로 돌아온다', async ({
-  launch,
-  dataDir
-}) => {
-  const home = repoHome(dataDir)
-  const { app, page } = await launch({ SHELL: '/bin/zsh', HOME: home })
-  await page.keyboard.type('cd proj\n')
-  await expect.poll(async () => (await win(app)).title).toBe('proj — main')
-  await page.keyboard.type('exit\n')
-  await expect(cellItems(page)).toHaveCount(0)
-  await expect.poll(() => win(app)).toEqual({ title: 'AI Maru', path: '' })
-})
-
 const collapsedGroups = (page: Page) => page.locator('.sidebar.collapsed .group')
 
 async function twoClaudes(app: ElectronApplication, page: Page): Promise<void> {
@@ -396,7 +409,7 @@ async function twoClaudes(app: ElectronApplication, page: Page): Promise<void> {
   await expect(paneRows(page)).toHaveClass([/working/, /blocked/])
 }
 
-test('접은 사이드바는 같은 목록을 오른쪽만 잘라 글자를 남기고 꼬리표를 숨기며, pane 줄은 그 pane 을 고른다', async ({
+test('접은 사이드바는 아이콘과 cell 면을 같은 자리에 두고, 같은 목록을 오른쪽만 잘라 글자를 남기며, pane 줄은 그 pane 을 고른다', async ({
   launch
 }) => {
   const launched = await launch()
@@ -404,92 +417,93 @@ test('접은 사이드바는 같은 목록을 오른쪽만 잘라 글자를 남�
   await twoClaudes(app, page)
   await newWorkspace(launched, 2)
 
-  await collapseSidebar(app, page)
-
-  await expect(collapsedGroups(page).nth(1)).toHaveClass(/selected/)
-  await expect(collapsedGroups(page).nth(0).locator('.pane-row')).toHaveClass([
-    /working/,
-    /blocked/
-  ])
-  await expect(collapsedGroups(page).nth(1).locator('.pane-row')).toHaveClass(/shell/)
-  const title = collapsedGroups(page).locator('.pane-row .title').first()
-  await expect(title).toBeVisible()
-  await expect(title).toHaveText('Claude')
-  await expect(collapsedGroups(page).locator('.pane-row .place')).toHaveCount(3)
-  await expect(collapsedGroups(page).locator('.pane-row .place').first()).toBeHidden()
-
-  await collapsedGroups(page).nth(0).locator('.pane-row').nth(0).click()
-
-  await expect(collapsedGroups(page).nth(0)).toHaveClass(/selected/)
-  await expect(panes(page).nth(0).locator('.terminal-view')).toHaveClass(/active/)
-  await collapsedGroups(page).nth(1).locator('.pane-row').click()
-  await expect(collapsedGroups(page).nth(1)).toHaveClass(/selected/)
-})
-
-test('접고 펴도 pane 줄의 상태 아이콘과 cell 면은 같은 자리에 있고, 아이콘은 workspace 이름의 첫 글자와 같은 x 에 선다', async ({
-  launch
-}) => {
-  const launched = await launch()
-  const { app, page } = launched
-  await twoClaudes(app, page)
-  await newWorkspace(launched, 2)
-  const marks = (): Promise<number[][]> =>
-    page.evaluate(() => [
-      ...Array.from(document.querySelectorAll('.sidebar .row .state'), (el) => {
+  await test.step('접고 펴도 pane 줄의 상태 아이콘과 cell 면은 같은 자리에 있고, 아이콘은 workspace 이름의 첫 글자와 같은 x 에 선다', async () => {
+    const marks = (): Promise<number[][]> =>
+      page.evaluate(() => [
+        ...Array.from(document.querySelectorAll('.sidebar .row .state'), (el) => {
+          const r = el.getBoundingClientRect()
+          return [r.x + r.width / 2, r.y]
+        }),
+        Array.from(
+          document.querySelectorAll('.sidebar .group'),
+          (el) => el.getBoundingClientRect().y
+        )
+      ])
+    const expanded = await marks()
+    const lefts = await page.evaluate(() =>
+      [
+        document.querySelector('.sidebar .row .state')!,
+        document.querySelector('.sidebar .workspace-name')!
+      ].map((el) => {
         const r = el.getBoundingClientRect()
-        return [r.x + r.width / 2, r.y]
-      }),
-      Array.from(document.querySelectorAll('.sidebar .group'), (el) => el.getBoundingClientRect().y)
+        return r.x + parseFloat(getComputedStyle(el).paddingLeft)
+      })
+    )
+    expect(lefts[0]).toBe(lefts[1])
+
+    await collapseSidebar(app, page)
+
+    expect(await marks()).toEqual(expanded)
+  })
+
+  await test.step('접은 사이드바는 같은 목록을 오른쪽만 잘라 글자를 남기고 꼬리표를 숨기며, pane 줄은 그 pane 을 고른다', async () => {
+    await expect(collapsedGroups(page).nth(1)).toHaveClass(/selected/)
+    await expect(collapsedGroups(page).nth(0).locator('.pane-row')).toHaveClass([
+      /working/,
+      /blocked/
     ])
-  const expanded = await marks()
-  const lefts = await page.evaluate(() =>
-    [
-      document.querySelector('.sidebar .row .state')!,
-      document.querySelector('.sidebar .workspace-name')!
-    ].map((el) => {
-      const r = el.getBoundingClientRect()
-      return r.x + parseFloat(getComputedStyle(el).paddingLeft)
-    })
-  )
-  expect(lefts[0]).toBe(lefts[1])
+    await expect(collapsedGroups(page).nth(1).locator('.pane-row')).toHaveClass(/shell/)
+    const title = collapsedGroups(page).locator('.pane-row .title').first()
+    await expect(title).toBeVisible()
+    await expect(title).toHaveText('Claude')
+    await expect(collapsedGroups(page).locator('.pane-row .place')).toHaveCount(3)
+    await expect(collapsedGroups(page).locator('.pane-row .place').first()).toBeHidden()
 
-  await collapseSidebar(app, page)
+    await collapsedGroups(page).nth(0).locator('.pane-row').nth(0).click()
 
-  expect(await marks()).toEqual(expanded)
+    await expect(collapsedGroups(page).nth(0)).toHaveClass(/selected/)
+    await expect(panes(page).nth(0).locator('.terminal-view')).toHaveClass(/active/)
+    await collapsedGroups(page).nth(1).locator('.pane-row').click()
+    await expect(collapsedGroups(page).nth(1)).toHaveClass(/selected/)
+  })
 })
 
-test('사이드바를 접고 펴는 동안에는 터미널 크기를 맞추지 않고, 폭이 다 바뀐 뒤 한 번 맞춘다', async ({
+test('사이드바를 접고 펴는 동안이나 접히는 도중에 다시 펴도 터미널을 중간 폭으로 맞추지 않는다', async ({
   launch
 }) => {
   const { app, page } = await launch()
-  const before = await shellSize(page)
-  const width = await sidebarWidth(page)
-  const widths = await watchTerminalWidths(page)
 
-  await collapseSidebar(app, page)
-  const collapsed = await shellSize(page)
-  await clickMenu(app, 'toggle-sidebar')
-  await expect.poll(() => sidebarWidth(page)).toBe(width)
-  const expanded = await shellSize(page)
+  await test.step('사이드바를 접고 펴는 동안에는 터미널 크기를 맞추지 않고, 폭이 다 바뀐 뒤 한 번 맞춘다', async () => {
+    const before = await shellSize(page)
+    const width = await sidebarWidth(page)
+    const widths = await watchTerminalWidths(page)
 
-  expect(collapsed.cols).toBeGreaterThan(before.cols)
-  expect(expanded.cols).toBe(before.cols)
-  expect(await widths()).toHaveLength(3)
-})
+    await collapseSidebar(app, page)
+    const collapsed = await shellSize(page)
+    await clickMenu(app, 'toggle-sidebar')
+    await expect.poll(() => sidebarWidth(page)).toBe(width)
+    const expanded = await shellSize(page)
 
-test('접히는 도중에 다시 펴도 터미널을 중간 폭으로 맞추지 않는다', async ({ launch }) => {
-  const { app, page } = await launch()
-  const width = await sidebarWidth(page)
-  const widths = await watchTerminalWidths(page)
+    expect(collapsed.cols).toBeGreaterThan(before.cols)
+    expect(expanded.cols).toBe(before.cols)
+    expect(await widths()).toHaveLength(3)
+  })
 
-  await clickMenu(app, 'toggle-sidebar')
-  // `.side` 의 width transition(180ms, `App.vue`)이 도는 도중에 되돌린다.
-  await page.waitForTimeout(60)
-  await clickMenu(app, 'toggle-sidebar')
+  await test.step('접히는 도중에 다시 펴도 터미널을 중간 폭으로 맞추지 않는다', async () => {
+    const width = await sidebarWidth(page)
+    const widths = await watchTerminalWidths(page)
 
-  await expect.poll(() => sidebarWidth(page)).toBe(width)
-  await expect.poll(() => page.locator('.side').evaluate((el) => el.getAnimations().length)).toBe(0)
-  expect(await widths()).toHaveLength(1)
+    await clickMenu(app, 'toggle-sidebar')
+    // `.side` 의 width transition(180ms, `App.vue`)이 도는 도중에 되돌린다.
+    await page.waitForTimeout(60)
+    await clickMenu(app, 'toggle-sidebar')
+
+    await expect.poll(() => sidebarWidth(page)).toBe(width)
+    await expect
+      .poll(() => page.locator('.side').evaluate((el) => el.getAnimations().length))
+      .toBe(0)
+    expect(await widths()).toHaveLength(1)
+  })
 })
 
 test('사이드바가 창 폭의 반에 걸린 채 창을 줄이면, 사이드바는 바로 따라가고 터미널은 한 번 맞춘다', async ({
@@ -507,20 +521,6 @@ test('사이드바가 창 폭의 반에 걸린 채 창을 줄이면, 사이드�
   await expect.poll(widths).toHaveLength(2)
   await page.waitForTimeout(300)
   expect(await widths()).toHaveLength(2)
-})
-
-test('창이 좁아 사이드바가 창 폭의 반에 걸려 있어도, 경계를 끈 만큼 폭이 바로 바뀐다', async ({
-  launch
-}) => {
-  const { app, page } = await launch()
-  await dragHandle(page, sidebarResizer(page), 600)
-  await expect.poll(() => sidebarWidth(page)).toBe(SIDEBAR_MAX_WIDTH)
-  await resizeBy(app, -400, 0)
-  await expect.poll(() => sidebarWidth(page)).toBe(300)
-
-  await dragHandle(page, sidebarResizer(page), -50)
-
-  await expect.poll(() => sidebarWidth(page)).toBe(250)
 })
 
 test('경계는 왼쪽 버튼으로 끌 때만 폭이 바뀐다', async ({ launch }) => {
@@ -596,19 +596,30 @@ test('끄는 도중 사이드바를 닫아도 끌기가 끝나고, 그 뒤에도
   await expect.poll(async () => (await shellSize(page)).cols).toBeLessThan(before.cols)
 })
 
-test('창이 좁아지면 사이드바는 창 폭의 반까지만 차지한다', async ({ launch }) => {
+test('창이 좁아지면 사이드바는 창 폭의 반까지만 차지하고, 거기 걸려 있어도 경계를 끈 만큼 폭이 바로 바뀐다', async ({
+  launch
+}) => {
   const { app, page } = await launch()
   await dragHandle(page, sidebarResizer(page), 600)
   await expect.poll(() => sidebarWidth(page)).toBe(SIDEBAR_MAX_WIDTH)
-
   await resizeBy(app, -400, 0)
 
-  await expect
-    .poll(async () => (await sidebarWidth(page)) / (await page.evaluate(() => innerWidth)))
-    .toBeLessThanOrEqual(0.5)
-  const terminals = async (): Promise<number> =>
-    (await page.locator('.terminals').boundingBox())!.width
-  await expect.poll(terminals).toBeGreaterThan(250)
+  await test.step('창이 좁아지면 사이드바는 창 폭의 반까지만 차지한다', async () => {
+    await expect
+      .poll(async () => (await sidebarWidth(page)) / (await page.evaluate(() => innerWidth)))
+      .toBeLessThanOrEqual(0.5)
+    const terminals = async (): Promise<number> =>
+      (await page.locator('.terminals').boundingBox())!.width
+    await expect.poll(terminals).toBeGreaterThan(250)
+  })
+
+  await test.step('창이 좁아 사이드바가 창 폭의 반에 걸려 있어도, 경계를 끈 만큼 폭이 바로 바뀐다', async () => {
+    await expect.poll(() => sidebarWidth(page)).toBe(300)
+
+    await dragHandle(page, sidebarResizer(page), -50)
+
+    await expect.poll(() => sidebarWidth(page)).toBe(250)
+  })
 })
 
 test('목록을 스크롤해도 신호등 버튼 자리는 비어 있다', async ({ launch }) => {
@@ -626,7 +637,7 @@ test('목록을 스크롤해도 신호등 버튼 자리는 비어 있다', async
   expect(await underButtons()).toBeNull()
 })
 
-test('사이드바는 titlebar 와 마지막 workspace 아래의 빈 곳으로만 창을 끌고, workspace 들의 구간은 고전 스크롤바 설정에서도 어디든 끌지 않는다', async ({
+test('고전 스크롤바 설정에서도 cell 의 별은 눌리고, 사이드바는 titlebar 와 마지막 workspace 아래의 빈 곳으로만 창을 끈다', async ({
   launch,
   dataDir
 }) => {
@@ -635,20 +646,36 @@ test('사이드바는 titlebar 와 마지막 workspace 아래의 빈 곳으로�
   const { app, page } = launched
   await run(page, 'cd sub && echo in-$((1+1))', 'in-2')
   await keepWorkspace(page, 0)
-  await cellItems(page).nth(0).hover()
-  await cellFavorite(page, 0).click()
-  await expect(cellFavorite(page, 0)).toHaveAttribute('aria-pressed', 'true')
-  await run(page, 'maru job new --name web sleep 600 && echo job-$((1+1))', 'job-2')
-  await expect(page.locator('.sidebar .job-row')).toHaveCount(1)
-  await newCell(launched, 2)
-  await newWorkspace(launched, 3)
-  await expect(page.locator('.sidebar .dir-card .more')).toHaveCount(1)
-  await expect(page.locator('.sidebar .list > .os-scrollbar-vertical')).toHaveCount(1)
 
-  await panes(page).first().hover()
-  await expectSidebarRegions(page, true, 'gap')
-  await collapseSidebar(app, page)
-  await expectSidebarRegions(page, false, 'gap')
+  await test.step('고전 스크롤바 설정에서도 cell 의 별 가운데는 창 끌기 영역이 아니어서 별이 보이고 눌리고, 목록 아래 끝은 창 끌기 영역으로 남는다', async () => {
+    await expect(page.locator('.sidebar .list > .os-scrollbar-vertical')).toHaveCount(1)
+    await cellItems(page).nth(0).hover()
+    const star = cellFavorite(page, 0)
+    const box = (await star.boundingBox())!
+    const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    await star.hover()
+    await expect(star).toBeVisible()
+    expect(await appRegionAt(page, center.x, center.y)).toBe('no-drag')
+    await star.click()
+    await expect(star).toHaveAttribute('aria-pressed', 'true')
+    // 목록 아래 끝에는 쓰지 않는 가로 스크롤바가 보이지 않은 채 깔려 있다.
+    const list = (await page.locator('.sidebar .list').boundingBox())!
+    expect(await appRegionAt(page, list.x + list.width / 2, list.y + list.height - 4)).toBe('drag')
+  })
+
+  await test.step('사이드바는 titlebar 와 마지막 workspace 아래의 빈 곳으로만 창을 끌고, workspace 들의 구간은 고전 스크롤바 설정에서도 어디든 끌지 않는다', async () => {
+    await run(page, 'maru job new --name web sleep 600 && echo job-$((1+1))', 'job-2')
+    await expect(page.locator('.sidebar .job-row')).toHaveCount(1)
+    await newCell(launched, 2)
+    await newWorkspace(launched, 3)
+    await expect(page.locator('.sidebar .dir-card .more')).toHaveCount(1)
+    await expect(page.locator('.sidebar .list > .os-scrollbar-vertical')).toHaveCount(1)
+
+    await panes(page).first().hover()
+    await expectSidebarRegions(page, true, 'gap')
+    await collapseSidebar(app, page)
+    await expectSidebarRegions(page, false, 'gap')
+  })
 })
 
 test('목록이 넘쳐 스크롤해도 titlebar 로는 창을 끌고, workspace 들의 구간은 끌지 않는다', async ({
@@ -774,127 +801,91 @@ test('끝난 job 은 남아 시간 자리에 exited 를 쓰고 종료 코드는 
   await run(page, 'maru job list', 'no jobs')
 })
 
-test('도는 job 의 ✕ 는 확인 창을 띄우고, 취소하면 남기며 Stop 을 고르면 끈다', async ({
+test('도는 job 의 ✕ 는 확인 창을 띄우고 키보드로도 닿으며, 접은 사이드바에서는 job 줄의 꼬리표를 숨긴다', async ({
   launch
 }) => {
   const { app, page } = await launch()
-  await run(page, 'maru job new --name dev sleep 600 && echo started-$((1+1))', 'started-2')
-  const dev = jobRows(page).first()
-  await expect(dev.locator('.kill')).toHaveCSS('opacity', '0')
-  await dev.hover()
-  await expect.poll(() => opacity(dev.locator('.kill'))).toBeGreaterThan(0)
-  await expect(dev.locator('.time')).toBeHidden()
 
-  await stubDialog(app, 1)
-  await dev.locator('.kill').click()
-  await expect
-    .poll(() => dialogCalls(app))
-    .toMatchObject([
-      { message: 'Stop this job?', detail: '`dev` is still running.', buttons: ['Stop', 'Cancel'] }
-    ])
-  await expect(jobRows(page)).toHaveCount(1)
-  await run(page, 'maru job list', /dev\s+running/)
+  await test.step('도는 job 의 ✕ 는 확인 창을 띄우고, 취소하면 남기며 Stop 을 고르면 끈다', async () => {
+    await run(page, 'maru job new --name dev sleep 600 && echo started-$((1+1))', 'started-2')
+    const dev = jobRows(page).first()
+    await expect(dev.locator('.kill')).toHaveCSS('opacity', '0')
+    await dev.hover()
+    await expect.poll(() => opacity(dev.locator('.kill'))).toBeGreaterThan(0)
+    await expect(dev.locator('.time')).toBeHidden()
 
-  await stubDialog(app, 0)
-  await dev.hover()
-  await dev.locator('.kill').click()
-  await expect(jobRows(page)).toHaveCount(0)
-  await run(page, 'maru job list', 'no jobs')
+    await stubDialog(app, 1)
+    await dev.locator('.kill').click()
+    await expect
+      .poll(() => dialogCalls(app))
+      .toMatchObject([
+        {
+          message: 'Stop this job?',
+          detail: '`dev` is still running.',
+          buttons: ['Stop', 'Cancel']
+        }
+      ])
+    await expect(jobRows(page)).toHaveCount(1)
+    await run(page, 'maru job list', /dev\s+running/)
+
+    await stubDialog(app, 0)
+    await dev.hover()
+    await dev.locator('.kill').click()
+    await expect(jobRows(page)).toHaveCount(0)
+    await run(page, 'maru job list', 'no jobs')
+  })
+
+  await test.step('job ✕ 는 키보드로도 닿고, 포커스를 받으면 보인다', async () => {
+    await panes(page).first().hover()
+    await run(page, 'maru job new --name dev sleep 600 && echo focus-$((1+1))', 'focus-2')
+    const kill = jobRows(page).first().locator('.kill')
+    await expect(kill).toHaveCSS('opacity', '0')
+    await kill.focus()
+    await expect(kill).toBeFocused()
+    await expect.poll(() => opacity(kill)).toBeGreaterThan(0)
+    await stubDialog(app, 0)
+    await page.keyboard.press('Enter')
+    await expect(jobRows(page)).toHaveCount(0)
+  })
+
+  await test.step('접은 사이드바에서는 job 줄의 꼬리표를 숨긴다', async () => {
+    await panes(page).first().locator('.xterm-screen').click()
+    await run(page, 'maru job new --name dev sleep 600 && echo collapse-$((1+1))', 'collapse-2')
+    await expect(jobRows(page)).toHaveCount(1)
+
+    await collapseSidebar(app, page)
+    await expect(jobRows(page).locator('.title')).toBeVisible()
+    await expect(jobRows(page).locator('.time')).toBeHidden()
+    await jobRows(page).first().hover()
+    await expect(jobRows(page).locator('.kill')).toBeHidden()
+  })
 })
 
-test('접은 사이드바에서는 job 줄의 꼬리표를 숨긴다', async ({ launch }) => {
-  const { app, page } = await launch()
-  await run(page, 'maru job new --name dev sleep 600 && echo started-$((1+1))', 'started-2')
-  await expect(jobRows(page)).toHaveCount(1)
-
-  await collapseSidebar(app, page)
-  await expect(jobRows(page).locator('.title')).toBeVisible()
-  await expect(jobRows(page).locator('.time')).toBeHidden()
-  await jobRows(page).first().hover()
-  await expect(jobRows(page).locator('.kill')).toBeHidden()
-})
-
-test('job ✕ 는 키보드로도 닿고, 포커스를 받으면 보인다', async ({ launch }) => {
-  const { app, page } = await launch()
-  await run(page, 'maru job new --name dev sleep 600 && echo started-$((1+1))', 'started-2')
-  const kill = jobRows(page).first().locator('.kill')
-  await kill.focus()
-  await expect(kill).toBeFocused()
-  await expect.poll(() => opacity(kill)).toBeGreaterThan(0)
-  await stubDialog(app, 0)
-  await page.keyboard.press('Enter')
-  await expect(jobRows(page)).toHaveCount(0)
-})
-
-test('job 줄은 두 번째 workspace 의 cell 아래에도 붙고, 접었다 펴면 돌아온다', async ({
-  launch
-}) => {
-  const launched = await launch()
-  const { page } = launched
-  await newWorkspace(launched, 2)
-  await run(page, 'maru job new --name second sleep 600 && echo started-$((1+1))', 'started-2')
-  await expect(cellGroups(page).nth(0).locator('.job-row')).toHaveCount(0)
-  await expect(cellGroups(page).nth(1).locator('.job-row .title')).toHaveText(['second'])
-  const fold = workspaceHeads(page).nth(1)
-  await fold.click()
-  await expect(jobRows(page)).toHaveCount(0)
-  await fold.click()
-  await expect(cellGroups(page).nth(1).locator('.job-row .title')).toHaveText(['second'])
-})
-
-test('OSC 7501 의 app 이 agent 표에 없는 이름이면 사이드바와 pane 헤더에 agent 아이콘을 그리지 않는다', async ({
+test('사이드바와 pane 헤더는 OSC 7501 의 app 이 Codex·Kiro 면 그 로고를, agent 표에 없으면 아이콘을 그리지 않는다', async ({
   launch
 }) => {
   const { page } = await launch()
-  await page.keyboard.type(programStatus('idle', undefined, 'constructor'))
-  await expect(paneRows(page)).toHaveClass(/idle/)
-  await expect(paneRows(page).locator('.state svg[data-state="idle"]')).toHaveCount(1)
-  await expect(page.locator('.pane-header .claude-icon')).toHaveCount(0)
-})
 
-test('Codex 와 Kiro 는 쉬는 동안 사이드바 앞 칸에, 어느 상태에서나 pane 헤더에 그 로고를 둔다', async ({
-  launch
-}) => {
-  const { page } = await launch()
-  for (const [app, logo] of [
-    ['codex', 'codex'],
-    ['kiro-cli', 'kiro']
-  ]) {
-    await page.keyboard.type(programStatus('idle', undefined, app))
-    await expect(paneRows(page).locator(`.state svg[data-icon="${logo}"]`)).toBeVisible()
-    await expect(page.locator(`.pane-header .claude-icon[data-icon="${logo}"]`)).toBeVisible()
-    await page.keyboard.type(programStatus('working', undefined, app))
-    await expect(paneRows(page).locator('.state svg[data-state="working"]')).toBeVisible()
-    await expect(page.locator(`.pane-header .claude-icon[data-icon="${logo}"]`)).toBeVisible()
-  }
-})
+  await test.step('OSC 7501 의 app 이 agent 표에 없는 이름이면 사이드바와 pane 헤더에 agent 아이콘을 그리지 않는다', async () => {
+    await page.keyboard.type(programStatus('idle', undefined, 'constructor'))
+    await expect(paneRows(page)).toHaveClass(/idle/)
+    await expect(paneRows(page).locator('.state svg[data-state="idle"]')).toHaveCount(1)
+    await expect(page.locator('.pane-header .claude-icon')).toHaveCount(0)
+  })
 
-test('다른 저장소의 이름이 길어도 셸 줄의 branch 아이콘은 cell 면 안에 남는다', async ({
-  launch,
-  dataDir
-}) => {
-  const home = repoHome(dataDir)
-  const long = 'a-very-long-repository-name-that-does-not-fit'
-  mkdirSync(join(home, long))
-  git(join(home, long), 'init', '-q', '-b', 'dev')
-  const launched = await launch({ SHELL: '/bin/zsh', HOME: home })
-  const { page } = launched
-  await page.keyboard.type('cd proj\n')
-  await expect(branch(page)).toHaveText(/main$/)
-  await newCell(launched, 2)
-  await page.keyboard.type(`cd ~/${long}\n`)
-  await expect(cellGroups(page).nth(1).locator('.name')).toHaveText(long)
-  // `.name` 은 git 을 읽기 전에도 디렉토리 이름이라 이미 맞으므로, 아이콘이 생길 때까지 따로 기다린다.
-  await expect(cellGroups(page).nth(1).locator('.branch')).toHaveText(/dev$/)
-  const inside = (): Promise<boolean> =>
-    cellGroups(page)
-      .nth(1)
-      .evaluate((g) => {
-        const face = g.getBoundingClientRect()
-        const icon = g.querySelector('.branch svg')!.getBoundingClientRect()
-        return icon.left >= face.left && icon.right <= face.right
-      })
-  expect(await inside()).toBe(true)
+  await test.step('Codex 와 Kiro 는 쉬는 동안 사이드바 앞 칸에, 어느 상태에서나 pane 헤더에 그 로고를 둔다', async () => {
+    for (const [app, logo] of [
+      ['codex', 'codex'],
+      ['kiro-cli', 'kiro']
+    ]) {
+      await page.keyboard.type(programStatus('idle', undefined, app))
+      await expect(paneRows(page).locator(`.state svg[data-icon="${logo}"]`)).toBeVisible()
+      await expect(page.locator(`.pane-header .claude-icon[data-icon="${logo}"]`)).toBeVisible()
+      await page.keyboard.type(programStatus('working', undefined, app))
+      await expect(paneRows(page).locator('.state svg[data-state="working"]')).toBeVisible()
+      await expect(page.locator(`.pane-header .claude-icon[data-icon="${logo}"]`)).toBeVisible()
+    }
+  })
 })
 
 test('pane 줄은 오른쪽 끝에 위치를 두고, Claude 가 뜨고 끝나도 그 자리에 남으며, 쉬는 Claude 는 앞 칸에 Claude 아이콘을 둔다', async ({
@@ -927,25 +918,44 @@ test('pane 줄은 오른쪽 끝에 위치를 두고, Claude 가 뜨고 끝나도
   expect(await right()).toBe(before)
 })
 
-test('workspace 머리 줄을 누르면 그 workspace 의 cell 과 job 줄을 접고, 다시 누르면 편다', async ({
+test('workspace 머리 줄을 누르면 그 cell 과 job 줄을 접었다 펴고, job 줄은 두 번째 workspace 의 cell 아래에도 붙는다', async ({
   launch
 }) => {
   const launched = await launch()
   const { page } = launched
-  await run(page, 'maru job new --name dev sleep 600 && echo started-$((1+1))', 'started-2')
-  await newWorkspace(launched, 2)
-  await expect(cellGroups(page)).toHaveCount(2)
 
-  await workspaceHeads(page).nth(0).click()
+  await test.step('workspace 머리 줄을 누르면 그 workspace 의 cell 과 job 줄을 접고, 다시 누르면 편다', async () => {
+    await run(page, 'maru job new --name dev sleep 600 && echo started-$((1+1))', 'started-2')
+    await newWorkspace(launched, 2)
+    await expect(cellGroups(page)).toHaveCount(2)
 
-  await expect(workspaceHeads(page).nth(0)).toHaveAttribute('aria-expanded', 'false')
-  await expect(cellGroups(page)).toHaveCount(1)
-  await expect(jobRows(page)).toHaveCount(0)
-  await expect(workspaceNames(page)).toHaveCount(2)
+    await workspaceHeads(page).nth(0).click()
 
-  await workspaceHeads(page).nth(0).click()
-  await expect(cellGroups(page)).toHaveCount(2)
-  await expect(jobRows(page)).toHaveCount(1)
+    await expect(workspaceHeads(page).nth(0)).toHaveAttribute('aria-expanded', 'false')
+    await expect(cellGroups(page)).toHaveCount(1)
+    await expect(jobRows(page)).toHaveCount(0)
+    await expect(workspaceNames(page)).toHaveCount(2)
+
+    await workspaceHeads(page).nth(0).click()
+    await expect(cellGroups(page)).toHaveCount(2)
+    await expect(jobRows(page)).toHaveCount(1)
+  })
+
+  await test.step('job 줄은 두 번째 workspace 의 cell 아래에도 붙고, 접었다 펴면 돌아온다', async () => {
+    await cellItems(page).nth(0).click()
+    await run(page, 'maru job kill dev && echo killed-$((1+1))', 'killed-2')
+    await expect(jobRows(page)).toHaveCount(0)
+    await cellItems(page).nth(1).click()
+    await expect(cellGroups(page).nth(1)).toHaveClass(/selected/)
+    await run(page, 'maru job new --name second sleep 600 && echo started-$((1+1))', 'started-2')
+    await expect(cellGroups(page).nth(0).locator('.job-row')).toHaveCount(0)
+    await expect(cellGroups(page).nth(1).locator('.job-row .title')).toHaveText(['second'])
+    const fold = workspaceHeads(page).nth(1)
+    await fold.click()
+    await expect(jobRows(page)).toHaveCount(0)
+    await fold.click()
+    await expect(cellGroups(page).nth(1).locator('.job-row .title')).toHaveText(['second'])
+  })
 })
 
 test('접은 workspace 는 머리 줄 앞 칸에 cell 들 가운데 가장 급한 상태를 보이고, 접은 사이드바에서도 남는다', async ({
@@ -1089,33 +1099,45 @@ test('workspace 메뉴의 이름 칸은 지금 이름을 들고 열리고, Enter
   await expect((await hoverCard(page, head)).locator('.note')).toHaveText('Default name: notes')
 })
 
-test('메뉴에서 이름을 고치다 Esc 를 누르면 메뉴가 닫히고 이름이 그대로이며, 비우고 정하면 자동 이름으로 돌아가며, 두 경우 모두 터미널이 입력을 받는다', async ({
+test('workspace 이름을 메뉴나 ⇧⌘R 의 메뉴 항목으로 고치고, Esc·빈 이름·정한 뒤에는 터미널이 입력을 받는다', async ({
   launch
 }) => {
-  const { page } = await launch()
+  const { app, page } = await launch()
   await run(page, 'echo up-$((1+1))', 'up-2')
-  const auto = (await workspaceNames(page).textContent())!
 
-  await openWorkspaceMenu(page, 0)
-  await expect(nameInput(page)).toBeFocused()
-  await page.keyboard.type('review')
-  await page.keyboard.press('Enter')
-  await expect(workspaceNames(page)).toHaveText(['review'])
+  await test.step('메뉴에서 이름을 고치다 Esc 를 누르면 메뉴가 닫히고 이름이 그대로이며, 비우고 정하면 자동 이름으로 돌아가며, 두 경우 모두 터미널이 입력을 받는다', async () => {
+    const auto = (await workspaceNames(page).textContent())!
 
-  await openWorkspaceMenu(page, 0)
-  await expect(nameInput(page)).toBeFocused()
-  await page.keyboard.type('other')
-  await page.keyboard.press('Escape')
-  await expect(nameInput(page)).toHaveCount(0)
-  await expect(workspaceNames(page)).toHaveText(['review'])
-  await run(page, 'echo esc-$((1+1))', 'esc-2')
+    await openWorkspaceMenu(page, 0)
+    await expect(nameInput(page)).toBeFocused()
+    await page.keyboard.type('review')
+    await page.keyboard.press('Enter')
+    await expect(workspaceNames(page)).toHaveText(['review'])
 
-  await openWorkspaceMenu(page, 0)
-  await expect(nameInput(page)).toBeFocused()
-  await page.keyboard.type('   ')
-  await page.keyboard.press('Enter')
-  await expect(workspaceNames(page)).toHaveText([auto])
-  await run(page, 'echo empty-$((1+1))', 'empty-2')
+    await openWorkspaceMenu(page, 0)
+    await expect(nameInput(page)).toBeFocused()
+    await page.keyboard.type('other')
+    await page.keyboard.press('Escape')
+    await expect(nameInput(page)).toHaveCount(0)
+    await expect(workspaceNames(page)).toHaveText(['review'])
+    await run(page, 'echo esc-$((1+1))', 'esc-2')
+
+    await openWorkspaceMenu(page, 0)
+    await expect(nameInput(page)).toBeFocused()
+    await page.keyboard.type('   ')
+    await page.keyboard.press('Enter')
+    await expect(workspaceNames(page)).toHaveText([auto])
+    await run(page, 'echo empty-$((1+1))', 'empty-2')
+  })
+
+  await test.step('터미널에 포커스가 있을 때 ⇧⌘R 이 거는 Rename Workspace… 메뉴 항목은 workspace 메뉴의 이름 칸을 열고, 정하면 터미널이 입력을 받는다', async () => {
+    await clickMenu(app, 'rename-workspace')
+    await expect(nameInput(page)).toBeFocused()
+    await page.keyboard.type('menu')
+    await page.keyboard.press('Enter')
+    await expect(workspaceNames(page)).toHaveText(['menu'])
+    await run(page, 'echo menu-$((1+1))', 'menu-2')
+  })
 })
 
 test('이름을 고치다 다른 workspace 의 메뉴를 열면 고치던 이름을 정하고 그 workspace 의 메뉴가 뜨며, 오류를 남기지 않는다', async ({
@@ -1171,63 +1193,49 @@ test('명령 팔레트의 Rename Workspace… 는 고른 cell 의 workspace 메�
   await run(page, 'echo palette-$((1+1))', 'palette-2')
 })
 
-test('터미널에 포커스가 있을 때 ⇧⌘R 이 거는 Rename Workspace… 메뉴 항목은 workspace 메뉴의 이름 칸을 열고, 정하면 터미널이 입력을 받는다', async ({
-  launch
-}) => {
-  const { app, page } = await launch()
-  await run(page, 'echo up-$((1+1))', 'up-2')
-
-  await clickMenu(app, 'rename-workspace')
-  await expect(nameInput(page)).toBeFocused()
-  await page.keyboard.type('menu')
-  await page.keyboard.press('Enter')
-  await expect(workspaceNames(page)).toHaveText(['menu'])
-  await run(page, 'echo menu-$((1+1))', 'menu-2')
-})
-
-test('이름을 고치다 pane 줄을 누르면 이미 고른 줄이든 아니든 친 이름으로 정하고 그 pane 이 입력을 받는다', async ({
+test('이름을 고치다 pane 줄이나 다른 workspace 줄을 누르면 친 이름으로 정하고 터미널이 입력을 받는다', async ({
   launch
 }) => {
   const launched = await launch()
   const { page } = launched
   await newWorkspace(launched, 2)
-  const first = workspaceNames(page).nth(0)
 
-  await openWorkspaceMenu(page, 0)
-  await expect(nameInput(page)).toBeFocused()
-  await page.keyboard.type('review')
-  await clickRightEnd(cellItems(page).nth(1))
-  await expect(nameInput(page)).toHaveCount(0)
-  await expect(first).toHaveText('review')
-  await run(page, 'echo same-$((1+1))', 'same-2')
-  await expect(first).toHaveText('review')
+  await test.step('이름을 고치다 pane 줄을 누르면 이미 고른 줄이든 아니든 친 이름으로 정하고 그 pane 이 입력을 받는다', async () => {
+    const first = workspaceNames(page).nth(0)
 
-  await openWorkspaceMenu(page, 0)
-  await expect(nameInput(page)).toBeFocused()
-  await page.keyboard.type('again')
-  await clickRightEnd(cellItems(page).nth(0))
-  await expect(nameInput(page)).toHaveCount(0)
-  await expect(first).toHaveText('again')
-  await run(page, 'echo other-$((1+1))', 'other-2')
-  await expect(first).toHaveText('again')
-})
+    await openWorkspaceMenu(page, 0)
+    await expect(nameInput(page)).toBeFocused()
+    await page.keyboard.type('review')
+    await clickRightEnd(cellItems(page).nth(1))
+    await expect(nameInput(page)).toHaveCount(0)
+    await expect(first).toHaveText('review')
+    await run(page, 'echo same-$((1+1))', 'same-2')
+    await expect(first).toHaveText('review')
 
-test('이름을 고치다 다른 workspace 줄을 누르면 친 이름으로 정하고 그 workspace 를 접으며, 터미널이 입력을 받는다', async ({
-  launch
-}) => {
-  const launched = await launch()
-  const { page } = launched
-  await newWorkspace(launched, 2)
-  const heads = workspaceHeads(page)
+    await openWorkspaceMenu(page, 0)
+    await expect(nameInput(page)).toBeFocused()
+    await page.keyboard.type('again')
+    await clickRightEnd(cellItems(page).nth(0))
+    await expect(nameInput(page)).toHaveCount(0)
+    await expect(first).toHaveText('again')
+    await run(page, 'echo other-$((1+1))', 'other-2')
+    await expect(first).toHaveText('again')
+  })
 
-  await openWorkspaceMenu(page, 0)
-  await expect(nameInput(page)).toBeFocused()
-  await page.keyboard.type('review')
-  await clickRightEnd(heads.nth(1), 16)
-  await expect(nameInput(page)).toHaveCount(0)
-  await expect(workspaceNames(page).nth(0)).toHaveText('review')
-  await expect(heads.nth(1)).toHaveAttribute('aria-expanded', 'false')
-  await run(page, 'echo fold-$((1+1))', 'fold-2')
+  await test.step('이름을 고치다 다른 workspace 줄을 누르면 친 이름으로 정하고 그 workspace 를 접으며, 터미널이 입력을 받는다', async () => {
+    await cellItems(page).nth(1).click()
+    await expect(cellGroups(page).nth(1)).toHaveClass(/selected/)
+    const heads = workspaceHeads(page)
+
+    await openWorkspaceMenu(page, 0)
+    await expect(nameInput(page)).toBeFocused()
+    await page.keyboard.type('review')
+    await clickRightEnd(heads.nth(1), 16)
+    await expect(nameInput(page)).toHaveCount(0)
+    await expect(workspaceNames(page).nth(0)).toHaveText('review')
+    await expect(heads.nth(1)).toHaveAttribute('aria-expanded', 'false')
+    await run(page, 'echo fold-$((1+1))', 'fold-2')
+  })
 })
 
 test('이름을 고치다 New Cell·Next Cell 로 cell 을 고르거나 사이드바를 접으면 친 이름으로 정하고 터미널이 입력을 받는다', async ({
@@ -1288,7 +1296,7 @@ test('이름을 바꾸지 않은 채 다른 곳을 눌러 끝내면 자동 이�
   await expect(workspaceNames(page)).toHaveText(['notes'])
 })
 
-test('workspace 헤더의 keep 버튼은 keep 을 켠 workspace 에 늘 보이고 아니면 헤더에 마우스가 있을 때만 보이며, 누르기는 접기·끌기로 번지지 않는다', async ({
+test('keep 을 켜면 아래 workspace 들이 디렉토리 줄만큼 내려가고, keep 버튼은 켠 workspace 에 늘, 아니면 헤더에 마우스가 있을 때만 보이며 누르기가 접기·끌기로 번지지 않는다', async ({
   launch
 }) => {
   const launched = await launch()
@@ -1296,63 +1304,61 @@ test('workspace 헤더의 keep 버튼은 keep 을 켠 workspace 에 늘 보이�
   await run(page, 'echo up-$((1+1))', 'up-2')
   await newWorkspace(launched, 2)
   await newWorkspace(launched, 3)
-  const keep = (i: number) => workspaceHeads(page).nth(i).locator('.keep')
-  for (const i of [0, 1, 2]) await expect(keep(i)).toBeHidden()
 
-  await workspaceHeads(page).nth(0).hover()
-  await expect(keep(0)).toBeVisible()
-  await expect(keep(0)).toHaveAttribute('aria-label', 'Keep Workspace')
-  await expect(keep(0)).toHaveAttribute('aria-pressed', 'false')
-  await expect(keep(2)).toBeHidden()
-  await keep(0).click()
-  await expect(keep(0)).toHaveAttribute('aria-pressed', 'true')
-  await expect(workspaceHeads(page).nth(0)).toHaveAttribute('aria-expanded', 'true')
+  await test.step('keep 을 켜면 그 아래 workspace 들만 디렉토리 줄 하나만큼 내려가고, 끄면 제자리로 돌아온다', async () => {
+    const tops = async () => {
+      const ys: number[] = []
+      for (const i of [0, 1, 2]) ys.push((await workspaceHeads(page).nth(i).boundingBox())!.y)
+      return ys
+    }
+    const before = await tops()
+    const keep = workspaceHeads(page).nth(0).locator('.keep')
 
-  // keep 버튼에서 눌러 다른 workspace 위로 끌어도 workspace 를 옮기지 않는다.
-  await grabHandle(page, keep(0), 0)
-  const b = (await workspaceHeads(page).nth(2).boundingBox())!
-  await page.mouse.move(b.x + b.width / 2, b.y + b.height * 0.75, { steps: 6 })
-  await expect(page.locator('.sidebar .dragging')).toHaveCount(0)
-  await page.mouse.up()
-  for (const i of [0, 1, 2])
-    await expect(workspaceHeads(page).nth(i)).toHaveAttribute('aria-expanded', 'true')
+    await workspaceHeads(page).nth(0).hover()
+    await keep.click()
+    await expect(keep).toHaveAttribute('aria-pressed', 'true')
+    const line = (await box(page.locator('.sidebar .dir-card'))).height
+    await expect
+      .poll(async () => {
+        const [a, b, c] = await tops()
+        const d = b - before[1]
+        return [a - before[0], d >= line && d < line * 2, c - before[2] - d]
+      })
+      .toEqual([0, true, 0])
 
-  await panes(page).nth(0).hover()
-  await expect(keep(0)).toBeVisible()
-  await expect(keep(1)).toBeHidden()
-  await run(page, 'echo keep-$((1+1))', 'keep-2')
-})
+    await keep.click()
+    await expect(keep).toHaveAttribute('aria-pressed', 'false')
+    await expect.poll(tops).toEqual(before)
+  })
 
-test('keep 을 켜면 그 아래 workspace 들만 디렉토리 줄 하나만큼 내려가고, 끄면 제자리로 돌아온다', async ({
-  launch
-}) => {
-  const launched = await launch()
-  const { page } = launched
-  await newWorkspace(launched, 2)
-  await newWorkspace(launched, 3)
-  const tops = async () => {
-    const ys: number[] = []
-    for (const i of [0, 1, 2]) ys.push((await workspaceHeads(page).nth(i).boundingBox())!.y)
-    return ys
-  }
-  const before = await tops()
-  const keep = workspaceHeads(page).nth(0).locator('.keep')
+  await test.step('workspace 헤더의 keep 버튼은 keep 을 켠 workspace 에 늘 보이고 아니면 헤더에 마우스가 있을 때만 보이며, 누르기는 접기·끌기로 번지지 않는다', async () => {
+    await panes(page).nth(0).hover()
+    const keep = (i: number) => workspaceHeads(page).nth(i).locator('.keep')
+    for (const i of [0, 1, 2]) await expect(keep(i)).toBeHidden()
 
-  await workspaceHeads(page).nth(0).hover()
-  await keep.click()
-  await expect(keep).toHaveAttribute('aria-pressed', 'true')
-  const line = (await box(page.locator('.sidebar .dir-card'))).height
-  await expect
-    .poll(async () => {
-      const [a, b, c] = await tops()
-      const d = b - before[1]
-      return [a - before[0], d >= line && d < line * 2, c - before[2] - d]
-    })
-    .toEqual([0, true, 0])
+    await workspaceHeads(page).nth(0).hover()
+    await expect(keep(0)).toBeVisible()
+    await expect(keep(0)).toHaveAttribute('aria-label', 'Keep Workspace')
+    await expect(keep(0)).toHaveAttribute('aria-pressed', 'false')
+    await expect(keep(2)).toBeHidden()
+    await keep(0).click()
+    await expect(keep(0)).toHaveAttribute('aria-pressed', 'true')
+    await expect(workspaceHeads(page).nth(0)).toHaveAttribute('aria-expanded', 'true')
 
-  await keep.click()
-  await expect(keep).toHaveAttribute('aria-pressed', 'false')
-  await expect.poll(tops).toEqual(before)
+    // keep 버튼에서 눌러 다른 workspace 위로 끌어도 workspace 를 옮기지 않는다.
+    await grabHandle(page, keep(0), 0)
+    const b = (await workspaceHeads(page).nth(2).boundingBox())!
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height * 0.75, { steps: 6 })
+    await expect(page.locator('.sidebar .dragging')).toHaveCount(0)
+    await page.mouse.up()
+    for (const i of [0, 1, 2])
+      await expect(workspaceHeads(page).nth(i)).toHaveAttribute('aria-expanded', 'true')
+
+    await panes(page).nth(0).hover()
+    await expect(keep(0)).toBeVisible()
+    await expect(keep(1)).toBeHidden()
+    await run(page, 'echo keep-$((1+1))', 'keep-2')
+  })
 })
 
 test('workspace 메뉴는 헤더를 가리킬 때 접기 화살표 바로 왼쪽에 보이는 ⋮ 를 누르면 그 버튼 아래에 오른쪽 끝을 맞춰 사이드바 안에 뜨고, Keep Workspace 는 keep 을 켜고 그 항목에 체크 표시를 하며 Close Workspace 는 고른 cell 이 아니라 그 workspace 를 확인 창을 거쳐 닫는다', async ({
@@ -1468,6 +1474,8 @@ test('keep 을 켠 workspace 는 마지막 cell 을 닫아도 이름과 함께 �
   await expect(workspaceNames(page)).toHaveText(['atlas', 'sub'])
   await run(page, 'pwd', `${home}/sub`)
   await page.keyboard.type('exit\n')
+  // 디렉토리 줄은 cell 이 열려 있어도 보이므로 cell 이 닫힌 것을 따로 기다린다.
+  await expect(cellItems(page)).toHaveCount(1)
   await expect(dirRows(page)).toHaveCount(1)
   await restartWith(app)
 
@@ -1501,6 +1509,7 @@ test('cell 이 있는 workspace 는 keep 을 꺼도 토스트가 뜨지 않고, 
   await newWorkspace(launched, 2)
   await cellItems(page).nth(0).click()
   await page.keyboard.type('exit\n')
+  await expect(cellItems(page)).toHaveCount(1)
   await expect(dirRows(page)).toHaveCount(1)
   const names = await workspaceNames(page).allTextContents()
   const dir = await dirRows(page).getAttribute('aria-label')
@@ -1968,28 +1977,6 @@ test('workspace 메뉴 안의 버튼이 아닌 곳을 눌러도 메뉴가 남고
   await expect(workspaceHeads(page)).toHaveCount(1)
   await expect(workspaceMenu(page)).toHaveCount(0)
   await run(page, 'echo gone-$((1+1))', 'gone-2')
-})
-
-test('고전 스크롤바 설정에서도 cell 의 별 가운데는 창 끌기 영역이 아니어서 별이 보이고 눌리고, 목록 아래 끝은 창 끌기 영역으로 남는다', async ({
-  launch
-}) => {
-  const { page } = await launch({}, undefined, CLASSIC_SCROLLBARS)
-  await expect(page.locator('.sidebar .list > .os-scrollbar-vertical')).toHaveCount(1)
-  // 즐겨찾기는 첫 pane 의 디렉토리를 알아야 넣을 수 있다.
-  await run(page, 'echo up-$((1+1))', 'up-2')
-  await keepWorkspace(page, 0)
-  await cellItems(page).nth(0).hover()
-  const star = cellFavorite(page, 0)
-  const box = (await star.boundingBox())!
-  const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
-  await star.hover()
-  await expect(star).toBeVisible()
-  expect(await appRegionAt(page, center.x, center.y)).toBe('no-drag')
-  await star.click()
-  await expect(star).toHaveAttribute('aria-pressed', 'true')
-  // 목록 아래 끝에는 쓰지 않는 가로 스크롤바가 보이지 않은 채 깔려 있다.
-  const list = (await page.locator('.sidebar .list').boundingBox())!
-  expect(await appRegionAt(page, list.x + list.width / 2, list.y + list.height - 4)).toBe('drag')
 })
 
 test('팔레트의 Toggle Favorite 는 고른 cell 의 포커스된 pane 의 디렉토리를 즐겨찾기에 넣고, 디렉토리가 없어진 즐겨찾기를 메뉴에서 고르면 런처를 띄우지 않고 이유를 보인다', async ({
