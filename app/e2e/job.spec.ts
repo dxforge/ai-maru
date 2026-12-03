@@ -37,7 +37,10 @@ const exited = (name: string, code: number) =>
 const untilExited = (name: string): string =>
   `until maru job list | awk '$2=="${name}" && $3=="exited"' | grep -q .; do sleep 0.1; done`
 
-test('pane 에서 job 을 띄우고, 목록·출력·입력·끝내기를 한다', async ({ launch, dataDir }) => {
+test('pane 에서 job 을 띄우고, 목록·출력·입력·끝내기를 하고, 같은 이름이 돌고 있으면 거절하며, 스크롤백을 넘치게 찍은 job 도 read 가 답한다', async ({
+  launch,
+  dataDir
+}) => {
   const { page } = await launch()
   await run(
     page,
@@ -49,6 +52,22 @@ test('pane 에서 job 을 띄우고, 목록·출력·입력·끝내기를 한다
   await run(page, 'maru job send echo hi-$((1+1)); sleep 0.5; maru job read echo', 'got-hi-2')
   await run(page, 'maru job kill echo; maru job list', 'no jobs')
   expect(sockets(dataDir)).toHaveLength(1)
+  await test.step('같은 이름이 돌고 있으면 거절한다', async () => {
+    await run(
+      page,
+      'maru job new --name d sleep 100 >/dev/null; maru job new --name d sleep 100; echo code-$?',
+      'code-1'
+    )
+    await expect(screen(page)).toShow('job d is running in this cell')
+  })
+
+  await test.step('스크롤백을 넘치게 찍은 job 도 read 가 답한다', async () => {
+    await run(
+      page,
+      `maru job new --name big seq 1 20000 >/dev/null; ${untilExited('big')}; maru job read big | grep . | awk 'NR == 1 { f = $0 } END { print "overflowed=" (f > 1) " last=" $0 }'`,
+      'overflowed=1 last=20000'
+    )
+  })
 })
 
 test('bracketed paste 를 켠 job 에 maru job send 로 보낸 긴 글자는 붙여넣기로 감싸이고 Enter 가 뒤따른다', async ({
@@ -87,34 +106,6 @@ test('스스로 끝난 job 은 띄운 pane 에 알리고 출력과 함께 목록
   await run(page, 'echo y=$(maru job new --name y no-such-command-$((1+1)))', /y=p-[0-9a-f]{8}/)
   await expect.poll(() => jobEvents(events)).toContainEqual(exited('y', 127))
   await run(page, 'maru job list', /y\s+exited 127/)
-})
-
-test('monitor 없이 끝난 job 의 알림은 나중에 붙은 monitor 가 한 번 받는다', async ({
-  launch,
-  dataDir
-}) => {
-  const { page } = await launch()
-  const events = join(dataDir, 'events')
-  await run(
-    page,
-    `maru job new --name z sh -c 'exit 4'; ${untilExited('z')}; maru job list`,
-    /z\s+exited 4/
-  )
-  await monitorInto(page, events)
-  await expect.poll(() => jobEvents(events)).toEqual([exited('z', 4)])
-  await monitorInto(page, events)
-  await run(page, 'sleep 1; echo waited-$((1+1))', 'waited-2')
-  expect(jobEvents(events)).toHaveLength(1)
-})
-
-test('같은 이름이 돌고 있으면 거절한다', async ({ launch }) => {
-  const { page } = await launch()
-  await run(
-    page,
-    'maru job new --name d sleep 100 >/dev/null; maru job new --name d sleep 100; echo code-$?',
-    'code-1'
-  )
-  await expect(screen(page)).toShow('job d is running in this cell')
 })
 
 /**
@@ -206,9 +197,12 @@ test('다른 cell 의 job 은 보이지 않고, 마지막 pane 을 닫은 cell �
   await run(page, 'maru job list', /b\s+running/)
 })
 
-test('셸이 끝나 cell 이 닫히면 그 cell 의 job 도 끝난다', async ({ launch, dataDir }) => {
+test('셸이 끝나 cell 이 닫히면 그 cell 의 job 도, 앱을 끝내면 남은 job 도 끝난다', async ({
+  launch,
+  dataDir
+}) => {
   const launched = await launch()
-  const { page } = launched
+  const { app, page } = launched
   await newWorkspace(launched, 2)
   await run(page, 'maru job new --name a sleep 100; echo up-$((1+1))', 'up-2')
   expect(sockets(dataDir)).toHaveLength(3)
@@ -216,15 +210,14 @@ test('셸이 끝나 cell 이 닫히면 그 cell 의 job 도 끝난다', async ({
   await page.keyboard.type('exit\n')
   await expect(cellItems(page)).toHaveCount(1)
   await expect.poll(() => sockets(dataDir).length).toBe(1)
-})
-
-test('스크롤백을 넘치게 찍은 job 도 read 가 답한다', async ({ launch }) => {
-  const { page } = await launch()
-  await run(
-    page,
-    `maru job new --name big seq 1 20000 >/dev/null; ${untilExited('big')}; maru job read big | grep . | awk 'NR == 1 { f = $0 } END { print "overflowed=" (f > 1) " last=" $0 }'`,
-    'overflowed=1 last=20000'
-  )
+  await test.step('앱을 끝내면 job 도 끝난다', async () => {
+    await page.locator('.terminal-view.active .xterm-screen').click()
+    await run(page, 'maru job new --name a sleep 100; echo left-$((1+1))', 'left-2')
+    expect(sockets(dataDir)).toHaveLength(2)
+    await stubDialog(app, END_EVERYTHING)
+    await app.close()
+    expect(sockets(dataDir)).toEqual([])
+  })
 })
 
 test('재시작 뒤 job 이 남고, 재시작 동안 끝난 job 의 알림이 다시 붙은 monitor 에 한 번 닿는다', async ({
@@ -253,7 +246,7 @@ test('재시작 뒤 job 이 남고, 재시작 동안 끝난 job 의 알림이 �
   expect(sockets(dataDir)).toEqual([])
 })
 
-test('나중에 붙은 monitor 가 받은 알림은 재시작 뒤 다시 붙은 monitor 에 또 가지 않는다', async ({
+test('monitor 없이 끝난 job 의 알림은 나중에 붙은 monitor 가 한 번 받아 재시작 뒤 다시 붙은 monitor 에 또 가지 않고, 그 job 의 출력은 다시 뜬 앱에서 읽는다', async ({
   launch,
   dataDir
 }) => {
@@ -261,38 +254,26 @@ test('나중에 붙은 monitor 가 받은 알림은 재시작 뒤 다시 붙은 
   const events = join(dataDir, 'events')
   await run(
     page,
-    `maru job new --name z sh -c 'exit 4'; ${untilExited('z')}; maru job list`,
+    `maru job new --name z sh -c 'echo out-$((40+2)); exit 4'; ${untilExited('z')}; maru job list`,
     /z\s+exited 4/
   )
   await monitorInto(page, events)
   await expect.poll(() => jobEvents(events)).toEqual([exited('z', 4)])
+  const second = join(dataDir, 'second-events')
+  await test.step('뒤에 붙은 둘째 monitor 는 받지 않는다', async () => {
+    await monitorInto(page, second)
+    await run(page, 'sleep 1; echo waited-$((1+1))', 'waited-2')
+    expect(jobEvents(second)).toEqual([])
+    expect(jobEvents(events)).toHaveLength(1)
+  })
   await restartWith(app)
   const { page: shown } = await launch()
   await shown.locator('.xterm-screen').click()
+  await run(shown, 'maru job read z', 'out-42')
   // 다시 보낸 z 의 알림은 늘 w 의 알림보다 먼저 닿는다. 그래서 w 가 닿았을 때 z 가 하나뿐이면 다시 보내지 않은 것이다.
   await run(shown, `maru job new --name w sh -c 'exit 5'; echo started-$((1+1))`, 'started-2')
   await expect
     .poll(() => jobEvents(events), { timeout: 15_000 })
     .toEqual([exited('z', 4), exited('w', 5)])
-})
-
-test('재시작 전에 끝난 job 도 다시 뜬 앱에서 출력을 읽는다', async ({ launch }) => {
-  const { app, page } = await launch()
-  await run(
-    page,
-    "maru job new --name done sh -c 'echo out-$((40+2)); exit 3'; sleep 1; maru job list",
-    /done\s+exited 3/
-  )
-  await restartWith(app)
-  const { page: again } = await launch()
-  await run(again, 'maru job read done', 'out-42')
-})
-
-test('앱을 끝내면 job 도 끝난다', async ({ launch, dataDir }) => {
-  const { app, page } = await launch()
-  await run(page, 'maru job new --name a sleep 100; echo up-$((1+1))', 'up-2')
-  expect(sockets(dataDir)).toHaveLength(2)
-  await stubDialog(app, END_EVERYTHING)
-  await app.close()
-  expect(sockets(dataDir)).toEqual([])
+  await expect.poll(() => jobEvents(second)).toEqual([exited('w', 5)])
 })
