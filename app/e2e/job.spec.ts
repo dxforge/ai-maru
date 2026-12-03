@@ -246,7 +246,19 @@ test('재시작 뒤 job 이 남고, 재시작 동안 끝난 job 의 알림이 �
   expect(sockets(dataDir)).toEqual([])
 })
 
-test('monitor 없이 끝난 job 의 알림은 나중에 붙은 monitor 가 한 번 받아 재시작 뒤 다시 붙은 monitor 에 또 가지 않고, 그 job 의 출력은 다시 뜬 앱에서 읽는다', async ({
+test('재시작 전에 끝난 job 도 다시 뜬 앱에서 출력을 읽는다', async ({ launch }) => {
+  const { app, page } = await launch()
+  await run(
+    page,
+    `maru job new --name done sh -c 'echo out-$((40+2)); exit 3'; ${untilExited('done')}; maru job list`,
+    /done\s+exited 3/
+  )
+  await restartWith(app)
+  const { page: again } = await launch()
+  await run(again, 'maru job read done', 'out-42')
+})
+
+test('monitor 없이 끝난 job 의 알림은 나중에 붙은 monitor 가 한 번 받아 재시작 뒤 다시 붙은 monitor 에 또 가지 않는다', async ({
   launch,
   dataDir
 }) => {
@@ -254,7 +266,7 @@ test('monitor 없이 끝난 job 의 알림은 나중에 붙은 monitor 가 한 �
   const events = join(dataDir, 'events')
   await run(
     page,
-    `maru job new --name z sh -c 'echo out-$((40+2)); exit 4'; ${untilExited('z')}; maru job list`,
+    `maru job new --name z sh -c 'exit 4'; ${untilExited('z')}; maru job list`,
     /z\s+exited 4/
   )
   await monitorInto(page, events)
@@ -269,7 +281,6 @@ test('monitor 없이 끝난 job 의 알림은 나중에 붙은 monitor 가 한 �
   await restartWith(app)
   const { page: shown } = await launch()
   await shown.locator('.xterm-screen').click()
-  await run(shown, 'maru job read z', 'out-42')
   // 다시 보낸 z 의 알림은 늘 w 의 알림보다 먼저 닿는다. 그래서 w 가 닿았을 때 z 가 하나뿐이면 다시 보내지 않은 것이다.
   await run(shown, `maru job new --name w sh -c 'exit 5'; echo started-$((1+1))`, 'started-2')
   await expect
