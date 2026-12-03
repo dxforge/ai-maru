@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import {
+  DOM_RENDERER,
   activePane,
   cli,
   CLASSIC_SCROLLBARS,
@@ -903,7 +904,7 @@ test('고전 스크롤바 설정의 columns 에서 가로 스크롤바의 손잡
 
 test('DOM 으로 그려도 글꼴 크기 8 의 columns pane 은 80열이다', async ({ launch, dataDir }) => {
   writeConfig(dataDir, '[terminal]\nfont-size = 8\n')
-  const launched = await launch()
+  const launched = await launch(DOM_RENDERER)
   const { page } = launched
   await toggleView(launched, 'columns')
   await expectCols(page, 80)
