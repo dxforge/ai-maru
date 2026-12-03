@@ -429,6 +429,17 @@ describe('registerLinkProvider', () => {
     meta.press(false)
     expect(link.decorations).toEqual({ pointerCursor: false, underline: false })
   })
+
+  it('hovering 은 링크에 올려 둔 동안만 참이다', () => {
+    const term = fakeTerm(['https://x.io'])
+    const registration = register(term, fakeMeta())
+    const [link] = provided(term, 1)!
+    expect(registration.hovering).toBe(false)
+    link.hover!({} as MouseEvent, link.text)
+    expect(registration.hovering).toBe(true)
+    link.leave!({} as MouseEvent, link.text)
+    expect(registration.hovering).toBe(false)
+  })
 })
 
 describe('createLinkHandler', () => {

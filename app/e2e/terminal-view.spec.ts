@@ -20,3 +20,12 @@ test('alt screen 에 들어갔다 나와도 터미널 오른쪽 끝에 밝은 �
   await expect(page.locator('.terminal-view.active .xterm-decoration-overview-ruler')).toBeVisible()
   expect(await brightPixelsAtRightEdge(page)).toBe(0)
 })
+
+test('XTVERSION 질의에 ai-maru 라고 답한다', async ({ launch }) => {
+  const { page } = await launch()
+  await run(
+    page,
+    `stty raw -echo; printf '\\e[>q'; perl -e 'alarm 5; sysread STDIN,$b,64; $b =~ s/\\e/ESC/g; print "got:$b:end"'; stty sane`,
+    'got:ESCP>|ai-maruESC\\:end'
+  )
+})
