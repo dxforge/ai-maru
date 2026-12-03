@@ -72,25 +72,25 @@ async function paste(app: ElectronApplication): Promise<void> {
 const PNG_1X1 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 
-test('파일을 터미널에 드롭하면 셸이 경로마다 한 인자로 읽는 꼴로 붙는다', async ({
+test('파일을 터미널이나 그 왼쪽 여백에 드롭하면 셸이 경로마다 한 인자로 읽는 꼴로 붙는다', async ({
   launch,
   dataDir
 }) => {
   const { page } = await launch()
   const files = makeFiles(dataDir)
-  const out = join(dataDir, 'drop-out')
-  await armPrintf(page)
-  await dropFiles(page, 0, files)
-  expect(await readArgs(page, out)).toEqual([...files, 'END'])
-})
+  await test.step('파일을 터미널에 드롭하면 셸이 경로마다 한 인자로 읽는 꼴로 붙는다', async () => {
+    const out = join(dataDir, 'drop-out')
+    await armPrintf(page)
+    await dropFiles(page, 0, files)
+    expect(await readArgs(page, out)).toEqual([...files, 'END'])
+  })
 
-test('파일을 터미널 왼쪽 여백에 드롭해도 경로가 붙는다', async ({ launch, dataDir }) => {
-  const { page } = await launch()
-  const files = makeFiles(dataDir)
-  const out = join(dataDir, 'drop-out')
-  await armPrintf(page)
-  await dropFiles(page, 0, files.slice(0, 1), true)
-  expect(await readArgs(page, out)).toEqual([files[0], 'END'])
+  await test.step('파일을 터미널 왼쪽 여백에 드롭해도 경로가 붙는다', async () => {
+    const out = join(dataDir, 'gap-out')
+    await armPrintf(page)
+    await dropFiles(page, 0, files.slice(0, 1), true)
+    expect(await readArgs(page, out)).toEqual([files[0], 'END'])
+  })
 })
 
 test('포커스가 없는 pane 에 드롭하면 그 pane 에 붙고 그 pane 이 포커스를 받는다', async ({
@@ -144,12 +144,12 @@ function copyImage(png: string): void {
   ])
 }
 
-async function armRaw(page: Page, out: string, bracketed: boolean): Promise<void> {
+async function armRaw(page: Page, out: string, bracketed: boolean, n: number): Promise<void> {
   const [on, off] = bracketed ? [`printf '\\033[?2004h'; `, `; printf '\\033[?2004l'`] : ['', '']
   await page.keyboard.type(
-    `${on}stty raw -echo; echo armed-$((1+1)); perl -e 'alarm 2; sysread STDIN,$b,64; print $b' > '${out}'; stty sane${off}\n`
+    `${on}stty raw -echo; echo armed-$((${n}+1)); perl -e 'alarm 2; sysread STDIN,$b,64; print $b' > '${out}'; stty sane${off}\n`
   )
-  await expect(screen(page)).toShow('armed-2')
+  await expect(screen(page)).toShow(`armed-${n + 1}`)
 }
 
 const rawInput = (out: string) => () => existsSync(out) && readFileSync(out, 'latin1')
@@ -159,46 +159,35 @@ const canvasImageWidths = (page: Page) =>
     .locator('.canvas .image')
     .evaluateAll((imgs) => imgs.map((img) => (img as HTMLImageElement).naturalWidth))
 
-test('이미지만 든 클립보드를 붙여넣으면 경로를 넣지 않고 xterm 이 빈 bracketed paste 를 보내며, Canvas 에 그 이미지가 뜬다', async ({
+test('이미지만 든 클립보드를 붙여넣거나 ⌃V 를 누르면 프로그램이 받을 입력은 그대로 가고, 누를 때마다 Canvas 에 그 이미지가 한 장씩 뜬다', async ({
   launch,
   dataDir
 }) => {
   const { app, page } = await launch()
   copyImage(writePng(dataDir, 'shot.png'))
 
-  const out = join(dataDir, 'raw-out')
-  await armRaw(page, out, true)
-  await paste(app)
-  await expect.poll(rawInput(out)).toBe('\x1b[200~\x1b[201~')
-  await expect(canvasTitles(page)).toHaveText(['Pasted image'])
-  await expect.poll(() => canvasImageWidths(page)).toEqual([1])
-})
+  await test.step('이미지만 든 클립보드를 붙여넣으면 경로를 넣지 않고 xterm 이 빈 bracketed paste 를 보내며, Canvas 에 그 이미지가 뜬다', async () => {
+    const out = join(dataDir, 'raw-out')
+    await armRaw(page, out, true, 1)
+    await paste(app)
+    await expect.poll(rawInput(out)).toBe('\x1b[200~\x1b[201~')
+    await expect(canvasTitles(page)).toHaveText(['Pasted image'])
+    await expect.poll(() => canvasImageWidths(page)).toEqual([1])
+  })
 
-test('같은 클립보드 이미지를 두 번 붙여넣으면 Canvas 에 문서가 둘 남는다', async ({
-  launch,
-  dataDir
-}) => {
-  const { app, page } = await launch()
-  copyImage(writePng(dataDir, 'shot.png'))
-  await paste(app)
-  await expect(canvasTitles(page)).toHaveText(['Pasted image'])
-  await paste(app)
-  await expect(canvasTitles(page)).toHaveText(['Pasted image', 'Pasted image'])
-})
+  await test.step('같은 클립보드 이미지를 두 번 붙여넣으면 Canvas 에 문서가 둘 남는다', async () => {
+    await paste(app)
+    await expect(canvasTitles(page)).toHaveText(['Pasted image', 'Pasted image'])
+  })
 
-test('⌃V 는 그대로 프로그램에 가고, 클립보드의 이미지가 Canvas 에 뜬다', async ({
-  launch,
-  dataDir
-}) => {
-  const { page } = await launch()
-  copyImage(writePng(dataDir, 'shot.png'))
-
-  const out = join(dataDir, 'raw-out')
-  await armRaw(page, out, false)
-  await page.keyboard.press('Control+v')
-  await expect.poll(rawInput(out)).toBe('\x16')
-  await expect(canvasTitles(page)).toHaveText(['Pasted image'])
-  await expect.poll(() => canvasImageWidths(page)).toEqual([1])
+  await test.step('⌃V 는 그대로 프로그램에 가고, 클립보드의 이미지가 Canvas 에 뜬다', async () => {
+    const out = join(dataDir, 'raw-v-out')
+    await armRaw(page, out, false, 2)
+    await page.keyboard.press('Control+v')
+    await expect.poll(rawInput(out)).toBe('\x16')
+    await expect(canvasTitles(page)).toHaveText(['Pasted image', 'Pasted image', 'Pasted image'])
+    await expect.poll(() => canvasImageWidths(page)).toEqual([1, 1, 1])
+  })
 })
 
 test('Finder 에서 복사하거나 드롭한 이미지 파일은 경로로 붙고, Canvas 에 파일 이름으로 뜬다', async ({
