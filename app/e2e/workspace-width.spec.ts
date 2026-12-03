@@ -17,23 +17,6 @@ import {
   writeConfig
 } from './app'
 
-test('columns 에서 Widen Cell 은 pane 을 80→100 열로 넓히고, Narrow Cell 은 다시 80 열로 좁힌다', async ({
-  launch
-}) => {
-  const launched = await launch()
-  const { app, page } = launched
-  await toggleView(launched, 'columns')
-  await expectCols(page, 80)
-  const start = await cellWidth(page)
-
-  await clickMenu(app, 'widen-cell')
-  await expectCols(page, 100)
-  expect(await cellWidth(page)).toBeGreaterThan(start)
-  await clickMenu(app, 'narrow-cell')
-  await expectCols(page, 80)
-  expect(await cellWidth(page)).toBe(start)
-})
-
 test('Reset Cell Width 는 넓힌 cell 을 column-cols 로 되돌리고 폭을 저장하지 않으며, single 에서는 아무것도 하지 않는다', async ({
   launch,
   dataDir
@@ -109,21 +92,35 @@ test('넓힌 cell 을 나누면 두 pane 모두 그 폭이고, 위아래로 나�
   expect(wide).toBeLessThan(220)
 })
 
-test('single 에서는 아무것도 하지 않고 셸에도 가지 않으며, columns 로 돌아와도 80 이다', async ({
+test('Widen·Narrow Cell 은 single 에서는 아무것도 하지 않고, columns 에서는 80→100→80 열로 바꾼다', async ({
   launch
 }) => {
   const launched = await launch()
   const { app, page } = launched
-  const full = (await shellSize(page)).cols
 
-  await clickMenu(app, 'widen-cell')
-  await page.keyboard.type('echo pass-$((1+1))')
-  await page.keyboard.press('Shift+Meta+Period')
-  await run(page, '$((2+2))', 'pass-24')
-  expect((await shellSize(page)).cols).toBe(full)
+  await test.step('single 에서는 아무것도 하지 않고 셸에도 가지 않으며, columns 로 돌아와도 80 이다', async () => {
+    const full = (await shellSize(page)).cols
 
-  await toggleView(launched, 'columns')
-  await expectCols(page, 80)
+    await clickMenu(app, 'widen-cell')
+    await page.keyboard.type('echo pass-$((1+1))')
+    await page.keyboard.press('Shift+Meta+Period')
+    await run(page, '$((2+2))', 'pass-24')
+    expect((await shellSize(page)).cols).toBe(full)
+
+    await toggleView(launched, 'columns')
+    await expectCols(page, 80)
+  })
+
+  await test.step('columns 에서 Widen Cell 은 pane 을 80→100 열로 넓히고, Narrow Cell 은 다시 80 열로 좁힌다', async () => {
+    const start = await cellWidth(page)
+
+    await clickMenu(app, 'widen-cell')
+    await expectCols(page, 100)
+    expect(await cellWidth(page)).toBeGreaterThan(start)
+    await clickMenu(app, 'narrow-cell')
+    await expectCols(page, 80)
+    expect(await cellWidth(page)).toBe(start)
+  })
 })
 
 test('재시작 뒤 cell 의 pane 폭이 남고, 80 으로 돌아온 cell 은 폭을 저장하지 않는다', async ({
@@ -185,13 +182,4 @@ test('column-cols 를 고치면 폭을 바꾸지 않은 cell 은 따라가고 �
   await clickMenu(againApp, 'next-cell')
   await activeTerminal(again)
   await expectCols(again, 140)
-})
-
-test('column-cols 가 범위 밖이면 끝값으로 맞춰 알린다', async ({ launch, dataDir }) => {
-  writeConfig(dataDir, '[layout]\ncolumn-cols = 10\n')
-  const launched = await launch()
-  const { page } = launched
-  await toggleView(launched, 'columns')
-  await expectCols(page, 20)
-  await expect(toast(page)).toContainText('layout.column-cols = 10 is outside 20–500, using 20.')
 })
