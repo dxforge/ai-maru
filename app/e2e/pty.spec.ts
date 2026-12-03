@@ -25,27 +25,6 @@ import {
 
 // 산술 확장을 쓰면 화면에 찍힌 입력과 셸의 출력이 구별된다.
 
-test('키 입력이 셸에 가고 셸의 출력이 터미널에 뜬다', async ({ launch }) => {
-  const { page } = await launch()
-  await page.keyboard.type('echo out-$((1+2))\n')
-  await expect(screen(page)).toShow('out-3')
-})
-
-test('앱을 끄면 pty 도 끝나고, 다시 켜면 새 셸이 뜬다', async ({ launch, dataDir }) => {
-  const first = await launch()
-  await first.page.keyboard.type('X=gone-$((40+2)); echo before-$((1+1))\n')
-  await expect(screen(first.page)).toShow('before-2')
-  const [before] = sockets(dataDir)
-  await first.app.close()
-  expect(ptyFiles(dataDir)).toEqual([])
-
-  const { page } = await launch()
-  await page.keyboard.type('echo "x=$X" after-$((2+2))\n')
-  await expect(screen(page)).toShow('after-4')
-  await expect(screen(page)).toShow('x= after-4')
-  expect(sockets(dataDir)).not.toContain(before)
-})
-
 test('창을 닫으면 pty 도 끝난다', async ({ launch, dataDir }) => {
   const { app, page } = await launch()
   await page.keyboard.type('echo open-$((1+1))\n')
