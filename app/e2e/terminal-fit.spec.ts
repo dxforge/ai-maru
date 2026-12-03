@@ -54,20 +54,17 @@ function expectFilled(m: Awaited<ReturnType<typeof measure>>) {
   expect(m.winHeight - m.notTerminal - m.height).toBeLessThan(m.cellHeight)
 }
 
-test('창을 열면 터미널이 창의 높이를 줄 단위로 채운다', async ({ launch }) => {
-  const { app } = await launch()
-  expectFilled(await measure(app))
-})
-
-for (const [label, dw, dh] of [
-  ['키우면', 200, 180],
-  ['줄이면', -200, -180]
+for (const [title, dw, dh] of [
+  ['창을 열면 터미널이 창의 높이를 줄 단위로 채우고, 창을 키우면 같은 만큼 따라간다', 200, 180],
+  ['창을 줄이면 터미널이 같은 만큼 따라간다', -200, -180]
 ] as const) {
-  test(`창을 ${label} 터미널이 같은 만큼 따라간다`, async ({ launch }) => {
+  test(title, async ({ launch }) => {
     const { app } = await launch()
     if (dw > 0) {
-      // 화면이 작은 머신에서는 처음 크기에서 더 키울 수 없다.
       const opened = await measure(app)
+      await test.step('창을 열면 터미널이 창의 높이를 줄 단위로 채운다', async () =>
+        expectFilled(opened))
+      // 화면이 작은 머신에서는 처음 크기에서 더 키울 수 없다.
       await resizeBy(app, -dw, -dh)
       await expect.poll(async () => (await measure(app)).rows).not.toBe(opened.rows)
     }
@@ -103,39 +100,36 @@ test('터미널 영역이 720px 일 때 위아래로 나눈 두 pane 은 같은 
   expect((await shellSize(page)).cols).toBe(cols)
 })
 
-// 위 테스트는 앱과 같은 상수로 기대 열 수를 구하므로, 스크롤바 폭과 왼쪽 여백이 그 상수대로 그려지는지는 아래 테스트들이 잰다.
-test('터미널 스크롤바는 열 수 계산이 빼는 SCROLLBAR_WIDTH 만큼의 폭으로 그린다', async ({
+// 위 테스트는 앱과 같은 상수로 기대 열 수를 구하므로, 스크롤바 폭과 왼쪽 여백이 그 상수대로 그려지는지는 아래 테스트가 잰다.
+test('터미널 스크롤바의 폭은 SCROLLBAR_WIDTH 이고, single 과 columns 에서 터미널은 TERMINAL_PADDING 만큼 pane 왼쪽 끝에서 떨어져 시작한다', async ({
   launch
 }) => {
-  const { page } = await launch()
-  await shellSize(page)
-  const width = await page
-    .locator('.terminal-view.active .xterm-scrollbar.xterm-vertical')
-    .evaluate((bar) => bar.getBoundingClientRect().width)
-  expect(width).toBe(SCROLLBAR_WIDTH)
-})
-
-for (const mode of ['single', 'columns'] as const) {
-  test(`${mode} 에서 터미널은 열 수 계산이 빼는 TERMINAL_PADDING 만큼 pane 왼쪽 끝에서 떨어져 시작한다`, async ({
-    launch
-  }) => {
-    const launched = await launch()
-    const { page } = launched
-    if (mode === 'columns') {
-      await toggleView(launched, 'columns')
-      await expectCols(page, 80)
-    } else await shellSize(page)
-
-    const gap = await panes(page)
-      .first()
-      .evaluate(
-        (pane) =>
-          pane.querySelector('.xterm-screen')!.getBoundingClientRect().left -
-          pane.getBoundingClientRect().left
-      )
-    expect(gap).toBeCloseTo(TERMINAL_PADDING, 1)
+  const launched = await launch()
+  const { page } = launched
+  await test.step('터미널 스크롤바는 열 수 계산이 빼는 SCROLLBAR_WIDTH 만큼의 폭으로 그린다', async () => {
+    await shellSize(page)
+    const width = await page
+      .locator('.terminal-view.active .xterm-scrollbar.xterm-vertical')
+      .evaluate((bar) => bar.getBoundingClientRect().width)
+    expect(width).toBe(SCROLLBAR_WIDTH)
   })
-}
+
+  for (const mode of ['single', 'columns'] as const)
+    await test.step(`${mode} 에서 터미널은 열 수 계산이 빼는 TERMINAL_PADDING 만큼 pane 왼쪽 끝에서 떨어져 시작한다`, async () => {
+      if (mode === 'columns') {
+        await toggleView(launched, 'columns')
+        await expectCols(page, 80)
+      }
+      const gap = await panes(page)
+        .first()
+        .evaluate(
+          (pane) =>
+            pane.querySelector('.xterm-screen')!.getBoundingClientRect().left -
+            pane.getBoundingClientRect().left
+        )
+      expect(gap).toBeCloseTo(TERMINAL_PADDING, 1)
+    })
+})
 
 function blankSpots(page: Page, i: number) {
   return panes(page)
@@ -208,19 +202,6 @@ async function gapOf(page: Page, text: string) {
   return { x: pane.x + 2, y: row.y + row.height / 2, screenLeft: row.x }
 }
 
-test('프로그램이 OSC 11 로 배경을 바꾸면 왼쪽 여백도 그 색으로 칠한다', async ({ launch }) => {
-  const { page } = await launch()
-  await run(page, "printf '\\033]11;#c03030\\007'; echo bg-$((1+1))", 'bg-2')
-  const screen = (await activePane(page).locator('.xterm-screen').boundingBox())!
-  const pane = (await activePane(page).boundingBox())!
-  const pixel = async (x: number, y: number) =>
-    (await screenshotPixels(page, { x, y, width: 1, height: 1 }, 'css')).data.slice(0, 3)
-  // 터미널 오른쪽 아래 끝은 글자가 없어 배경색이다.
-  const inside = await pixel(screen.x + screen.width - 2, screen.y + screen.height - 2)
-  expect(isInk(inside, 0)).toBe(true)
-  expect(await pixel(pane.x + 2, screen.y + screen.height - 2)).toEqual(inside)
-})
-
 test('왼쪽 여백에서 끌기 시작해도 글자를 고른다', async ({ launch }) => {
   const { page } = await launch(DOM_RENDERER)
   await run(page, 'echo sel-$((1+1))', 'sel-2')
@@ -233,18 +214,35 @@ test('왼쪽 여백에서 끌기 시작해도 글자를 고른다', async ({ lau
   await expect(page.locator('.terminal-view.active .xterm-selection div')).not.toHaveCount(0)
 })
 
-test('마우스 트래킹을 켠 프로그램은 왼쪽 여백의 휠과 누름도 받는다', async ({ launch }) => {
+test('마우스 트래킹을 켠 프로그램은 왼쪽 여백의 휠과 누름도 받고, 프로그램이 OSC 11 로 배경을 바꾸면 왼쪽 여백도 그 색으로 칠한다', async ({
+  launch
+}) => {
   const { page } = await launch()
-  await run(page, "printf '\\033[?1000h'; echo on-$((1+1))", 'on-2')
-  await expect(activePane(page).locator('.xterm')).toHaveClass(/enable-mouse-events/)
-  await page.keyboard.type('cat -v\n')
-  const term = (await activePane(page).locator('.xterm-screen').boundingBox())!
-  const pane = (await activePane(page).boundingBox())!
-  await page.mouse.move(pane.x + 2, term.y + term.height / 2)
-  // X10 보고의 버튼 바이트는 32 + 버튼이다. 아래로 굴린 휠은 65 라 `a`, 뗀 버튼은 3 이라 `#` 이다.
-  await page.mouse.wheel(0, 100)
-  await expect(screen(page)).toShow('^[[Ma')
-  await page.mouse.down()
-  await page.mouse.up()
-  await expect(screen(page)).toShow('^[[M#')
+  await test.step('마우스 트래킹을 켠 프로그램은 왼쪽 여백의 휠과 누름도 받는다', async () => {
+    await run(page, "printf '\\033[?1000h'; echo on-$((1+1))", 'on-2')
+    await expect(activePane(page).locator('.xterm')).toHaveClass(/enable-mouse-events/)
+    await page.keyboard.type('cat -v\n')
+    const term = (await activePane(page).locator('.xterm-screen').boundingBox())!
+    const pane = (await activePane(page).boundingBox())!
+    await page.mouse.move(pane.x + 2, term.y + term.height / 2)
+    // X10 보고의 버튼 바이트는 32 + 버튼이다. 아래로 굴린 휠은 65 라 `a`, 뗀 버튼은 3 이라 `#` 이다.
+    await page.mouse.wheel(0, 100)
+    await expect(screen(page)).toShow('^[[Ma')
+    await page.mouse.down()
+    await page.mouse.up()
+    await expect(screen(page)).toShow('^[[M#')
+  })
+
+  await test.step('프로그램이 OSC 11 로 배경을 바꾸면 왼쪽 여백도 그 색으로 칠한다', async () => {
+    await page.keyboard.press('Control+C')
+    await run(page, "printf '\\033]11;#c03030\\007'; echo bg-$((1+1))", 'bg-2')
+    const screen = (await activePane(page).locator('.xterm-screen').boundingBox())!
+    const pane = (await activePane(page).boundingBox())!
+    const pixel = async (x: number, y: number) =>
+      (await screenshotPixels(page, { x, y, width: 1, height: 1 }, 'css')).data.slice(0, 3)
+    // 터미널 오른쪽 아래 끝은 글자가 없어 배경색이다.
+    const inside = await pixel(screen.x + screen.width - 2, screen.y + screen.height - 2)
+    expect(isInk(inside, 0)).toBe(true)
+    expect(await pixel(pane.x + 2, screen.y + screen.height - 2)).toEqual(inside)
+  })
 })
