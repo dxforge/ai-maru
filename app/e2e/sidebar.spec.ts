@@ -1345,7 +1345,6 @@ test('keep 을 켜면 아래 workspace 들이 디렉토리 줄만큼 내려가�
     await expect(keep(0)).toHaveAttribute('aria-pressed', 'true')
     await expect(workspaceHeads(page).nth(0)).toHaveAttribute('aria-expanded', 'true')
 
-    // keep 버튼에서 눌러 다른 workspace 위로 끌어도 workspace 를 옮기지 않는다.
     await grabHandle(page, keep(0), 0)
     const b = (await workspaceHeads(page).nth(2).boundingBox())!
     await page.mouse.move(b.x + b.width / 2, b.y + b.height * 0.75, { steps: 6 })

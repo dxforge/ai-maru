@@ -252,7 +252,6 @@ test('마지막 열에서 조합하거나 조합 중에 커서가 마지막 열�
 
     await cdp.send('Input.insertText', { text: '한' })
     await expect(view).toBeHidden()
-    // `read -rs` 를 끝낸다.
     await page.keyboard.press('Enter')
   })
 
@@ -260,7 +259,6 @@ test('마지막 열에서 조합하거나 조합 중에 커서가 마지막 열�
     const screen = page.locator('.terminal-view.active .xterm-screen')
     const { left, right } = await screen.evaluate((el) => el.getBoundingClientRect())
     const go = join(dataDir, 'go')
-    // 조합하는 동안 테스트가 `go` 를 만들면 CUF 999 가 커서를 마지막 열로 옮긴다.
     await page.keyboard.type(
       `clear; while [ ! -e '${go}' ]; do sleep 0.1; done; printf '\\033[999C'; read -rs\n`
     )

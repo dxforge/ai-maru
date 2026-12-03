@@ -254,7 +254,7 @@ test('명령이 도는 pane 이 있어도 끄기를 묻지 않고 재시작하�
   await run(page, `maru pane new sh -c 'echo x >> ${ran}; read x'; echo made-$((1+1))`, 'made-2')
   await expect(panes(page)).toHaveCount(2)
   await expect.poll(readResult(ran)).toBe('x')
-  // 물었다면 취소해 재시작이 멈추고 `restartWith` 가 끝나지 않는다.
+  // 앱이 끄기를 물었다면 스텁이 취소를 골라 재시작이 멈추고 `restartWith` 가 끝나지 않는다.
   await stubDialog(app, CANCEL_QUIT)
   await restartWith(app)
   const saved = readState(dataDir)

@@ -137,7 +137,6 @@ test('최대화로 저장한 창은 모니터 밖에 있었어도 최대화로 �
   })
   const { app } = await launch()
   await expect.poll(() => win(app, 'isMaximized')).toBe(true)
-  // 테스트로 띄운 창은 최대화로 되살려도 화면에 올리지 않는다.
   expect(await win(app, 'isVisible')).toBe(false)
   const { x, y } = await win(app, 'getBounds')
   expect(x).toBeGreaterThan(-100_000)
