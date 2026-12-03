@@ -62,6 +62,18 @@ async function removeButton(row: Locator): Promise<Locator> {
   return row.locator('.remove')
 }
 
+/** 문서를 모두 지우고 커서를 패널 밖에 둔다. 커서가 패널 안에 있으면 다음 문서가 쌓인다. */
+async function clearCanvas(page: Page): Promise<void> {
+  const cards = page.locator('.canvas .cards .card')
+  for (let n = await cards.count(); n > 0; n--) {
+    // 스크롤해 둔 문서는 제목 줄이 화면 밖에 있다.
+    await page.locator('.canvas .scroll').evaluate((el) => el.scrollTo(0, 0))
+    await (await removeButton(cards.first())).click()
+    await expect(cards).toHaveCount(n - 1)
+  }
+  await leavePanel(page)
+}
+
 test('문서가 없어도 panel bar 의 Canvas 아이콘이 보이고, 아이콘이나 메뉴로 열고 닫으면 아이콘의 눌림 표시와 툴팁이 따라간다', async ({
   launch
 }) => {
@@ -89,25 +101,65 @@ test('문서가 없어도 panel bar 의 Canvas 아이콘이 보이고, 아이콘
   await expectOpen(false)
 })
 
-test('마크다운을 넣으면 패널이 열려 GFM 으로 렌더되고, 셸이 보는 폭이 줄어든다', async ({
+test('마크다운을 넣으면 패널이 열려 GFM 으로 렌더되고 셸이 보는 폭이 줄어들며, 허용한 HTML 태그만 요소로 남고, 목록의 제목은 본문 heading 과 같은 글자로 보인다', async ({
   launch
 }) => {
   const { app, page } = await launch()
-  const before = await shellSize(page)
+  await test.step('마크다운을 넣으면 패널이 열려 GFM 으로 렌더되고, 셸이 보는 폭이 줄어든다', async () => {
+    const before = await shellSize(page)
 
-  await putCanvas(app, {
-    id: 'a',
-    kind: 'markdown',
-    text: '# 설계 초안\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n~~old~~\n\n- [x] done\n'
+    await putCanvas(app, {
+      id: 'a',
+      kind: 'markdown',
+      text: '# 설계 초안\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n~~old~~\n\n- [x] done\n'
+    })
+
+    await expect(panel(page)).toBeVisible()
+    await expect(titles(page)).toHaveText(['설계 초안'])
+    await expect(markdown(page).locator('h1')).toHaveText('설계 초안')
+    await expect(markdown(page).locator('table td')).toHaveText(['1', '2'])
+    await expect(markdown(page).locator('del')).toHaveText('old')
+    await expect(markdown(page).locator('input[type=checkbox]')).toBeChecked()
+    await expect.poll(async () => (await shellSize(page)).cols).toBeLessThan(before.cols)
   })
 
-  await expect(panel(page)).toBeVisible()
-  await expect(titles(page)).toHaveText(['설계 초안'])
-  await expect(markdown(page).locator('h1')).toHaveText('설계 초안')
-  await expect(markdown(page).locator('table td')).toHaveText(['1', '2'])
-  await expect(markdown(page).locator('del')).toHaveText('old')
-  await expect(markdown(page).locator('input[type=checkbox]')).toBeChecked()
-  await expect.poll(async () => (await shellSize(page)).cols).toBeLessThan(before.cols)
+  await test.step('목록의 제목은 본문 heading 과 같은 글자로 보인다', async () => {
+    await clearCanvas(page)
+    await putCanvas(app, {
+      id: 'a',
+      kind: 'markdown',
+      text: '# Tom &amp; *J &lt;3&gt;* [&copy;](https://x) &#38; `&amp;` \\&amp;'
+    })
+
+    const body = await markdown(page).locator('h1').textContent()
+    expect(body).toBe('Tom & J <3> © & &amp; &amp;')
+    await expect(titles(page)).toHaveText(body!)
+  })
+
+  await test.step('문서 안의 HTML 은 허용한 태그만 요소로 남고 스크립트는 돌지 않으며, 이미지는 대체 텍스트만 남는다', async () => {
+    await clearCanvas(page)
+    await putCanvas(app, {
+      id: 'a',
+      kind: 'markdown',
+      text: [
+        'before <kbd>⌘K</kbd>',
+        '<div class="palette-backdrop" popover><input placeholder="fake">backdrop</div>',
+        '<img src="x" onerror="window.pwned = 1"> <img src="https://example.com/raw.png">',
+        '<script>window.pwned = 2</script>',
+        '![원격 그림](https://example.com/a.png) ![상대 그림](./a.png)',
+        'after'
+      ].join('\n\n')
+    })
+
+    await expect(markdown(page)).toContainText('after')
+    await expect(markdown(page).locator('kbd')).toHaveText('⌘K')
+    await expect(markdown(page)).toContainText('backdrop')
+    await expect(markdown(page)).toContainText('원격 그림 상대 그림')
+    await expect(page.locator('.palette-backdrop, [placeholder="fake"]')).toHaveCount(0)
+    await expect(markdown(page).locator('[popover]')).toHaveCount(0)
+    await expect(markdown(page).locator('script, img')).toHaveCount(0)
+    expect(await page.evaluate(() => (window as { pwned?: number }).pwned)).toBeUndefined()
+  })
 })
 
 test('새 문서는 펼친 채 맨 위에 쌓이고, 제목 줄과 모두 접기·펼치기로 접고 펼치고, ✕ 는 지운다', async ({
@@ -257,46 +309,6 @@ test('dev 서버에서 뜬 창에서도 상대 링크는 창을 옮기지 않고
   ).toEqual([dev, null])
 })
 
-test('문서 안의 HTML 은 허용한 태그만 요소로 남고 스크립트는 돌지 않으며, 이미지는 대체 텍스트만 남는다', async ({
-  launch
-}) => {
-  const { app, page } = await launch()
-  await putCanvas(app, {
-    id: 'a',
-    kind: 'markdown',
-    text: [
-      'before <kbd>⌘K</kbd>',
-      '<div class="palette-backdrop" popover><input placeholder="fake">backdrop</div>',
-      '<img src="x" onerror="window.pwned = 1"> <img src="https://example.com/raw.png">',
-      '<script>window.pwned = 2</script>',
-      '![원격 그림](https://example.com/a.png) ![상대 그림](./a.png)',
-      'after'
-    ].join('\n\n')
-  })
-
-  await expect(markdown(page)).toContainText('after')
-  await expect(markdown(page).locator('kbd')).toHaveText('⌘K')
-  await expect(markdown(page)).toContainText('backdrop')
-  await expect(markdown(page)).toContainText('원격 그림 상대 그림')
-  await expect(page.locator('.palette-backdrop, [placeholder="fake"]')).toHaveCount(0)
-  await expect(markdown(page).locator('[popover]')).toHaveCount(0)
-  await expect(markdown(page).locator('script, img')).toHaveCount(0)
-  expect(await page.evaluate(() => (window as { pwned?: number }).pwned)).toBeUndefined()
-})
-
-test('목록의 제목은 본문 heading 과 같은 글자로 보인다', async ({ launch }) => {
-  const { app, page } = await launch()
-  await putCanvas(app, {
-    id: 'a',
-    kind: 'markdown',
-    text: '# Tom &amp; *J &lt;3&gt;* [&copy;](https://x) &#38; `&amp;` \\&amp;'
-  })
-
-  const body = await markdown(page).locator('h1').textContent()
-  expect(body).toBe('Tom & J <3> © & &amp; &amp;')
-  await expect(titles(page)).toHaveText(body!)
-})
-
 const footnoteDoc = (tag: string, filler: string) =>
   [`${tag} first[^a] and second[^b].`, filler, `[^a]: ${tag} note a`, `[^b]: ${tag} note b`].join(
     '\n\n'
@@ -318,34 +330,84 @@ async function landed(target: Locator): Promise<boolean> {
 
 const hash = (page: Page) => page.evaluate(() => location.hash)
 
-test('각주 번호를 누르면 그 정의로 가고, 정의의 ↩ 를 누르면 그 번호로 돌아오며, 창의 주소는 바뀌지 않는다', async ({
+test('각주 번호를 누르면 그 정의로 가고 ↩ 를 누르면 그 번호로 돌아오며, 문서가 둘이면 각 문서의 번호는 그 문서의 정의로 간다', async ({
   launch
 }) => {
   const { app, page } = await launch()
-  await putCanvas(app, { id: 'a', kind: 'markdown', text: footnoteDoc('A', long('a')), title: 'A' })
-  const md = markdown(page)
-  await expect(md.locator('.footnotes li')).toHaveCount(2)
-  await settle(page)
+  await test.step('각주 번호를 누르면 그 정의로 가고, 정의의 ↩ 를 누르면 그 번호로 돌아오며, 창의 주소는 바뀌지 않는다', async () => {
+    await putCanvas(app, {
+      id: 'a',
+      kind: 'markdown',
+      text: footnoteDoc('A', long('a')),
+      title: 'A'
+    })
+    const md = markdown(page)
+    await expect(md.locator('.footnotes li')).toHaveCount(2)
+    await settle(page)
 
-  await md.locator('sup a', { hasText: '2' }).click()
-  const note = md.locator('.footnotes li').nth(1)
-  await expect(note).toContainText('A note b')
-  await expect.poll(() => landed(note)).toBe(true)
+    await md.locator('sup a', { hasText: '2' }).click()
+    const note = md.locator('.footnotes li').nth(1)
+    await expect(note).toContainText('A note b')
+    await expect.poll(() => landed(note)).toBe(true)
 
-  await note.getByTitle('본문으로 돌아가기').click()
-  await expect.poll(() => landed(md.locator('sup').nth(1))).toBe(true)
-  expect(await hash(page)).toBe('')
+    await note.getByTitle('본문으로 돌아가기').click()
+    await expect.poll(() => landed(md.locator('sup').nth(1))).toBe(true)
+    expect(await hash(page)).toBe('')
+  })
+
+  await test.step('각주가 있는 문서가 둘이면 각 문서의 번호는 그 문서의 정의로 간다', async () => {
+    await clearCanvas(page)
+    await putCanvas(app, {
+      id: 'a',
+      kind: 'markdown',
+      text: footnoteDoc('A', long('a')),
+      title: 'A'
+    })
+    await putCanvas(app, {
+      id: 'b',
+      kind: 'markdown',
+      text: footnoteDoc('B', long('b')),
+      title: 'B'
+    })
+    await expect(page.locator('.canvas .footnotes li')).toHaveCount(4)
+    await settle(page)
+
+    for (const id of ['a', 'b']) {
+      const md = card(page, id).locator('.markdown')
+      await md.locator('sup a').first().click()
+      const note = md.locator('.footnotes li').first()
+      await expect(note).toContainText(`${id.toUpperCase()} note a`)
+      await expect.poll(() => landed(note)).toBe(true)
+    }
+  })
 })
+
+/** 큰 문서를 채우다 첫 묶음에서 멈추게 한다. 돌려준 함수를 부르면 이어 채운다. `fill.ts` 는 묶음 사이를 `MessagePort` 로 넘긴다. */
+async function holdFill(page: Page): Promise<() => Promise<void>> {
+  await page.evaluate(() => {
+    const w = window as unknown as { releaseFill: () => void }
+    const post = MessagePort.prototype.postMessage
+    const calls: (() => void)[] = []
+    MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown) {
+      calls.push(() => post.call(this, message))
+    }
+    w.releaseFill = () => {
+      MessagePort.prototype.postMessage = post
+      for (const call of calls) call()
+    }
+  })
+  return () => page.evaluate(() => (window as unknown as { releaseFill(): void }).releaseFill())
+}
 
 test('큰 문서에서 마지막 묶음이 붙기 전에 각주 번호를 눌러도 붙은 뒤 그 정의로 가고, ↩ 로 돌아온다', async ({
   launch
 }) => {
-  test.setTimeout(120_000)
   const { app, page } = await launch()
+  const releaseFill = await holdFill(page)
   await putCanvas(app, {
     id: 'a',
     kind: 'markdown',
-    text: footnoteDoc('A', mixedDoc(2_000_000)),
+    text: footnoteDoc('A', mixedDoc(300_000)),
     title: 'A'
   })
   const md = markdown(page)
@@ -353,8 +415,10 @@ test('큰 문서에서 마지막 묶음이 붙기 전에 각주 번호를 눌러
   await expect(md.locator('.footnotes')).toHaveCount(0)
 
   await md.locator('sup a').first().click()
+  await expect(md.locator('.footnotes')).toHaveCount(0)
+  await releaseFill()
   const note = md.locator('.footnotes li').first()
-  await expect(note).toContainText('A note a', { timeout: 60_000 })
+  await expect(note).toContainText('A note a')
   await expect.poll(() => landed(note)).toBe(true)
 
   await note.getByTitle('본문으로 돌아가기').click()
@@ -369,12 +433,12 @@ for (const [how, move] of [
   test(`큰 문서에서 각주 번호를 누른 뒤 마지막 묶음이 붙기 전에 ${how}로 스크롤하면 붙은 뒤에도 정의로 가지 않는다`, async ({
     launch
   }) => {
-    test.setTimeout(120_000)
     const { app, page } = await launch()
+    const releaseFill = await holdFill(page)
     await putCanvas(app, {
       id: 'a',
       kind: 'markdown',
-      text: footnoteDoc('A', mixedDoc(2_000_000)),
+      text: footnoteDoc('A', mixedDoc(300_000)),
       title: 'A'
     })
     const md = markdown(page)
@@ -382,13 +446,15 @@ for (const [how, move] of [
     await expect(ref).toBeVisible()
     await ref.click()
     await move(page)
-    expect(await md.locator('.footnotes').count()).toBe(0)
     const scrollTop = () => page.locator('.canvas .scroll').evaluate((el) => el.scrollTop)
     await expect.poll(scrollTop).toBeGreaterThan(0)
     const moved = await scrollTop()
 
+    expect(await md.locator('.footnotes').count()).toBe(0)
+    await releaseFill()
+
     const note = md.locator('.footnotes li').first()
-    await expect(note).toContainText('A note a', { timeout: 60_000 })
+    await expect(note).toContainText('A note a')
     // `scrollTo`(`CanvasDoc.vue`)는 묶음이 붙은 뒤 최대 10 프레임 동안 scrollTop 을 다시 맞추므로, 그보다 긴 20 프레임을 기다린다.
     await page.evaluate(async () => {
       for (let i = 0; i < 20; i++) await new Promise(requestAnimationFrame)
@@ -401,12 +467,12 @@ for (const [how, move] of [
 test('큰 문서에서 각주 번호를 누른 뒤 마지막 묶음이 붙기 전에 위에 붙은 카드 제목을 누르면 붙은 뒤에도 정의로 가지 않는다', async ({
   launch
 }) => {
-  test.setTimeout(120_000)
   const { app, page } = await launch()
+  const releaseFill = await holdFill(page)
   await putCanvas(app, {
     id: 'a',
     kind: 'markdown',
-    text: footnoteDoc('A', mixedDoc(4_000_000)),
+    text: footnoteDoc('A', mixedDoc(300_000)),
     title: 'A'
   })
   const md = markdown(page)
@@ -417,34 +483,20 @@ test('큰 문서에서 각주 번호를 누른 뒤 마지막 묶음이 붙기 �
   const scroller = page.locator('.canvas .scroll')
   await scroller.evaluate((el) => (el.scrollTop = 300))
   await page.locator('.canvas .pins.top .row[data-id="a"]').click()
-  expect(await md.locator('.footnotes').count()).toBe(0)
   const scrollTop = () => scroller.evaluate((el) => el.scrollTop)
   await expect.poll(scrollTop).toBeLessThan(300)
   const moved = await scrollTop()
 
+  expect(await md.locator('.footnotes').count()).toBe(0)
+  await releaseFill()
+
   const note = md.locator('.footnotes li').first()
-  await expect(note).toContainText('A note a', { timeout: 60_000 })
+  await expect(note).toContainText('A note a')
   await page.evaluate(async () => {
     for (let i = 0; i < 20; i++) await new Promise(requestAnimationFrame)
   })
   expect(await landed(note)).toBe(false)
   expect(Math.abs((await scrollTop()) - moved)).toBeLessThan(1000)
-})
-
-test('각주가 있는 문서가 둘이면 각 문서의 번호는 그 문서의 정의로 간다', async ({ launch }) => {
-  const { app, page } = await launch()
-  await putCanvas(app, { id: 'a', kind: 'markdown', text: footnoteDoc('A', long('a')), title: 'A' })
-  await putCanvas(app, { id: 'b', kind: 'markdown', text: footnoteDoc('B', long('b')), title: 'B' })
-  await expect(page.locator('.canvas .footnotes li')).toHaveCount(4)
-  await settle(page)
-
-  for (const id of ['a', 'b']) {
-    const md = card(page, id).locator('.markdown')
-    await md.locator('sup a').first().click()
-    const note = md.locator('.footnotes li').first()
-    await expect(note).toContainText(`${id.toUpperCase()} note a`)
-    await expect.poll(() => landed(note)).toBe(true)
-  }
 })
 
 function mixedDoc(bytes: number): string {
@@ -524,7 +576,7 @@ test('큰 문서를 위로 조금씩 스크롤하다 처음 그려지는 묶음�
   await expect(markdown(page).getByText('TAIL-MARK')).toHaveCount(1, { timeout: 60_000 })
   const r = await page.evaluate(async () => {
     const md = document.querySelector<HTMLElement>('.canvas .markdown')!
-    const viewport = md.closest<HTMLElement>('[data-overlayscrollbars-viewport]')!
+    const viewport = md.closest<HTMLElement>('.canvas .scroll')!
     const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
     const box = viewport.getBoundingClientRect()
     const center = () =>
@@ -725,39 +777,41 @@ test('언어를 적은 코드 블록은 화면에 들어올 때 shiki 의 색으
   expect(color).toBe(shiki)
 })
 
-test('다이어그램 라벨의 HTML 이 popover 를 띄우지 못한다', async ({ launch }) => {
-  const { app, page } = await launch()
-  const labels = [
-    '<button popovertarget=p class=icon-button style=color:red>open</button><div id=p popover>fake</div>',
-    '<button commandfor=q command=show-popover>command</button><div id=q popover>fake</div>',
-    '<button commandfor=d command=show-modal>modal</button><dialog id=d>fake</dialog>'
-  ]
-  await putCanvas(app, {
-    id: 'a',
-    kind: 'markdown',
-    text: mermaid(`flowchart LR\n${labels.map((l, i) => `  N${i}["${l}"]`).join('\n')}`)
-  })
-  const button = (text: string) => diagrams(page).locator('button', { hasText: text })
-  await expect(button('open')).toHaveClass('icon-button')
-  for (const text of ['open', 'command', 'modal']) await button(text).click()
-  await expect(page.locator(':popover-open, dialog[open]')).toHaveCount(0)
-  await expect(diagrams(page).locator('[popover], [popovertarget], dialog')).toHaveCount(0)
-})
-
-test('앱 테마의 밝기가 바뀌면 떠 있는 다이어그램을 그 밝기의 mermaid 테마로 다시 그린다', async ({
+test('앱 테마의 밝기가 바뀌면 떠 있는 다이어그램을 그 밝기로 다시 그리고, 다이어그램 라벨의 HTML 은 popover 를 띄우지 못한다', async ({
   launch,
   dataDir
 }) => {
   const { app, page } = await launch()
-  await putCanvas(app, { id: 'a', kind: 'markdown', text: mermaid('flowchart LR\n  A --> B') })
-  await expect(diagrams(page)).toHaveCount(1)
-  const dark = await nodeFill(page)
-  expect(dark).not.toBe(LIGHT_NODE)
-  writeConfig(dataDir, '[terminal]\ntheme = "Catppuccin Latte"\n')
-  await expect.poll(() => nodeFill(page)).toBe(LIGHT_NODE)
-  await expect(diagrams(page)).toHaveCount(1)
-  writeConfig(dataDir, '[terminal]\ntheme = "Catppuccin Mocha"\n')
-  await expect.poll(() => nodeFill(page)).toBe(dark)
+  await test.step('앱 테마의 밝기가 바뀌면 떠 있는 다이어그램을 그 밝기의 mermaid 테마로 다시 그린다', async () => {
+    await putCanvas(app, { id: 'a', kind: 'markdown', text: mermaid('flowchart LR\n  A --> B') })
+    await expect(diagrams(page)).toHaveCount(1)
+    const dark = await nodeFill(page)
+    expect(dark).not.toBe(LIGHT_NODE)
+    writeConfig(dataDir, '[terminal]\ntheme = "Catppuccin Latte"\n')
+    await expect.poll(() => nodeFill(page)).toBe(LIGHT_NODE)
+    await expect(diagrams(page)).toHaveCount(1)
+    writeConfig(dataDir, '[terminal]\ntheme = "Catppuccin Mocha"\n')
+    await expect.poll(() => nodeFill(page)).toBe(dark)
+  })
+
+  await test.step('다이어그램 라벨의 HTML 이 popover 를 띄우지 못한다', async () => {
+    await clearCanvas(page)
+    const labels = [
+      '<button popovertarget=p class=icon-button style=color:red>open</button><div id=p popover>fake</div>',
+      '<button commandfor=q command=show-popover>command</button><div id=q popover>fake</div>',
+      '<button commandfor=d command=show-modal>modal</button><dialog id=d>fake</dialog>'
+    ]
+    await putCanvas(app, {
+      id: 'a',
+      kind: 'markdown',
+      text: mermaid(`flowchart LR\n${labels.map((l, i) => `  N${i}["${l}"]`).join('\n')}`)
+    })
+    const button = (text: string) => diagrams(page).locator('button', { hasText: text })
+    await expect(button('open')).toHaveClass('icon-button')
+    for (const text of ['open', 'command', 'modal']) await button(text).click()
+    await expect(page.locator(':popover-open, dialog[open]')).toHaveCount(0)
+    await expect(diagrams(page).locator('[popover], [popovertarget], dialog')).toHaveCount(0)
+  })
 })
 
 test('다이어그램은 카드 너비에 맞춰 줄이지 않고 블록 안에서 가로로 스크롤하며, 포인터를 올리면 보이는 버튼과 ⌘+휠로 블록 높이를 바꾸지 않고 확대한다', async ({
@@ -1222,9 +1276,9 @@ test('보던 문서가 바뀌거나 새 문서가 위에 들어와도 읽던 내
 // 가 센 수만큼 앱이 문서를 받았다.
 async function countPuts(page: Page): Promise<() => Promise<number>> {
   await page.evaluate(() => {
-    const w = window as unknown as { puts: number; maru: { onCanvasPut(cb: () => void): void } }
+    const w = window as unknown as { puts?: number; maru: { onCanvasPut(cb: () => void): void } }
+    if (w.puts === undefined) w.maru.onCanvasPut(() => w.puts!++)
     w.puts = 0
-    w.maru.onCanvasPut(() => w.puts++)
   })
   return () => page.evaluate(() => (window as unknown as { puts: number }).puts)
 }
@@ -1234,51 +1288,51 @@ const held = (page: Page) => page.locator('.canvas .held')
 // Canvas 는 창 오른쪽에 있으므로 왼쪽 위 끝은 패널 밖이다.
 const leavePanel = (page: Page) => page.mouse.move(1, 1)
 
-test('커서가 패널 안에 있는 동안 온 문서는 끼우지 않고 수만 보이며, 커서가 나가면 받은 순서대로 끼운다', async ({
+test('커서가 패널 안에 있는 동안 온 문서는 쌓이고 커서가 나가면 받은 순서대로 끼우며, ✕ 위에서 다른 ✕ 로 옮겨도 그 사이에 끼지 않는다', async ({
   launch
 }) => {
   const { app, page } = await launch()
-  await putCanvas(app, { id: 'a', kind: 'markdown', text: 'first', title: 'A' })
-  await putCanvas(app, { id: 'b', kind: 'markdown', text: 'second', title: 'B' })
-  await expect(markdown(page)).toHaveText(['second', 'first'])
-  await settle(page)
-  const puts = await countPuts(page)
+  await test.step('커서가 패널 안에 있는 동안 온 문서는 끼우지 않고 수만 보이며, 커서가 나가면 받은 순서대로 끼운다', async () => {
+    await putCanvas(app, { id: 'a', kind: 'markdown', text: 'first', title: 'A' })
+    await putCanvas(app, { id: 'b', kind: 'markdown', text: 'second', title: 'B' })
+    await expect(markdown(page)).toHaveText(['second', 'first'])
+    await settle(page)
+    const puts = await countPuts(page)
 
-  await card(page, 'a').locator('.markdown').hover()
-  await putCanvas(app, { id: 'c', kind: 'markdown', text: 'third', title: 'C' })
-  await putCanvas(app, { id: 'a', kind: 'markdown', text: 'first2', title: 'A' })
-  await putCanvas(app, { id: 'd', kind: 'markdown', text: 'fourth', title: 'D' })
-  await expect.poll(puts).toBe(3)
-  await expect(titles(page)).toHaveText(['B', 'A'])
-  await expect(markdown(page)).toHaveText(['second', 'first'])
-  await expect(held(page)).toHaveText(/3 new/)
+    await card(page, 'a').locator('.markdown').hover()
+    await putCanvas(app, { id: 'c', kind: 'markdown', text: 'third', title: 'C' })
+    await putCanvas(app, { id: 'a', kind: 'markdown', text: 'first2', title: 'A' })
+    await putCanvas(app, { id: 'd', kind: 'markdown', text: 'fourth', title: 'D' })
+    await expect.poll(puts).toBe(3)
+    await expect(titles(page)).toHaveText(['B', 'A'])
+    await expect(markdown(page)).toHaveText(['second', 'first'])
+    await expect(held(page)).toHaveText(/3 new/)
 
-  await leavePanel(page)
-  await expect(titles(page)).toHaveText(['D', 'C', 'B', 'A'])
-  await expect(markdown(page)).toHaveText(['fourth', 'third', 'second', 'first2'])
-  await expect(held(page)).toHaveCount(0)
-})
+    await leavePanel(page)
+    await expect(titles(page)).toHaveText(['D', 'C', 'B', 'A'])
+    await expect(markdown(page)).toHaveText(['fourth', 'third', 'second', 'first2'])
+    await expect(held(page)).toHaveCount(0)
+  })
 
-test('✕ 위에서 다른 ✕ 로 옮겨도 그 사이에 문서가 끼지 않아, 누르면 커서 아래의 그 문서가 지워진다', async ({
-  launch
-}) => {
-  const { app, page } = await launch()
-  await putCanvas(app, { id: 'a', kind: 'markdown', text: 'first', title: 'A' })
-  await putCanvas(app, { id: 'b', kind: 'markdown', text: 'second', title: 'B' })
-  await expect(markdown(page)).toHaveText(['second', 'first'])
-  await settle(page)
-  const puts = await countPuts(page)
+  await test.step('✕ 위에서 다른 ✕ 로 옮겨도 그 사이에 문서가 끼지 않아, 누르면 커서 아래의 그 문서가 지워진다', async () => {
+    await clearCanvas(page)
+    await putCanvas(app, { id: 'a', kind: 'markdown', text: 'first', title: 'A' })
+    await putCanvas(app, { id: 'b', kind: 'markdown', text: 'second', title: 'B' })
+    await expect(markdown(page)).toHaveText(['second', 'first'])
+    await settle(page)
+    const puts = await countPuts(page)
 
-  await (await removeButton(card(page, 'b'))).hover()
-  await putCanvas(app, { id: 'd', kind: 'markdown', text: 'new', title: 'D' })
-  await expect.poll(puts).toBe(1)
-  await (await removeButton(card(page, 'a'))).hover()
-  await page.mouse.down()
-  await page.mouse.up()
-  await expect(titles(page)).toHaveText(['B'])
+    await (await removeButton(card(page, 'b'))).hover()
+    await putCanvas(app, { id: 'd', kind: 'markdown', text: 'new', title: 'D' })
+    await expect.poll(puts).toBe(1)
+    await (await removeButton(card(page, 'a'))).hover()
+    await page.mouse.down()
+    await page.mouse.up()
+    await expect(titles(page)).toHaveText(['B'])
 
-  await leavePanel(page)
-  await expect(titles(page)).toHaveText(['D', 'B'])
+    await leavePanel(page)
+    await expect(titles(page)).toHaveText(['D', 'B'])
+  })
 })
 
 test('쌓인 문서의 알약을 누르면 그 문서들을 넣고 맨 위로 가며, 그 뒤에 온 문서는 다시 쌓인다', async ({
@@ -1378,88 +1432,58 @@ test('붙은 제목을 누르면 그 문서로 가서, 그 제목이 위쪽 묶�
     .toBeCloseTo(await bottom('.canvas .pins.top'), 0)
 })
 
-test('고전 스크롤바 설정에서도 Canvas 의 스크롤바는 자리를 차지하지 않아 고정된 제목 줄이 카드와 같은 폭이고, 스크롤을 멈춰 숨은 뒤에도 트랙을 누르면 한 페이지 넘어간다', async ({
+test('고전 스크롤바 설정에서도 Canvas 의 스크롤바는 자리를 차지하지 않고, 트랙을 누르면 숨은 뒤에도 한 페이지 넘어가며 터미널이 포커스를 지킨다', async ({
   launch
 }) => {
   const { app, page } = await launch({}, undefined, CLASSIC_SCROLLBARS)
-  const scroller = page.locator('.canvas .scroll')
-  await putCanvas(app, { id: 'b', kind: 'markdown', text: long('b'), title: 'B' })
-  await settle(page)
-  await titles(page).filter({ hasText: 'B' }).click()
-  await expect(card(page, 'b').locator('.markdown')).toHaveCount(0)
-  await leavePanel(page)
-  await putCanvas(app, { id: 'a', kind: 'markdown', text: long('a'), title: 'A' })
-  await settle(page)
-  await scroller.evaluate((el) => el.scrollTo(0, 1000))
+  await test.step('고전 스크롤바 설정에서도 Canvas 의 스크롤바는 자리를 차지하지 않아 고정된 제목 줄이 카드와 같은 폭이고, 스크롤을 멈춰 숨은 뒤에도 트랙을 누르면 한 페이지 넘어간다', async () => {
+    const scroller = page.locator('.canvas .scroll')
+    await putCanvas(app, { id: 'b', kind: 'markdown', text: long('b'), title: 'B' })
+    await settle(page)
+    await titles(page).filter({ hasText: 'B' }).click()
+    await expect(card(page, 'b').locator('.markdown')).toHaveCount(0)
+    await leavePanel(page)
+    await putCanvas(app, { id: 'a', kind: 'markdown', text: long('a'), title: 'A' })
+    await settle(page)
+    await scroller.evaluate((el) => el.scrollTo(0, 1000))
 
-  const pinned = page.locator('.canvas .pins.bottom .row[data-id="b"]')
-  await expect(pinned).toBeVisible()
-  expect(await scroller.evaluate((el: HTMLElement) => el.offsetWidth - el.clientWidth)).toBe(0)
-  const pinnedBox = (await pinned.boundingBox())!
-  const rowBox = (await card(page, 'b').locator('.row').boundingBox())!
-  expect(pinnedBox.x).toBeCloseTo(rowBox.x, 0)
-  expect(pinnedBox.width).toBeCloseTo(rowBox.width, 0)
+    const pinned = page.locator('.canvas .pins.bottom .row[data-id="b"]')
+    await expect(pinned).toBeVisible()
+    expect(await scroller.evaluate((el: HTMLElement) => el.offsetWidth - el.clientWidth)).toBe(0)
+    const pinnedBox = (await pinned.boundingBox())!
+    const rowBox = (await card(page, 'b').locator('.row').boundingBox())!
+    expect(pinnedBox.x).toBeCloseTo(rowBox.x, 0)
+    expect(pinnedBox.width).toBeCloseTo(rowBox.width, 0)
 
-  const bar = scroller.locator('> .os-scrollbar-vertical')
-  await expect(bar).toHaveClass(/os-scrollbar-auto-hide-hidden/)
-  const box = (await bar.boundingBox())!
-  // clientHeight 는 정수로 반올림되지만 한 페이지는 소수 높이만큼 넘어간다.
-  const [before, height] = await scroller.evaluate((el) => [
-    el.scrollTop,
-    el.getBoundingClientRect().height
-  ])
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
-  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeCloseTo(before + height, 0)
-})
+    const bar = scroller.locator('> .os-scrollbar-vertical')
+    await expect(bar).toHaveClass(/os-scrollbar-auto-hide-hidden/)
+    const box = (await bar.boundingBox())!
+    // clientHeight 는 정수로 반올림되지만 한 페이지는 소수 높이만큼 넘어간다.
+    const [before, height] = await scroller.evaluate((el) => [
+      el.scrollTop,
+      el.getBoundingClientRect().height
+    ])
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeCloseTo(before + height, 0)
+  })
 
-test('고전 스크롤바 설정에서 Canvas 의 스크롤바 트랙을 눌러도 터미널이 포커스를 지킨다', async ({
-  launch
-}) => {
-  const { app, page } = await launch({}, undefined, CLASSIC_SCROLLBARS)
-  await putCanvas(app, { id: 'a', kind: 'markdown', text: long('a'), title: 'A' })
-  await settle(page)
-  const focused = () =>
-    page.evaluate(() => document.activeElement?.closest('.terminal-view.active') !== null)
-  expect(await focused()).toBe(true)
+  await test.step('고전 스크롤바 설정에서 Canvas 의 스크롤바 트랙을 눌러도 터미널이 포커스를 지킨다', async () => {
+    await clearCanvas(page)
+    await putCanvas(app, { id: 'a', kind: 'markdown', text: long('a'), title: 'A' })
+    await settle(page)
+    const focused = () =>
+      page.evaluate(() => document.activeElement?.closest('.terminal-view.active') !== null)
+    expect(await focused()).toBe(true)
 
-  const scroller = page.locator('.canvas .scroll')
-  const box = (await scroller.locator('> .os-scrollbar-vertical').boundingBox())!
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height - 4)
-  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
-  expect(await focused()).toBe(true)
+    const scroller = page.locator('.canvas .scroll')
+    const box = (await scroller.locator('> .os-scrollbar-vertical').boundingBox())!
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height - 4)
+    await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+    expect(await focused()).toBe(true)
+  })
 })
 
 const wide = (tag: string) => '```\n' + `${tag} `.repeat(400) + '\n```'
-
-test('고전 스크롤바 설정에서 코드 블록은 포인터가 들어온 블록에만 스크롤바를 씌우고, 씌우기 전에도 시스템 스크롤바가 자리를 차지하지 않으며, 다시 그린 블록에도 씌운다', async ({
-  launch
-}) => {
-  const { app, page } = await launch({}, undefined, CLASSIC_SCROLLBARS)
-  const pres = card(page, 'a').locator('.markdown pre')
-  const barHeight = (i: number) =>
-    pres.nth(i).evaluate((el: HTMLElement) => el.offsetHeight - el.clientHeight)
-  await putCanvas(app, {
-    id: 'a',
-    kind: 'markdown',
-    text: wide('old') + '\n\n' + wide('other'),
-    title: 'A'
-  })
-  await expect(pres).toHaveCount(2)
-  await expect(pres.first()).not.toHaveAttribute('data-overlayscrollbars')
-  expect(await barHeight(0)).toBe(0)
-
-  await pres.first().hover()
-  await expect(pres.first()).toHaveAttribute('data-overlayscrollbars')
-  await expect(pres.nth(1)).not.toHaveAttribute('data-overlayscrollbars')
-  expect(await barHeight(0)).toBe(0)
-
-  await leavePanel(page)
-  await putCanvas(app, { id: 'a', kind: 'markdown', text: wide('new'), title: 'A' })
-  await expect(pres.first()).toContainText('new')
-  await pres.first().hover()
-  await expect(pres.first()).toHaveAttribute('data-overlayscrollbars')
-  expect(await barHeight(0)).toBe(0)
-})
 
 const WIDE_CODE = `\`${'src/some/long/path/'.repeat(8)}file.ts\``
 const wideTable = (cell: string) =>
@@ -1467,245 +1491,271 @@ const wideTable = (cell: string) =>
 
 const tableViews = (page: Page) => markdown(page).locator('.table-view')
 
-test('끊을 곳 없는 코드가 든 넓은 표에서도 한국어를 낱말 안에서 끊지 않고, 카드보다 넓은 표는 글 열을 넓혀 표만 가로로 스크롤하며, 들어가는 표는 스크롤하지 않는다', async ({
+test('카드보다 넓은 표는 낱말을 끊지 않고 표만 가로로 스크롤하고, HTML 로 적은 표도 스크롤해 보며, Canvas 를 넓혀 표가 들어가면 스크롤이 없어진다', async ({
   launch
 }) => {
   const { app, page } = await launch()
-  const prose = '설정 파일을 다시 쓰지 않고 메모리에만 둔다 '.repeat(6).trim()
-  await putCanvas(app, {
-    id: 'a',
-    kind: 'markdown',
-    text: [
-      wideTable(`파서 | ${prose}`),
-      '본문',
-      `| 파일 | 줄 |\n|---|---|\n| ${WIDE_CODE} | 12 |`,
-      `| 이름 | 설명 |\n|---|---|\n| 첫째 | ${prose} |`,
-      `| 이유 | 방법 | 결과 |\n|---|---|---|\n| ${prose} | ${prose} | ${prose} |`
-    ].join('\n\n'),
-    title: 'A'
-  })
-  await settle(page)
-  const views = tableViews(page)
-  await expect(views).toHaveCount(4)
+  await test.step('끊을 곳 없는 코드가 든 넓은 표에서도 한국어를 낱말 안에서 끊지 않고, 카드보다 넓은 표는 글 열을 넓혀 표만 가로로 스크롤하며, 들어가는 표는 스크롤하지 않는다', async () => {
+    const prose = '설정 파일을 다시 쓰지 않고 메모리에만 둔다 '.repeat(6).trim()
+    await putCanvas(app, {
+      id: 'a',
+      kind: 'markdown',
+      text: [
+        wideTable(`파서 | ${prose}`),
+        '본문',
+        `| 파일 | 줄 |\n|---|---|\n| ${WIDE_CODE} | 12 |`,
+        `| 이름 | 설명 |\n|---|---|\n| 첫째 | ${prose} |`,
+        `| 이유 | 방법 | 결과 |\n|---|---|---|\n| ${prose} | ${prose} | ${prose} |`
+      ].join('\n\n'),
+      title: 'A'
+    })
+    await settle(page)
+    const views = tableViews(page)
+    await expect(views).toHaveCount(4)
 
-  const cells = await views.locator('th, td').evaluateAll((els) =>
-    els.flatMap((el) => {
-      const node = el.firstChild!
-      if (node.nodeType !== Node.TEXT_NODE) return []
-      const text = document.createRange()
-      text.selectNodeContents(el)
-      const words = [...node.textContent!.matchAll(/\S+/g)].map((m) => {
-        const range = document.createRange()
-        range.setStart(node, m.index)
-        range.setEnd(node, m.index + m[0].length)
+    const cells = await views.locator('th, td').evaluateAll((els) =>
+      els.flatMap((el) => {
+        const node = el.firstChild!
+        if (node.nodeType !== Node.TEXT_NODE) return []
+        const text = document.createRange()
+        text.selectNodeContents(el)
+        const words = [...node.textContent!.matchAll(/\S+/g)].map((m) => {
+          const range = document.createRange()
+          range.setStart(node, m.index)
+          range.setEnd(node, m.index + m[0].length)
+          return {
+            text: m[0],
+            width: range.getBoundingClientRect().width,
+            lines: new Set([...range.getClientRects()].map((r) => r.top)).size
+          }
+        })
+        const { paddingLeft, paddingRight } = getComputedStyle(el)
+        return [
+          {
+            text: node.textContent!,
+            width: el.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight),
+            textWidth: text.getBoundingClientRect().width,
+            words
+          }
+        ]
+      })
+    )
+    expect(cells.flatMap((c) => c.words.filter((w) => w.lines > 1).map((w) => w.text))).toEqual([])
+
+    const cell = (text: string) => cells.find((c) => c.text === text)!
+    const longest = Math.max(...cell(prose).words.map((w) => w.width))
+    expect(cell(prose).width).toBeGreaterThan(longest * 2)
+    // '항목'·'12' 는 짧은 열에서 가장 넓은 글이다. 짧은 열이 넓어지지 않았으면 그 열의 폭은 이 글의 폭과 같다.
+    for (const short of ['항목', '12'])
+      expect(cell(short).width - cell(short).textWidth, short).toBeLessThan(2)
+
+    const overflow = (l: Locator) => l.evaluate((e) => e.scrollWidth - e.clientWidth)
+    expect(
+      await views.evaluateAll((els) => els.map((el) => el.scrollWidth > el.clientWidth))
+    ).toEqual([true, true, false, false])
+    expect(await overflow(page.locator('.canvas .scroll'))).toBe(0)
+    expect(await overflow(markdown(page))).toBe(0)
+
+    const paragraph = markdown(page).locator('p')
+    const left = () => paragraph.evaluate((e) => e.getBoundingClientRect().left)
+    const before = await left()
+    await views.first().hover()
+    await page.mouse.wheel(10_000, 0)
+    await expect
+      .poll(() => views.first().evaluate((t) => t.scrollWidth - t.clientWidth - t.scrollLeft))
+      .toBeLessThan(1)
+    expect(await left()).toBe(before)
+  })
+
+  await test.step('HTML 로 적은 표에서 cell 안의 표는 옆 열을 좁히지 않고, 카드보다 넓은 오른쪽 정렬 표도 첫 열부터 스크롤해 본다', async () => {
+    await clearCanvas(page)
+    const prose = '설정 파일을 다시 쓰지 않고 메모리에만 둔다 '.repeat(3).trim()
+    await putCanvas(app, {
+      id: 'a',
+      kind: 'markdown',
+      text: [
+        `<table><tr><td><table><tr><td>${prose}</td></tr></table></td><td>${prose}</td></tr></table>`,
+        '본문',
+        `<table align="right"><tr><td>가</td><td><code>${'a'.repeat(80)}</code></td></tr></table>`,
+        '본문',
+        '<table align="right"><tr><td>가</td></tr></table>'
+      ].join('\n\n'),
+      title: 'A'
+    })
+    await settle(page)
+    const views = markdown(page).locator('> .table-view, > div > .table-view')
+    await expect(views).toHaveCount(3)
+    const [nested, plain] = await views
+      .nth(0)
+      .locator('> table > tbody > tr > td')
+      .evaluateAll((cells) => cells.map((c) => c.getBoundingClientRect().width))
+    expect(nested / plain).toBeLessThan(1.3)
+
+    const edges = (l: Locator) =>
+      l.evaluate((view) => {
+        const [v, t] = [view, view.firstElementChild!].map((e) => e.getBoundingClientRect())
         return {
-          text: m[0],
-          width: range.getBoundingClientRect().width,
-          lines: new Set([...range.getClientRects()].map((r) => r.top)).size
+          left: t.left - v.left,
+          right: v.right - t.right,
+          scrolls: view.scrollWidth > view.clientWidth
         }
       })
-      const { paddingLeft, paddingRight } = getComputedStyle(el)
-      return [
-        {
-          text: node.textContent!,
-          width: el.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight),
-          textWidth: text.getBoundingClientRect().width,
-          words
-        }
-      ]
+    expect(await edges(views.nth(1))).toMatchObject({ left: 0, scrolls: true })
+    expect(await edges(views.nth(2))).toMatchObject({ right: 0, scrolls: false })
+  })
+
+  await test.step('Canvas 를 넓혀 표가 들어가면 스크롤이 없어지고, 다시 좁히면 스크롤한다', async () => {
+    await clearCanvas(page)
+    await putCanvas(app, {
+      id: 'a',
+      kind: 'markdown',
+      text: `| 파일 | 줄 |\n|---|---|\n| \`${'a'.repeat(56)}\` | 12 |`,
+      title: 'A'
     })
-  )
-  expect(cells.flatMap((c) => c.words.filter((w) => w.lines > 1).map((w) => w.text))).toEqual([])
-
-  const cell = (text: string) => cells.find((c) => c.text === text)!
-  const longest = Math.max(...cell(prose).words.map((w) => w.width))
-  expect(cell(prose).width).toBeGreaterThan(longest * 2)
-  // '항목'·'12' 는 짧은 열에서 가장 넓은 글이다. 짧은 열이 넓어지지 않았으면 그 열의 폭은 이 글의 폭과 같다.
-  for (const short of ['항목', '12'])
-    expect(cell(short).width - cell(short).textWidth, short).toBeLessThan(2)
-
-  const overflow = (l: Locator) => l.evaluate((e) => e.scrollWidth - e.clientWidth)
-  expect(
-    await views.evaluateAll((els) => els.map((el) => el.scrollWidth > el.clientWidth))
-  ).toEqual([true, true, false, false])
-  expect(await overflow(page.locator('.canvas .scroll'))).toBe(0)
-  expect(await overflow(markdown(page))).toBe(0)
-
-  const paragraph = markdown(page).locator('p')
-  const left = () => paragraph.evaluate((e) => e.getBoundingClientRect().left)
-  const before = await left()
-  await views.first().hover()
-  await page.mouse.wheel(10_000, 0)
-  await expect
-    .poll(() => views.first().evaluate((t) => t.scrollWidth - t.clientWidth - t.scrollLeft))
-    .toBeLessThan(1)
-  expect(await left()).toBe(before)
+    await settle(page)
+    const overflows = () => tableViews(page).evaluate((e) => e.scrollWidth > e.clientWidth)
+    expect(await overflows()).toBe(true)
+    await dragCanvas(page, -200)
+    await expect.poll(overflows).toBe(false)
+    await dragCanvas(page, 200)
+    await expect.poll(overflows).toBe(true)
+  })
 })
 
-test('Canvas 를 넓혀 표가 들어가면 스크롤이 없어지고, 다시 좁히면 스크롤한다', async ({
+test('고전 스크롤바 설정에서 코드 블록·넓은 표·다이어그램·이미지 블록은 포인터가 들어오면 스크롤바를 씌운다', async ({
   launch
 }) => {
-  const { app, page } = await launch()
-  await putCanvas(app, {
-    id: 'a',
-    kind: 'markdown',
-    text: `| 파일 | 줄 |\n|---|---|\n| \`${'a'.repeat(56)}\` | 12 |`,
-    title: 'A'
-  })
-  await settle(page)
-  const overflows = () => tableViews(page).evaluate((e) => e.scrollWidth > e.clientWidth)
-  expect(await overflows()).toBe(true)
-  await dragCanvas(page, -200)
-  await expect.poll(overflows).toBe(false)
-  await dragCanvas(page, 200)
-  await expect.poll(overflows).toBe(true)
-})
-
-test('HTML 로 적은 표에서 cell 안의 표는 옆 열을 좁히지 않고, 카드보다 넓은 오른쪽 정렬 표도 첫 열부터 스크롤해 본다', async ({
-  launch
-}) => {
-  const { app, page } = await launch()
-  const prose = '설정 파일을 다시 쓰지 않고 메모리에만 둔다 '.repeat(3).trim()
-  await putCanvas(app, {
-    id: 'a',
-    kind: 'markdown',
-    text: [
-      `<table><tr><td><table><tr><td>${prose}</td></tr></table></td><td>${prose}</td></tr></table>`,
-      '본문',
-      `<table align="right"><tr><td>가</td><td><code>${'a'.repeat(80)}</code></td></tr></table>`,
-      '본문',
-      '<table align="right"><tr><td>가</td></tr></table>'
-    ].join('\n\n'),
-    title: 'A'
-  })
-  await settle(page)
-  const views = markdown(page).locator('> .table-view, > div > .table-view')
-  await expect(views).toHaveCount(3)
-  const [nested, plain] = await views
-    .nth(0)
-    .locator('> table > tbody > tr > td')
-    .evaluateAll((cells) => cells.map((c) => c.getBoundingClientRect().width))
-  expect(nested / plain).toBeLessThan(1.3)
-
-  const edges = (l: Locator) =>
-    l.evaluate((view) => {
-      const [v, t] = [view, view.firstElementChild!].map((e) => e.getBoundingClientRect())
-      return {
-        left: t.left - v.left,
-        right: v.right - t.right,
-        scrolls: view.scrollWidth > view.clientWidth
-      }
+  const { app, page } = await launch({}, undefined, CLASSIC_SCROLLBARS)
+  await test.step('고전 스크롤바 설정에서 코드 블록은 포인터가 들어온 블록에만 스크롤바를 씌우고, 씌우기 전에도 시스템 스크롤바가 자리를 차지하지 않으며, 다시 그린 블록에도 씌운다', async () => {
+    const pres = card(page, 'a').locator('.markdown pre')
+    const barHeight = (i: number) =>
+      pres.nth(i).evaluate((el: HTMLElement) => el.offsetHeight - el.clientHeight)
+    await putCanvas(app, {
+      id: 'a',
+      kind: 'markdown',
+      text: wide('old') + '\n\n' + wide('other'),
+      title: 'A'
     })
-  expect(await edges(views.nth(1))).toMatchObject({ left: 0, scrolls: true })
-  expect(await edges(views.nth(2))).toMatchObject({ right: 0, scrolls: false })
+    await expect(pres).toHaveCount(2)
+    await expect(pres.first()).not.toHaveAttribute('data-overlayscrollbars')
+    expect(await barHeight(0)).toBe(0)
+
+    await pres.first().hover()
+    await expect(pres.first()).toHaveAttribute('data-overlayscrollbars')
+    await expect(pres.nth(1)).not.toHaveAttribute('data-overlayscrollbars')
+    expect(await barHeight(0)).toBe(0)
+
+    await leavePanel(page)
+    await putCanvas(app, { id: 'a', kind: 'markdown', text: wide('new'), title: 'A' })
+    await expect(pres.first()).toContainText('new')
+    await pres.first().hover()
+    await expect(pres.first()).toHaveAttribute('data-overlayscrollbars')
+    expect(await barHeight(0)).toBe(0)
+  })
+
+  await test.step('고전 스크롤바 설정에서 넓은 표는 포인터가 들어온 표에만 스크롤바를 씌우고, 씌우기 전에도 씌운 뒤에도 스크롤바가 표의 높이를 바꾸지 않는다', async () => {
+    await clearCanvas(page)
+    const tables = tableViews(page)
+    await putCanvas(app, {
+      id: 'a',
+      kind: 'markdown',
+      text: `${wideTable('가 | 나')}\n\n본문\n\n${wideTable('다 | 라')}`,
+      title: 'A'
+    })
+    await settle(page)
+    await expect(tables).toHaveCount(2)
+    const table = tables.first()
+    const height = () => table.evaluate((t: HTMLElement) => t.offsetHeight)
+    const before = await height()
+    expect(await table.evaluate((t: HTMLElement) => t.offsetHeight - t.clientHeight)).toBe(0)
+    await expect(table).not.toHaveAttribute('data-overlayscrollbars')
+
+    await table.locator('td').first().hover()
+    await expect(table).toHaveAttribute('data-overlayscrollbars')
+    await expect(tables.nth(1)).not.toHaveAttribute('data-overlayscrollbars')
+    expect(await height()).toBe(before)
+
+    await dragHandle(page, table.locator('> .os-scrollbar-horizontal .os-scrollbar-handle'), 60)
+    expect(await table.evaluate((t) => t.scrollLeft)).toBeGreaterThan(60)
+  })
+
+  await test.step('고전 스크롤바 설정에서 다이어그램 블록의 스크롤바 손잡이를 끌면 끈 쪽으로 스크롤하고, 다이어그램을 끄는 동작으로 받지 않는다', async () => {
+    await clearCanvas(page)
+    await putCanvas(app, { id: 'a', kind: 'markdown', text: WIDE })
+    await expect(diagrams(page)).toHaveCount(1)
+    const view = markdown(page).locator('.zoom-view')
+    await diagrams(page).first().hover()
+    await expect(view).toHaveAttribute('data-overlayscrollbars')
+    await expect(view).toHaveClass(/pannable/)
+
+    const handle = view.locator('> .os-scrollbar-horizontal .os-scrollbar-handle')
+    const box = (await handle.boundingBox())!
+    const left = () => view.evaluate((v) => v.scrollLeft)
+    expect(await left()).toBe(0)
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2, { steps: 4 })
+    expect(await view.evaluate((v) => v.classList.contains('dragging'))).toBe(false)
+    await page.mouse.up()
+    expect(await left()).toBeGreaterThan(60)
+  })
+
+  await test.step('고전 스크롤바 설정에서 이미지 블록도 포인터가 들어오면 스크롤바를 씌우고, 같은 id 로 바뀐 이미지에도 씌운다', async () => {
+    await clearCanvas(page)
+    const view = page.locator('.canvas .image-doc .zoom-view')
+    const put = (width: number) =>
+      putCanvas(app, {
+        id: 'i',
+        kind: 'image',
+        name: 'shot.svg',
+        mime: 'image/svg+xml',
+        svg: svg(width)
+      })
+
+    await put(2000)
+    await expect(view).toHaveCount(1)
+    await view.hover()
+    await expect(view).toHaveAttribute('data-overlayscrollbars')
+
+    await leavePanel(page)
+    await put(3000)
+    await expect
+      .poll(() => view.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBe(3000)
+    await expect(view).not.toHaveAttribute('data-overlayscrollbars')
+    await view.hover()
+    await expect(view).toHaveAttribute('data-overlayscrollbars')
+  })
 })
 
-test('overlay 스크롤바 설정에서도 카드보다 넓은 표 안의 각주 번호를 누르면 정의로 가고, ↩ 를 누르면 그 번호로 돌아온다', async ({
+test('overlay 스크롤바 설정에서는 Canvas 가 시스템 스크롤바를 그대로 쓰고, 카드보다 넓은 표 안의 각주 번호와 ↩ 로 정의와 본문을 오간다', async ({
   launch
 }) => {
   const { app, page } = await launch({}, undefined, OVERLAY_SCROLLBARS)
-  await putCanvas(app, {
-    id: 'a',
-    kind: 'markdown',
-    text: `${long('a')}\n\n${wideTable('파서 | 설명[^1]')}\n\n${long('b')}\n\n[^1]: 정의\n`,
-    title: 'A'
+  await test.step('overlay 스크롤바 설정에서는 Canvas 가 시스템 스크롤바를 그대로 쓴다', async () => {
+    await putCanvas(app, { id: 'a', kind: 'markdown', text: long('a'), title: 'A' })
+    await settle(page)
+    const scroller = page.locator('.canvas .scroll')
+    await expect(scroller).not.toHaveAttribute('data-overlayscrollbars')
+    expect(await scroller.evaluate((el: HTMLElement) => el.offsetWidth - el.clientWidth)).toBe(0)
   })
-  await settle(page)
-  const ref = markdown(page).locator('td sup')
-  await ref.locator('a').click()
-  const note = markdown(page).locator('.footnotes li')
-  await expect.poll(() => landed(note)).toBe(true)
-  await note.getByTitle('본문으로 돌아가기').click()
-  await expect.poll(() => landed(ref)).toBe(true)
-})
 
-test('고전 스크롤바 설정에서 넓은 표는 포인터가 들어온 표에만 스크롤바를 씌우고, 씌우기 전에도 씌운 뒤에도 스크롤바가 표의 높이를 바꾸지 않는다', async ({
-  launch
-}) => {
-  const { app, page } = await launch({}, undefined, CLASSIC_SCROLLBARS)
-  const tables = tableViews(page)
-  await putCanvas(app, {
-    id: 'a',
-    kind: 'markdown',
-    text: `${wideTable('가 | 나')}\n\n본문\n\n${wideTable('다 | 라')}`,
-    title: 'A'
-  })
-  await settle(page)
-  await expect(tables).toHaveCount(2)
-  const table = tables.first()
-  const height = () => table.evaluate((t: HTMLElement) => t.offsetHeight)
-  const before = await height()
-  expect(await table.evaluate((t: HTMLElement) => t.offsetHeight - t.clientHeight)).toBe(0)
-  await expect(table).not.toHaveAttribute('data-overlayscrollbars')
-
-  await table.locator('td').first().hover()
-  await expect(table).toHaveAttribute('data-overlayscrollbars')
-  await expect(tables.nth(1)).not.toHaveAttribute('data-overlayscrollbars')
-  expect(await height()).toBe(before)
-
-  await dragHandle(page, table.locator('> .os-scrollbar-horizontal .os-scrollbar-handle'), 60)
-  expect(await table.evaluate((t) => t.scrollLeft)).toBeGreaterThan(60)
-})
-
-test('고전 스크롤바 설정에서 다이어그램 블록의 스크롤바 손잡이를 끌면 끈 쪽으로 스크롤하고, 다이어그램을 끄는 동작으로 받지 않는다', async ({
-  launch
-}) => {
-  const { app, page } = await launch({}, undefined, CLASSIC_SCROLLBARS)
-  await putCanvas(app, { id: 'a', kind: 'markdown', text: WIDE })
-  await expect(diagrams(page)).toHaveCount(1)
-  const view = markdown(page).locator('.zoom-view')
-  await diagrams(page).first().hover()
-  await expect(view).toHaveAttribute('data-overlayscrollbars')
-  await expect(view).toHaveClass(/pannable/)
-
-  const handle = view.locator('> .os-scrollbar-horizontal .os-scrollbar-handle')
-  const box = (await handle.boundingBox())!
-  const left = () => view.evaluate((v) => v.scrollLeft)
-  expect(await left()).toBe(0)
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-  await page.mouse.down()
-  await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2, { steps: 4 })
-  expect(await view.evaluate((v) => v.classList.contains('dragging'))).toBe(false)
-  await page.mouse.up()
-  expect(await left()).toBeGreaterThan(60)
-})
-
-test('고전 스크롤바 설정에서 이미지 블록도 포인터가 들어오면 스크롤바를 씌우고, 같은 id 로 바뀐 이미지에도 씌운다', async ({
-  launch
-}) => {
-  const { app, page } = await launch({}, undefined, CLASSIC_SCROLLBARS)
-  const view = page.locator('.canvas .image-doc .zoom-view')
-  const put = (width: number) =>
-    putCanvas(app, {
-      id: 'i',
-      kind: 'image',
-      name: 'shot.svg',
-      mime: 'image/svg+xml',
-      svg: svg(width)
+  await test.step('overlay 스크롤바 설정에서도 카드보다 넓은 표 안의 각주 번호를 누르면 정의로 가고, ↩ 를 누르면 그 번호로 돌아온다', async () => {
+    await clearCanvas(page)
+    await putCanvas(app, {
+      id: 'a',
+      kind: 'markdown',
+      text: `${long('a')}\n\n${wideTable('파서 | 설명[^1]')}\n\n${long('b')}\n\n[^1]: 정의\n`,
+      title: 'A'
     })
-
-  await put(2000)
-  await expect(view).toHaveCount(1)
-  await view.hover()
-  await expect(view).toHaveAttribute('data-overlayscrollbars')
-
-  await leavePanel(page)
-  await put(3000)
-  await expect
-    .poll(() => view.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth))
-    .toBe(3000)
-  await expect(view).not.toHaveAttribute('data-overlayscrollbars')
-  await view.hover()
-  await expect(view).toHaveAttribute('data-overlayscrollbars')
-})
-
-test('overlay 스크롤바 설정에서는 Canvas 가 시스템 스크롤바를 그대로 쓴다', async ({ launch }) => {
-  const { app, page } = await launch({}, undefined, OVERLAY_SCROLLBARS)
-  await putCanvas(app, { id: 'a', kind: 'markdown', text: long('a'), title: 'A' })
-  await settle(page)
-  const scroller = page.locator('.canvas .scroll')
-  await expect(scroller).not.toHaveAttribute('data-overlayscrollbars')
-  expect(await scroller.evaluate((el: HTMLElement) => el.offsetWidth - el.clientWidth)).toBe(0)
+    await settle(page)
+    const ref = markdown(page).locator('td sup')
+    await ref.locator('a').click()
+    const note = markdown(page).locator('.footnotes li')
+    await expect.poll(() => landed(note)).toBe(true)
+    await note.getByTitle('본문으로 돌아가기').click()
+    await expect.poll(() => landed(ref)).toBe(true)
+  })
 })
 
 test('모든 제목이 위에 붙은 채 붙은 제목의 ✕ 를 누르면 그 문서가 화면에서 빠진다', async ({
@@ -1993,44 +2043,45 @@ test('Canvas 경계를 끄는 동안에는 폭이 transition 없이 바로 따�
   await expect(panel(page)).not.toHaveClass(/resizing/)
 })
 
-test('Canvas 를 열고 닫는 동안에는 터미널 크기를 맞추지 않고, 폭이 다 바뀐 뒤 한 번 맞춘다', async ({
+test('Canvas 를 열고 닫는 동안에는 터미널 크기를 맞추지 않고 폭이 다 바뀐 뒤 한 번 맞추며, 닫다가 열고 다시 닫아도 닫힌 폭에 맞는다', async ({
   launch
 }) => {
-  const { app, page } = await launch()
-  const widths = await watchTerminalWidths(page)
-
-  await putCanvas(app, { id: 'a', kind: 'markdown', text: 'first' })
-  await expect(panel(page)).toBeVisible()
-  await expect.poll(widths).toHaveLength(2)
-  await page.waitForTimeout(300)
-  expect(await widths()).toHaveLength(2)
-
-  await clickMenu(app, 'toggle-canvas')
-  await expect(panel(page)).toBeHidden()
-  await expect.poll(widths).toHaveLength(3)
-  await page.waitForTimeout(300)
-  expect(await widths()).toHaveLength(3)
-})
-
-test('Canvas 를 닫다가 열고 다시 닫아도, 끝난 뒤 터미널은 닫힌 폭에 맞는다', async ({ launch }) => {
   const launched = await launch()
   const { app, page } = launched
-  await openCanvas(launched)
-  await clickMenu(app, 'toggle-canvas')
-  await expect(panel(page)).toBeHidden()
-  const closed = await shellSize(page)
-  await clickMenu(app, 'toggle-canvas')
-  await expect.poll(() => panel(page).evaluate((el) => el.getAnimations().length)).toBe(0)
+  await test.step('Canvas 를 열고 닫는 동안에는 터미널 크기를 맞추지 않고, 폭이 다 바뀐 뒤 한 번 맞춘다', async () => {
+    const widths = await watchTerminalWidths(page)
 
-  await clickMenu(app, 'toggle-canvas')
-  // 폭의 transition(180ms, `App.vue` 의 `--panel-duration`)이 도는 도중에 되돌린다.
-  await page.waitForTimeout(60)
-  await clickMenu(app, 'toggle-canvas')
-  await page.waitForTimeout(60)
-  await clickMenu(app, 'toggle-canvas')
+    await putCanvas(app, { id: 'a', kind: 'markdown', text: 'first' })
+    await expect(panel(page)).toBeVisible()
+    await expect.poll(widths).toHaveLength(2)
+    await page.waitForTimeout(300)
+    expect(await widths()).toHaveLength(2)
 
-  await expect(panel(page)).toBeHidden()
-  await expect.poll(async () => (await shellSize(page)).cols).toBe(closed.cols)
+    await clickMenu(app, 'toggle-canvas')
+    await expect(panel(page)).toBeHidden()
+    await expect.poll(widths).toHaveLength(3)
+    await page.waitForTimeout(300)
+    expect(await widths()).toHaveLength(3)
+  })
+
+  await test.step('Canvas 를 닫다가 열고 다시 닫아도, 끝난 뒤 터미널은 닫힌 폭에 맞는다', async () => {
+    await openCanvas(launched)
+    await clickMenu(app, 'toggle-canvas')
+    await expect(panel(page)).toBeHidden()
+    const closed = await shellSize(page)
+    await clickMenu(app, 'toggle-canvas')
+    await expect.poll(() => panel(page).evaluate((el) => el.getAnimations().length)).toBe(0)
+
+    await clickMenu(app, 'toggle-canvas')
+    // 폭의 transition(180ms, `App.vue` 의 `--panel-duration`)이 도는 도중에 되돌린다.
+    await page.waitForTimeout(60)
+    await clickMenu(app, 'toggle-canvas')
+    await page.waitForTimeout(60)
+    await clickMenu(app, 'toggle-canvas')
+
+    await expect(panel(page)).toBeHidden()
+    await expect.poll(async () => (await shellSize(page)).cols).toBe(closed.cols)
+  })
 })
 
 test('사이드바·Canvas 경계는 터미널 카드에 걸치지 않아, 카드의 양 끝은 터미널이 받는다', async ({
@@ -2088,130 +2139,133 @@ async function stubSaveDialog(
 const savePaths = (app: ElectronApplication) =>
   app.evaluate(() => (globalThis as unknown as { savePaths: string[] }).savePaths)
 
-test('접힌 카드도 제목 줄의 복사 버튼을 누르면 마크다운 원문과 그린 HTML 을 클립보드에 싣고, 버튼이 잠깐 ✓ 가 된다', async ({
-  launch
-}) => {
-  const { app, page } = await launch()
-  const text = '# 계획\n\n- **굵게** 한 항목\n'
-  await putCanvas(app, { id: 'a', kind: 'markdown', text, title: '계획' })
-  await titles(page).filter({ hasText: '계획' }).click()
-  await expect(markdown(page)).toHaveCount(0)
-
-  const copy = card(page, 'a').locator('.copy')
-  const tools = card(page, 'a').locator('.tools')
-  await leavePanel(page)
-  await expect(tools).toBeHidden()
-  await showTools(card(page, 'a'))
-  await expect(tools).toBeVisible()
-  const box = (await copy.boundingBox())!
-  expect(await appRegionAt(page, box.x + box.width / 2, box.y + box.height / 2)).not.toBe('drag')
-  await copy.click()
-  await expect(copy).toHaveClass(/done/)
-  const copied = await app.evaluate(async ({ clipboard }) => {
-    const item = (await clipboard.read()).find((i) => i.types.includes('text/html'))
-    const read = async (type: string) => ((await item?.getType(type)) as Blob | undefined)?.text()
-    return { text: await read('text/plain'), html: await read('text/html') }
-  })
-  expect(copied.text).toBe(text)
-  expect(copied.html).toContain('<h1>계획</h1>')
-  expect(copied.html).toContain('<strong>굵게</strong>')
-  await expect(copy).not.toHaveClass(/done/)
-  await expect(markdown(page)).toHaveCount(0)
-})
-
-test('키보드로 제목 줄에 들어오면 앞에서든 뒤에서든 제목 줄 버튼(글자 배율·복사·저장·✕)에 포커스가 간다', async ({
-  launch
-}) => {
-  const { app, page } = await launch()
-  await putCanvas(app, { id: 'a', kind: 'markdown', text: 'a', title: 'A' })
-  await putCanvas(app, { id: 'b', kind: 'markdown', text: 'b', title: 'B' })
-  await expect(titles(page)).toHaveText(['B', 'A'])
-  await titles(page).filter({ hasText: 'B' }).click()
-  await expect(card(page, 'b').locator('.markdown')).toHaveCount(0)
-  await leavePanel(page)
-  const tools = card(page, 'b').locator('.tools')
-  await expect(tools).toBeHidden()
-
-  await card(page, 'b').locator('.head').focus()
-  await page.keyboard.press('Tab')
-  await expect(card(page, 'b').locator('.zoom-out')).toBeFocused()
-  await expect(tools).toBeVisible()
-  // 키보드로 나타난 버튼은 나타난 직후에도 눌린다.
-  await page.keyboard.press('Enter')
-  await expect(card(page, 'b').locator('.zoom-reset')).toHaveText('90%')
-
-  await card(page, 'a').locator('.head').focus()
-  await expect(tools).toBeHidden()
-  await page.keyboard.press('Shift+Tab')
-  await expect(card(page, 'b').locator('.remove')).toBeFocused()
-  await expect(tools).toBeVisible()
-})
-
-test('저장 버튼은 처음엔 다운로드 폴더에서, 그 뒤로는 마지막으로 저장한 디렉토리에서 대화상자를 열어 원문과 원본 바이트를 쓰고, 이미지에는 복사 버튼이 없다', async ({
+test('제목 줄의 복사 버튼은 접힌 카드에서도 마크다운 원문과 그린 HTML 을 클립보드에 싣고, 저장 버튼은 원문과 원본 바이트를 쓴다', async ({
   launch,
   dataDir
 }) => {
   const { app, page } = await launch()
-  const downloads = await app.evaluate(({ app }) => app.getPath('downloads'))
-  const md = join(dataDir, '계획 메모.md')
-  const png = join(dataDir, 'shot.svg')
-  await stubSaveDialog(app, [md, png])
-  await putCanvas(app, { id: 'a', kind: 'markdown', text: '# A\r\n본문\r\n', title: '계획 메모' })
-  await putCanvas(app, {
-    id: 'i',
-    kind: 'image',
-    name: 'shot.svg',
-    mime: 'image/svg+xml',
-    svg: svg(40)
+  await test.step('접힌 카드도 제목 줄의 복사 버튼을 누르면 마크다운 원문과 그린 HTML 을 클립보드에 싣고, 버튼이 잠깐 ✓ 가 된다', async () => {
+    const text = '# 계획\n\n- **굵게** 한 항목\n'
+    await putCanvas(app, { id: 'a', kind: 'markdown', text, title: '계획' })
+    await titles(page).filter({ hasText: '계획' }).click()
+    await expect(markdown(page)).toHaveCount(0)
+
+    const copy = card(page, 'a').locator('.copy')
+    const tools = card(page, 'a').locator('.tools')
+    await leavePanel(page)
+    await expect(tools).toBeHidden()
+    await showTools(card(page, 'a'))
+    await expect(tools).toBeVisible()
+    const box = (await copy.boundingBox())!
+    expect(await appRegionAt(page, box.x + box.width / 2, box.y + box.height / 2)).not.toBe('drag')
+    await copy.click()
+    await expect(copy).toHaveClass(/done/)
+    const copied = await app.evaluate(async ({ clipboard }) => {
+      const item = (await clipboard.read()).find((i) => i.types.includes('text/html'))
+      const read = async (type: string) => ((await item?.getType(type)) as Blob | undefined)?.text()
+      return { text: await read('text/plain'), html: await read('text/html') }
+    })
+    expect(copied.text).toBe(text)
+    expect(copied.html).toContain('<h1>계획</h1>')
+    expect(copied.html).toContain('<strong>굵게</strong>')
+    await expect(copy).not.toHaveClass(/done/)
+    await expect(markdown(page)).toHaveCount(0)
   })
-  await expect(titles(page)).toHaveText(['shot.svg', '계획 메모'])
-  await expect(card(page, 'i').locator('.copy')).toHaveCount(0)
 
-  await showTools(card(page, 'a'))
-  await card(page, 'a').locator('.save').click()
-  await expect(card(page, 'a').locator('.save')).toHaveClass(/done/)
-  expect(readFileSync(md, 'utf8')).toBe('# A\r\n본문\r\n')
+  await test.step('저장 버튼은 처음엔 다운로드 폴더에서, 그 뒤로는 마지막으로 저장한 디렉토리에서 대화상자를 열어 원문과 원본 바이트를 쓰고, 이미지에는 복사 버튼이 없다', async () => {
+    await clearCanvas(page)
+    const downloads = await app.evaluate(({ app }) => app.getPath('downloads'))
+    const md = join(dataDir, '계획 메모.md')
+    const png = join(dataDir, 'shot.svg')
+    await stubSaveDialog(app, [md, png])
+    await putCanvas(app, { id: 'a', kind: 'markdown', text: '# A\r\n본문\r\n', title: '계획 메모' })
+    await putCanvas(app, {
+      id: 'i',
+      kind: 'image',
+      name: 'shot.svg',
+      mime: 'image/svg+xml',
+      svg: svg(40)
+    })
+    await expect(titles(page)).toHaveText(['shot.svg', '계획 메모'])
+    await expect(card(page, 'i').locator('.copy')).toHaveCount(0)
 
-  await showTools(card(page, 'i'))
-  await card(page, 'i').locator('.save').click()
-  await expect(card(page, 'i').locator('.save')).toHaveClass(/done/)
-  expect(readFileSync(png, 'utf8')).toBe(svg(40))
-  expect(await savePaths(app)).toEqual([join(downloads, '계획 메모.md'), join(dataDir, 'shot.svg')])
+    await showTools(card(page, 'a'))
+    await card(page, 'a').locator('.save').click()
+    await expect(card(page, 'a').locator('.save')).toHaveClass(/done/)
+    expect(readFileSync(md, 'utf8')).toBe('# A\r\n본문\r\n')
+
+    await showTools(card(page, 'i'))
+    await card(page, 'i').locator('.save').click()
+    await expect(card(page, 'i').locator('.save')).toHaveClass(/done/)
+    expect(readFileSync(png, 'utf8')).toBe(svg(40))
+    expect(await savePaths(app)).toEqual([
+      join(downloads, '계획 메모.md'),
+      join(dataDir, 'shot.svg')
+    ])
+  })
 })
 
-test('포인터가 제목 줄에 들어와 시각이 있던 자리에 ✕ 가 나타난 직후 누르면 무시하고, 잠시 뒤 누르면 문서를 지운다', async ({
+test('키보드로 제목 줄에 들어오면 버튼에 포커스가 가고, 포인터가 들어와 ✕ 가 나타난 직후 누르면 무시한다', async ({
   launch
 }) => {
   const { app, page } = await launch()
-  await putCanvas(app, { id: 'a', kind: 'markdown', text: 'a', title: 'A' })
-  const row = card(page, 'a').locator('.row')
-  await row.locator('.head').hover()
-  const box = (await row.locator('.remove').boundingBox())!
-  const x = box.x + box.width / 2
-  const y = box.y + box.height / 2
-  const under = () =>
-    page.evaluate(
-      ([x, y]) => {
-        const el = document.elementFromPoint(x, y)
-        return el?.closest('.remove') ? 'remove' : el?.closest('.head') ? 'head' : 'other'
-      },
-      [x, y]
-    )
-  await leavePanel(page)
-  await expect(row.locator('.tools')).toBeHidden()
-  expect(await under()).toBe('head')
+  await test.step('키보드로 제목 줄에 들어오면 앞에서든 뒤에서든 제목 줄 버튼(글자 배율·복사·저장·✕)에 포커스가 간다', async () => {
+    await putCanvas(app, { id: 'a', kind: 'markdown', text: 'a', title: 'A' })
+    await putCanvas(app, { id: 'b', kind: 'markdown', text: 'b', title: 'B' })
+    await expect(titles(page)).toHaveText(['B', 'A'])
+    await titles(page).filter({ hasText: 'B' }).click()
+    await expect(card(page, 'b').locator('.markdown')).toHaveCount(0)
+    await leavePanel(page)
+    const tools = card(page, 'b').locator('.tools')
+    await expect(tools).toBeHidden()
 
-  await page.mouse.move(x, y)
-  await page.mouse.down()
-  await page.mouse.up()
-  await nextFrame(page)
-  await expect(card(page, 'a')).toHaveCount(1)
-  expect(await under()).toBe('remove')
+    await card(page, 'b').locator('.head').focus()
+    await page.keyboard.press('Tab')
+    await expect(card(page, 'b').locator('.zoom-out')).toBeFocused()
+    await expect(tools).toBeVisible()
+    // 키보드로 나타난 버튼은 나타난 직후에도 눌린다.
+    await page.keyboard.press('Enter')
+    await expect(card(page, 'b').locator('.zoom-reset')).toHaveText('90%')
 
-  await expect(row.locator('.tools')).toHaveClass(/ready/)
-  await page.mouse.down()
-  await page.mouse.up()
-  await expect(card(page, 'a')).toHaveCount(0)
+    await card(page, 'a').locator('.head').focus()
+    await expect(tools).toBeHidden()
+    await page.keyboard.press('Shift+Tab')
+    await expect(card(page, 'b').locator('.remove')).toBeFocused()
+    await expect(tools).toBeVisible()
+  })
+
+  await test.step('포인터가 제목 줄에 들어와 시각이 있던 자리에 ✕ 가 나타난 직후 누르면 무시하고, 잠시 뒤 누르면 문서를 지운다', async () => {
+    await clearCanvas(page)
+    await putCanvas(app, { id: 'a', kind: 'markdown', text: 'a', title: 'A' })
+    const row = card(page, 'a').locator('.row')
+    await row.locator('.head').hover()
+    const box = (await row.locator('.remove').boundingBox())!
+    const x = box.x + box.width / 2
+    const y = box.y + box.height / 2
+    const under = () =>
+      page.evaluate(
+        ([x, y]) => {
+          const el = document.elementFromPoint(x, y)
+          return el?.closest('.remove') ? 'remove' : el?.closest('.head') ? 'head' : 'other'
+        },
+        [x, y]
+      )
+    await leavePanel(page)
+    await expect(row.locator('.tools')).toBeHidden()
+    expect(await under()).toBe('head')
+
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.up()
+    await nextFrame(page)
+    await expect(card(page, 'a')).toHaveCount(1)
+    expect(await under()).toBe('remove')
+
+    await expect(row.locator('.tools')).toHaveClass(/ready/)
+    await page.mouse.down()
+    await page.mouse.up()
+    await expect(card(page, 'a')).toHaveCount(0)
+  })
 })
 
 // 제목이 위에 붙은 문서는 붙은 제목 줄의 버튼을 쓴다.
@@ -2221,100 +2275,100 @@ const zoomButton = (page: Page, id: string, name: string) =>
     .getByRole('button', { name })
 const fontSize = (el: Locator) => el.evaluate((e) => parseFloat(getComputedStyle(e).fontSize))
 
-test('마크다운 문서의 제목 줄 버튼으로 본문 글자를 키우면 줄이 카드 폭 안에서 다시 감기고, 배율 글자는 100% 로 가며, 같은 id 로 다시 와도 배율을 잇는다', async ({
+test('마크다운 문서와 코드 뷰는 제목 줄 버튼으로 글자를 키우고, 이미지·mermaid 파일 문서에는 글자 배율 버튼이 없다', async ({
   launch
 }) => {
   const { app, page } = await launch()
-  const text = `# 제목\n\n${'낱말 '.repeat(200)}\n`
-  await putCanvas(app, { id: 'a', kind: 'markdown', text, title: 'A' })
-  const p = markdown(page).locator('p').first()
-  const h1 = markdown(page).locator('h1')
-  // 패널이 열리는 동안에는 폭이 바뀌므로, 버튼이 나타난 뒤에 잰다.
-  await showTools(card(page, 'a'))
-  const base = {
-    p: await fontSize(p),
-    h1: await fontSize(h1),
-    height: await p.evaluate((e) => e.clientHeight)
-  }
-  const reset = zoomButton(page, 'a', 'Reset zoom')
-  await expect(reset).toHaveText('100%')
-  await zoomButton(page, 'a', 'Zoom in').click()
-  await zoomButton(page, 'a', 'Zoom in').click()
-  await expect(reset).toHaveText('125%')
-  expect(await fontSize(p)).toBeCloseTo(base.p * 1.25, 1)
-  expect(await fontSize(h1)).toBeCloseTo(base.h1 * 1.25, 1)
-  expect(await p.evaluate((e) => e.clientHeight)).toBeGreaterThan(base.height * 1.4)
-  expect(await markdown(page).evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0)
+  await test.step('마크다운 문서의 제목 줄 버튼으로 본문 글자를 키우면 줄이 카드 폭 안에서 다시 감기고, 배율 글자는 100% 로 가며, 같은 id 로 다시 와도 배율을 잇는다', async () => {
+    const text = `# 제목\n\n${'낱말 '.repeat(200)}\n`
+    await putCanvas(app, { id: 'a', kind: 'markdown', text, title: 'A' })
+    const p = markdown(page).locator('p').first()
+    const h1 = markdown(page).locator('h1')
+    // 패널이 열리는 동안에는 폭이 바뀌므로, 버튼이 나타난 뒤에 잰다.
+    await showTools(card(page, 'a'))
+    const base = {
+      p: await fontSize(p),
+      h1: await fontSize(h1),
+      height: await p.evaluate((e) => e.clientHeight)
+    }
+    const reset = zoomButton(page, 'a', 'Reset zoom')
+    await expect(reset).toHaveText('100%')
+    await zoomButton(page, 'a', 'Zoom in').click()
+    await zoomButton(page, 'a', 'Zoom in').click()
+    await expect(reset).toHaveText('125%')
+    expect(await fontSize(p)).toBeCloseTo(base.p * 1.25, 1)
+    expect(await fontSize(h1)).toBeCloseTo(base.h1 * 1.25, 1)
+    expect(await p.evaluate((e) => e.clientHeight)).toBeGreaterThan(base.height * 1.4)
+    expect(await markdown(page).evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0)
 
-  await leavePanel(page)
-  await putCanvas(app, { id: 'a', kind: 'markdown', text: `${text}\n끝\n`, title: 'A' })
-  await expect(markdown(page)).toContainText('끝')
-  expect(await fontSize(p)).toBeCloseTo(base.p * 1.25, 1)
+    await leavePanel(page)
+    await putCanvas(app, { id: 'a', kind: 'markdown', text: `${text}\n끝\n`, title: 'A' })
+    await expect(markdown(page)).toContainText('끝')
+    expect(await fontSize(p)).toBeCloseTo(base.p * 1.25, 1)
 
-  await showTools(card(page, 'a'))
-  await expect(reset).toHaveText('125%')
-  await reset.click()
-  await expect(reset).toHaveText('100%')
-  expect(await fontSize(p)).toBeCloseTo(base.p, 1)
-  await zoomButton(page, 'a', 'Zoom out').click()
-  await expect(reset).toHaveText('90%')
-  expect(await fontSize(p)).toBeCloseTo(base.p * 0.9, 1)
-})
+    await showTools(card(page, 'a'))
+    await expect(reset).toHaveText('125%')
+    await reset.click()
+    await expect(reset).toHaveText('100%')
+    expect(await fontSize(p)).toBeCloseTo(base.p, 1)
+    await zoomButton(page, 'a', 'Zoom out').click()
+    await expect(reset).toHaveText('90%')
+    expect(await fontSize(p)).toBeCloseTo(base.p * 0.9, 1)
+  })
 
-test('코드 뷰도 제목 줄 버튼으로 글자를 키우고, 줄 강조 띠는 커진 줄을 따라가며, 이미지·mermaid 파일 문서에는 글자 배율 버튼이 없다', async ({
-  launch
-}) => {
-  const { app, page } = await launch()
-  const text = Array.from({ length: 20 }, (_, i) => `line${i + 1}`).join('\n')
-  await putCanvas(app, { id: 'c', kind: 'code', name: 'a.txt', text, line: 7 })
-  const code = page.locator('.canvas .code .text')
-  await expect(code).toContainText('line20')
-  const base = await fontSize(code)
-  const aligned = () =>
-    page.locator('.canvas .code').evaluate((root) => {
-      const gutter = root.querySelector('.gutter')!.firstChild!
-      const start = gutter.textContent!.indexOf('7\n')
-      const range = document.createRange()
-      range.setStart(gutter, start)
-      range.setEnd(gutter, start + 1)
-      const glyph = range.getBoundingClientRect()
-      const band = root.querySelector('.band')!.getBoundingClientRect()
-      return glyph.top >= band.top && glyph.bottom <= band.bottom
+  await test.step('코드 뷰도 제목 줄 버튼으로 글자를 키우고, 줄 강조 띠는 커진 줄을 따라가며, 이미지·mermaid 파일 문서에는 글자 배율 버튼이 없다', async () => {
+    await clearCanvas(page)
+    const text = Array.from({ length: 20 }, (_, i) => `line${i + 1}`).join('\n')
+    await putCanvas(app, { id: 'c', kind: 'code', name: 'a.txt', text, line: 7 })
+    const code = page.locator('.canvas .code .text')
+    await expect(code).toContainText('line20')
+    const base = await fontSize(code)
+    const aligned = () =>
+      page.locator('.canvas .code').evaluate((root) => {
+        const gutter = root.querySelector('.gutter')!.firstChild!
+        const start = gutter.textContent!.indexOf('7\n')
+        const range = document.createRange()
+        range.setStart(gutter, start)
+        range.setEnd(gutter, start + 1)
+        const glyph = range.getBoundingClientRect()
+        const band = root.querySelector('.band')!.getBoundingClientRect()
+        return glyph.top >= band.top && glyph.bottom <= band.bottom
+      })
+    expect(await aligned()).toBe(true)
+
+    await showTools(card(page, 'c'))
+    await zoomButton(page, 'c', 'Zoom in').click()
+    await zoomButton(page, 'c', 'Zoom in').click()
+    await zoomButton(page, 'c', 'Zoom in').click()
+    await expect(zoomButton(page, 'c', 'Reset zoom')).toHaveText('150%')
+    expect(await fontSize(code)).toBeCloseTo(base * 1.5, 1)
+    expect(await aligned()).toBe(true)
+
+    await leavePanel(page)
+    await putCanvas(app, {
+      id: 'i',
+      kind: 'image',
+      name: 'shot.svg',
+      mime: 'image/svg+xml',
+      svg: svg(40)
     })
-  expect(await aligned()).toBe(true)
+    await expect(card(page, 'i')).toHaveCount(1)
+    await showTools(card(page, 'i'))
+    await expect(card(page, 'i').locator('.row .save')).toBeVisible()
+    await expect(zoomButton(page, 'i', 'Zoom in')).toHaveCount(0)
 
-  await showTools(card(page, 'c'))
-  await zoomButton(page, 'c', 'Zoom in').click()
-  await zoomButton(page, 'c', 'Zoom in').click()
-  await zoomButton(page, 'c', 'Zoom in').click()
-  await expect(zoomButton(page, 'c', 'Reset zoom')).toHaveText('150%')
-  expect(await fontSize(code)).toBeCloseTo(base * 1.5, 1)
-  expect(await aligned()).toBe(true)
-
-  await leavePanel(page)
-  await putCanvas(app, {
-    id: 'i',
-    kind: 'image',
-    name: 'shot.svg',
-    mime: 'image/svg+xml',
-    svg: svg(40)
+    await leavePanel(page)
+    await putCanvas(app, {
+      id: 'f',
+      kind: 'markdown',
+      text: mermaid('flowchart LR\n  A --> B'),
+      path: '/Users/me/flow.mmd'
+    })
+    await expect(card(page, 'f')).toHaveCount(1)
+    await showTools(card(page, 'f'))
+    await expect(card(page, 'f').locator('.row .save')).toBeVisible()
+    await expect(zoomButton(page, 'f', 'Zoom in')).toHaveCount(0)
   })
-  await expect(card(page, 'i')).toHaveCount(1)
-  await showTools(card(page, 'i'))
-  await expect(card(page, 'i').locator('.row .save')).toBeVisible()
-  await expect(zoomButton(page, 'i', 'Zoom in')).toHaveCount(0)
-
-  await leavePanel(page)
-  await putCanvas(app, {
-    id: 'f',
-    kind: 'markdown',
-    text: mermaid('flowchart LR\n  A --> B'),
-    path: '/Users/me/flow.mmd'
-  })
-  await expect(card(page, 'f')).toHaveCount(1)
-  await showTools(card(page, 'f'))
-  await expect(card(page, 'f').locator('.row .save')).toBeVisible()
-  await expect(zoomButton(page, 'f', 'Zoom in')).toHaveCount(0)
 })
 
 test('제목 줄 버튼으로 글자 배율을 바꿔도 Canvas 맨 윗줄에 보이던 글이 그 자리에 남는다', async ({
