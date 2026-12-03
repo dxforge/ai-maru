@@ -100,25 +100,6 @@ test('손잡이로 cell 을 끌어 같은 workspace 의 다른 자리에 놓으�
   await expect(cards(page).nth(1)).toHaveClass(/selected/)
 })
 
-test('끄는 동안에만 목록 끝에 New Workspace 칸이 보이고, 거기 놓으면 그 cell 하나로 된 workspace 를 목록 끝에 만든다', async ({
-  launch
-}) => {
-  const launched = await launch()
-  const { page } = launched
-  await arrange(launched, [['alpha', 'bravo'], ['charlie']])
-  await expect(slot(page)).toHaveCount(0)
-
-  await grabHandle(page, grip(page, 0), 0)
-  await expect(slot(page)).toBeVisible()
-  await moveTo(page, slot(page), 0.5)
-  await expect(slot(page)).toHaveClass(/target/)
-  await expect(line(page)).toHaveCount(0)
-  await page.mouse.up()
-
-  await expect.poll(() => shape(page)).toEqual([['bravo'], ['charlie'], ['alpha']])
-  await expect(slot(page)).toHaveCount(0)
-})
-
 test('workspace 이름 줄을 4px 넘게 끌면 workspace 를 옮기고 접지 않으며, 그보다 덜 움직이고 떼면 접는다', async ({
   launch
 }) => {
@@ -147,74 +128,86 @@ test('workspace 이름 줄을 4px 넘게 끌면 workspace 를 옮기고 접지 �
   await expect(ghost(page)).toHaveCount(0)
 })
 
-test('Esc 를 누르면 끌기를 그만두어 순서가 그대로이고, 그 Esc 는 터미널에 가지 않으며 뗀 뒤 접지도 않는다', async ({
+test('Esc 나 사이드바 밖에서 떼면 끌기를 그만두고, 끄는 동안에만 보이는 New Workspace 칸에 놓으면 새 workspace 를 만든다', async ({
   launch
 }) => {
   const launched = await launch()
   const { page } = launched
   await arrange(launched, [['alpha', 'bravo'], ['charlie']])
-  await page.keyboard.type('cat -v\n')
 
-  await grabHandle(page, grip(page, 0), 0)
-  await moveTo(page, cards(page).nth(1), 0.75)
-  await expect(line(page)).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(ghost(page)).toHaveCount(0)
-  await expect(line(page)).toHaveCount(0)
-  await expect(slot(page)).toHaveCount(0)
-  await page.mouse.up()
-  await expect.poll(() => shape(page)).toEqual([['alpha', 'bravo'], ['charlie']])
+  await test.step('Esc 를 누르면 끌기를 그만두어 순서가 그대로이고, 그 Esc 는 터미널에 가지 않으며 뗀 뒤 접지도 않는다', async () => {
+    await page.keyboard.type('cat -v\n')
 
-  await grabHandle(page, workspaceHeads(page).nth(1), 0)
-  await moveTo(page, workspaceHeads(page).nth(0), 0.25)
-  await expect(line(page)).toBeVisible()
-  await page.keyboard.press('Escape')
-  await page.mouse.up()
-  await expect(workspaceHeads(page).nth(1)).toHaveAttribute('aria-expanded', 'true')
-  await expect.poll(() => shape(page)).toEqual([['alpha', 'bravo'], ['charlie']])
+    await grabHandle(page, grip(page, 0), 0)
+    await moveTo(page, cards(page).nth(1), 0.75)
+    await expect(line(page)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(ghost(page)).toHaveCount(0)
+    await expect(line(page)).toHaveCount(0)
+    await expect(slot(page)).toHaveCount(0)
+    await page.mouse.up()
+    await expect.poll(() => shape(page)).toEqual([['alpha', 'bravo'], ['charlie']])
 
-  await page.keyboard.type('z-$((1+1))\n')
-  await expect(screen(page)).toShow('z-$((1+1))')
-  await expect(screen(page)).not.toShow('^[')
-  await page.keyboard.press('Control+C')
-})
+    await grabHandle(page, workspaceHeads(page).nth(1), 0)
+    await moveTo(page, workspaceHeads(page).nth(0), 0.25)
+    await expect(line(page)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    await expect(workspaceHeads(page).nth(1)).toHaveAttribute('aria-expanded', 'true')
+    await expect.poll(() => shape(page)).toEqual([['alpha', 'bravo'], ['charlie']])
 
-test('포인터가 사이드바 밖에 있을 때 떼면 끌기를 그만두어 cell 도 workspace 도 옮기지 않는다', async ({
-  launch
-}) => {
-  const launched = await launch()
-  const { page } = launched
-  await arrange(launched, [['alpha', 'bravo'], ['charlie']])
-  const sidebar = (await page.locator('.sidebar').boundingBox())!
-  const outside = async (target: Locator): Promise<void> => {
-    const b = (await target.boundingBox())!
-    await page.mouse.move(sidebar.x + sidebar.width + 120, b.y + b.height * 0.25, { steps: 6 })
-  }
+    await page.keyboard.type('z-$((1+1))\n')
+    await expect(screen(page)).toShow('z-$((1+1))')
+    await expect(screen(page)).not.toShow('^[')
+    await page.keyboard.press('Control+C')
+  })
 
-  await grabHandle(page, grip(page, 2), 0)
-  await moveTo(page, cards(page).nth(0), 0.25)
-  await expect(line(page)).toBeVisible()
-  await outside(cards(page).nth(0))
-  await expect(ghost(page)).toHaveCount(1)
-  await expect(line(page)).toHaveCount(0)
-  await moveTo(page, cards(page).nth(0), 0.25)
-  await expect(line(page)).toBeVisible()
-  await outside(cards(page).nth(0))
-  await expect(line(page)).toHaveCount(0)
-  await page.mouse.up()
-  await expect(ghost(page)).toHaveCount(0)
-  await expect(slot(page)).toHaveCount(0)
-  await expect.poll(() => shape(page)).toEqual([['alpha', 'bravo'], ['charlie']])
+  await test.step('포인터가 사이드바 밖에 있을 때 떼면 끌기를 그만두어 cell 도 workspace 도 옮기지 않는다', async () => {
+    const sidebar = (await page.locator('.sidebar').boundingBox())!
+    const outside = async (target: Locator): Promise<void> => {
+      const b = (await target.boundingBox())!
+      await page.mouse.move(sidebar.x + sidebar.width + 120, b.y + b.height * 0.25, { steps: 6 })
+    }
 
-  await grabHandle(page, workspaceHeads(page).nth(1), 0)
-  await moveTo(page, workspaceHeads(page).nth(0), 0.25)
-  await expect(line(page)).toBeVisible()
-  await outside(workspaceHeads(page).nth(0))
-  await expect(line(page)).toHaveCount(0)
-  await page.mouse.up()
-  await expect(ghost(page)).toHaveCount(0)
-  await expect(workspaceHeads(page).nth(1)).toHaveAttribute('aria-expanded', 'true')
-  await expect.poll(() => shape(page)).toEqual([['alpha', 'bravo'], ['charlie']])
+    await grabHandle(page, grip(page, 2), 0)
+    await moveTo(page, cards(page).nth(0), 0.25)
+    await expect(line(page)).toBeVisible()
+    await outside(cards(page).nth(0))
+    await expect(ghost(page)).toHaveCount(1)
+    await expect(line(page)).toHaveCount(0)
+    await moveTo(page, cards(page).nth(0), 0.25)
+    await expect(line(page)).toBeVisible()
+    await outside(cards(page).nth(0))
+    await expect(line(page)).toHaveCount(0)
+    await page.mouse.up()
+    await expect(ghost(page)).toHaveCount(0)
+    await expect(slot(page)).toHaveCount(0)
+    await expect.poll(() => shape(page)).toEqual([['alpha', 'bravo'], ['charlie']])
+
+    await grabHandle(page, workspaceHeads(page).nth(1), 0)
+    await moveTo(page, workspaceHeads(page).nth(0), 0.25)
+    await expect(line(page)).toBeVisible()
+    await outside(workspaceHeads(page).nth(0))
+    await expect(line(page)).toHaveCount(0)
+    await page.mouse.up()
+    await expect(ghost(page)).toHaveCount(0)
+    await expect(workspaceHeads(page).nth(1)).toHaveAttribute('aria-expanded', 'true')
+    await expect.poll(() => shape(page)).toEqual([['alpha', 'bravo'], ['charlie']])
+  })
+
+  await test.step('끄는 동안에만 목록 끝에 New Workspace 칸이 보이고, 거기 놓으면 그 cell 하나로 된 workspace 를 목록 끝에 만든다', async () => {
+    await expect(slot(page)).toHaveCount(0)
+
+    await grabHandle(page, grip(page, 0), 0)
+    await expect(slot(page)).toBeVisible()
+    await moveTo(page, slot(page), 0.5)
+    await expect(slot(page)).toHaveClass(/target/)
+    await expect(line(page)).toHaveCount(0)
+    await page.mouse.up()
+
+    await expect.poll(() => shape(page)).toEqual([['bravo'], ['charlie'], ['alpha']])
+    await expect(slot(page)).toHaveCount(0)
+  })
 })
 
 test('끄는 동안 포인터가 목록의 아래·위 끝 가까이 오면 그쪽으로 목록을 굴린다', async ({
@@ -240,49 +233,64 @@ test('끄는 동안 포인터가 목록의 아래·위 끝 가까이 오면 그�
   await page.mouse.up()
 })
 
-test('pane 줄을 끌어도 아무것도 옮기지 않고, 손잡이는 마우스를 올린 cell 에만 보이며 창을 끄는 영역이 아니다', async ({
+test('pane 줄과 손잡이 밖을 끌면 cell 을 옮기지 않고, 손잡이는 접은 사이드바에서도 cell 을 옮긴다', async ({
   launch
 }) => {
   const launched = await launch()
-  const { page } = launched
+  const { app, page } = launched
   await arrange(launched, [['alpha', 'bravo']])
 
-  await grabHandle(page, cards(page).nth(0).locator('.pane-row'), 0)
-  await moveTo(page, cards(page).nth(1), 0.75)
-  await expect(ghost(page)).toHaveCount(0)
-  await expect(line(page)).toHaveCount(0)
-  await page.mouse.up()
-  await expect.poll(() => shape(page)).toEqual([['alpha', 'bravo']])
+  await test.step('pane 줄을 끌어도 아무것도 옮기지 않고, 손잡이는 마우스를 올린 cell 에만 보이며 창을 끄는 영역이 아니다', async () => {
+    await grabHandle(page, cards(page).nth(0).locator('.pane-row'), 0)
+    await moveTo(page, cards(page).nth(1), 0.75)
+    await expect(ghost(page)).toHaveCount(0)
+    await expect(line(page)).toHaveCount(0)
+    await page.mouse.up()
+    await expect.poll(() => shape(page)).toEqual([['alpha', 'bravo']])
 
-  await cards(page).nth(1).hover()
-  await expect.poll(() => opacity(grip(page, 1))).toBeGreaterThan(0)
-  await expect(grip(page, 0)).toHaveCSS('opacity', '0')
-  const b = (await grip(page, 0).boundingBox())!
-  expect(await appRegionAt(page, b.x + b.width / 2, b.y + b.height / 2)).toBe('no-drag')
-})
+    await cards(page).nth(1).hover()
+    await expect.poll(() => opacity(grip(page, 1))).toBeGreaterThan(0)
+    await expect(grip(page, 0)).toHaveCSS('opacity', '0')
+    const b = (await grip(page, 0).boundingBox())!
+    expect(await appRegionAt(page, b.x + b.width / 2, b.y + b.height / 2)).toBe('no-drag')
+  })
 
-test('첫 행의 위쪽이라도 손잡이 밖을 누르면 cell 을 끌지 않고 그 pane 을 고른다', async ({
-  launch
-}) => {
-  const launched = await launch()
-  const { page } = launched
-  await arrange(launched, [['alpha', 'bravo']])
-  await expect(cards(page).nth(1)).toHaveClass(/selected/)
-
-  const handle = (await grip(page, 0).boundingBox())!
-  const beside: [number, number] = [handle.x + handle.width + 4, handle.y + handle.height / 2]
-  const below: [number, number] = [handle.x + handle.width / 2, handle.y + handle.height + 4]
-  for (const [x, y] of [beside, below]) {
+  await test.step('첫 행의 위쪽이라도 손잡이 밖을 누르면 cell 을 끌지 않고 그 pane 을 고른다', async () => {
     await cards(page).nth(1).locator('.pane-row').click()
     await expect(cards(page).nth(1)).toHaveClass(/selected/)
-    await page.mouse.move(x, y)
-    await page.mouse.down()
-    await page.mouse.move(x + 10, y, { steps: 4 })
-    await expect(ghost(page)).toHaveCount(0)
+
+    const handle = (await grip(page, 0).boundingBox())!
+    const beside: [number, number] = [handle.x + handle.width + 4, handle.y + handle.height / 2]
+    const below: [number, number] = [handle.x + handle.width / 2, handle.y + handle.height + 4]
+    for (const [x, y] of [beside, below]) {
+      await cards(page).nth(1).locator('.pane-row').click()
+      await expect(cards(page).nth(1)).toHaveClass(/selected/)
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + 10, y, { steps: 4 })
+      await expect(ghost(page)).toHaveCount(0)
+      await page.mouse.up()
+      await expect(cards(page).nth(0)).toHaveClass(/selected/)
+    }
+    await expect.poll(() => shape(page)).toEqual([['alpha', 'bravo']])
+  })
+
+  await test.step('접은 사이드바에서도 손잡이로 cell 을 끌어 옮긴다', async () => {
+    await clickMenu(app, 'next-cell')
+    await expect(cards(page).nth(1)).toHaveClass(/selected/)
+    await collapseSidebar(app, page)
+    const side = (await page.locator('.sidebar').boundingBox())!
+    const handle = (await grip(page, 1).boundingBox())!
+    expect(Math.abs(handle.x + handle.width / 2 - (side.x + side.width / 2))).toBeLessThanOrEqual(1)
+    await cards(page).nth(1).hover()
+    await expect.poll(() => opacity(grip(page, 1))).toBeGreaterThan(0)
+
+    await grabHandle(page, grip(page, 1), 0)
+    await moveTo(page, cards(page).nth(0), 0.25)
     await page.mouse.up()
-    await expect(cards(page).nth(0)).toHaveClass(/selected/)
-  }
-  await expect.poll(() => shape(page)).toEqual([['alpha', 'bravo']])
+
+    await expect.poll(() => shape(page)).toEqual([['bravo', 'alpha']])
+  })
 })
 
 test('끄는 동안 같은 workspace 의 다른 cell 이 닫힌 뒤 놓아도 끌던 cell 과 그 터미널이 남는다', async ({
@@ -302,24 +310,6 @@ test('끄는 동안 같은 workspace 의 다른 cell 이 닫힌 뒤 놓아도 �
   await expect.poll(() => shape(page)).toEqual([['alpha']])
   await expect(cellViews(page)).toHaveCount(1)
   await run(page, 'echo alive-$((1+1))', 'alive-2')
-})
-
-test('접은 사이드바에서도 손잡이로 cell 을 끌어 옮긴다', async ({ launch }) => {
-  const launched = await launch()
-  const { app, page } = launched
-  await arrange(launched, [['alpha', 'bravo']])
-  await collapseSidebar(app, page)
-  const side = (await page.locator('.sidebar').boundingBox())!
-  const handle = (await grip(page, 1).boundingBox())!
-  expect(Math.abs(handle.x + handle.width / 2 - (side.x + side.width / 2))).toBeLessThanOrEqual(1)
-  await cards(page).nth(1).hover()
-  await expect.poll(() => opacity(grip(page, 1))).toBeGreaterThan(0)
-
-  await grabHandle(page, grip(page, 1), 0)
-  await moveTo(page, cards(page).nth(0), 0.25)
-  await page.mouse.up()
-
-  await expect.poll(() => shape(page)).toEqual([['bravo', 'alpha']])
 })
 
 test('옮긴 workspace·cell 의 순서는 재시작한 뒤에도 남는다', async ({ launch }) => {
