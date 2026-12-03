@@ -47,8 +47,8 @@ flowchart LR
 - **renderer ↔ main** — Electron IPC. 화면 상태, pane·cell 요청과 답, pty 상태의 push 가 오간다.
 - **renderer ↔ pty host** — main 이 만들어 양쪽에 넘긴 MessagePort. pty 의 입출력 바이트가 오간다.
 - **앱 ↔ `maru-pty`** — pty 마다의 Unix 소켓. pty host 는 화면을 붙이고(attach), main 은 상태를 구독하고 끄기 같은 짧은 요청을 보낸다. 요청에는 프로토콜 버전을 싣는다.
-- **`maru` → main** — 앱 소켓의 줄 단위 JSON-RPC. 요청마다 연결 하나다. monitor 의 구독만 연결을 잇는다.
-- **`maru` ↔ 방 파일** — `maru room` 이 sqlite 트랜잭션으로 읽고 쓴다. 앱이 없어도 동작한다.
+- **`maru` → main** — 앱 소켓의 줄 단위 JSON-RPC. 요청마다 연결 하나다. monitor 의 구독만 연결을 잇는다. `maru room` 은 자기 앱이 아니라 받는 참여자의 주소에 있는 앱에 알림을 보낸다.
+- **`maru` ↔ 방 파일** — `maru room` 이 sqlite 트랜잭션으로 읽고 쓴다. 앱이 없어도 동작한다. claude plugin 의 SessionStart hook 도 이 파일에서 끝난 세션의 주소를 비운다.
 - **터미널 안의 프로그램 → `maru-pty`** — 터미널 출력. 셸의 cwd(OSC 7), 알림(OSC 9·777), 프로그램 상태(OSC 7501)를 `maru-pty` 가 해석한다. `maru status` 도 앱 소켓이 아니라 이 경로로 쓴다.
 
 ## 이렇게 나눈 이유
@@ -58,7 +58,7 @@ flowchart LR
 - **main 이 pty 상태를 직접 구독한다.** renderer 의 attach 연결은 화면이 붙은 동안에만 있다. `maru` 의 목록·데스크톱 알림은 renderer 없이 답해야 한다.
 - **프로그램 상태의 주인은 `maru-pty` 다.** 앱이 꺼진 동안 쓴 상태도 남고, 다시 뜬 앱이 그대로 받는다.
 - **`state.json` 은 표마다 형식 버전을 둔다.** 재시작하면 다른 빌드가 같은 파일을 읽으므로, 한 표의 형식이 바뀌어도 그 표만 잃게 한다.
-- **방의 상태는 main 이 아니라 파일이 가진다.** 참여한 이름만 기록을 남기고 닫힌 방에는 쓰지 못한다는 규칙을 `maru` 가 sqlite 트랜잭션 하나로 지키므로, main 이 할 일이 없다. 그래서 `maru room` 은 앱을 재시작하는 동안에도 기록을 남기고 읽는다.
+- **방의 상태는 main 이 아니라 파일이 가진다.** 참여한 이름만 기록을 남기고 닫힌 방에는 쓰지 못한다는 규칙을 `maru` 가 sqlite 트랜잭션 하나로 지키므로, main 은 방의 상태를 갖지 않는다. 누구에게 알릴지도 `maru` 가 방 파일에서 정하고, main 은 받은 알림을 monitor 에 넘기기만 한다. 그래서 `maru room` 은 앱을 재시작하는 동안에도 기록을 남기고 읽는다.
 - **claude 연동은 모두 `maru` 를 거친다.** hook·monitor·MCP 서버가 `maru` 의 하위 명령이고 앱에는 앱 소켓으로 닿는다. 그래서 앱에 HTTP 서버를 따로 두지 않는다.
 
 ## 계약 문서
@@ -71,6 +71,6 @@ flowchart LR
 | [`versions-and-persistence.md`](contracts/versions-and-persistence.md) | 프로토콜 버전, `state.json` 의 표와 형식, 재시작 |
 | [`claude-integration.md`](contracts/claude-integration.md) | claude shim, `maru mcp` 중계 |
 | [`terminal-grid-and-replay.md`](contracts/terminal-grid-and-replay.md) | 글자 칸 격자, 글자 폭, attach 크기와 재동기화 |
-| [`room.md`](contracts/room.md) | `maru room` 의 방 파일, 스키마 버전, 참여자와 기록, 쓰기 규칙과 exit code, 출력 형식 |
+| [`room.md`](contracts/room.md) | `maru room` 의 방 파일, 스키마 버전, 참여자와 주소, 새 기록의 알림, 쓰기 규칙과 exit code, 출력 형식 |
 
 `maru` 의 요청 형식은 `core/crates/maru/src/main.rs`, `maru-pty` 의 소켓 프로토콜은 `core/crates/maru-pty/src/lib.rs` 의 모듈 문서에 있다. 설정은 `docs/config.md` 에 있다.

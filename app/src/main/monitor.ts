@@ -7,6 +7,7 @@ export type Monitor = {
   handlers: Handlers
   /** 그 pty 를 구독하는 monitor 모두에게 보낸다. 하나에라도 보냈으면 true 다. */
   emit(pty: string, event: object): boolean
+  listening(pty: string): boolean
 }
 
 /**
@@ -53,6 +54,7 @@ export function createMonitor({
       let sent = false
       for (const notify of listeners.get(pty) ?? []) sent = notify(event) || sent
       return sent
-    }
+    },
+    listening: (pty) => listeners.has(pty)
   }
 }

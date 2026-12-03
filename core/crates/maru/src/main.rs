@@ -63,6 +63,8 @@
 //! | `job.kill` | `target` | `null` |
 //! | `app.restart` | `kill_ptys`(bool, 선택) | `null` |
 //! | `mcp.message` | `message`(MCP 의 JSON-RPC 2.0 메시지 객체) | `{"message":<MCP 응답 객체>}`, 안쪽이 알림이나 응답이면 `null` |
+//! | `room.notify` | `room`(방 이름), `id`(방 id), `entry`(기록 번호), `kind`(`"post"`·`"leave"`·`"close"` 등), `from`(글쓴이), `to`(받는 참여자), `called`(bool) | `{"delivered":<bool>}` |
+//! | `room.listening` | 없음 | `{"listening":<bool>}` |
 //! | `claude.notification` | `message`(문자열), `type`(문자열, 선택), `title`(문자열, 선택) | `null` |
 //!
 //! `claude.notification` 은 앱 claude plugin 의 Notification hook 이 받은 claude 의 알림이다. `type` 은 hook 입력의
@@ -105,6 +107,10 @@
 //! `invalid_params` 다. `to` 를 구독하는 연결이 있으면 알림을 보내고, 본문이 알림에 다 실렸으면 읽은
 //! 것으로 쳐서 보관하지 않는다. 그 밖의 메시지는 보관하고 `inbox.read` 가 오래된 것부터 돌려준 뒤
 //! 지운다. 보관은 앱 메모리에만 한다.
+//!
+//! `room.notify`·`room.listening` 의 `pty` 는 부른 터미널이 아니라 참여자의 주소에 적힌 pty 다. `called` 는 그 글이
+//! `--to` 로 `to` 를 불렀는지, `delivered` 는 그 pty 를 구독하는 연결에 알림을 보냈는지, `listening` 은 그런 연결이
+//! 있는지다. 언제 부르고 답을 어떻게 쓰는지는 `docs/contracts/room.md` 에 있다.
 //!
 //! `pane.new` 는 `pty` 의 pane 을 `direction` 쪽으로 나누고, 새 pane 에서 `cwd` 를 시작 디렉토리로
 //! pty 를 띄운다. 답의 `pane` 은 새 pane 의 id, `pty` 는 새 pty 의 id 다. `pane` 이 있으면 `pty` 의 pane
@@ -198,6 +204,8 @@
 //! - job 의 셸이 스스로 끝나면 그 job 을 띄운 pty 에 `{"event":"job","pty":<job 의 pty id>,
 //!   "name":<이름, 없으면 뺀다>,"code","signal"}` 을 보낸다. 그 pty 에 구독이 없으면 보류했다가
 //!   구독이 생길 때 보낸다. `job.kill` 이나 cell 닫기로 끝난 job 은 알리지 않는다.
+//! - `room.notify` 의 알림은 `{"event":"room","room","id","entry","kind","from","to","called","note"}` 이다.
+//!   `note` 는 받은 claude 가 할 일의 안내이고, 나머지는 요청의 값이다.
 //!
 //! # mcp
 //!
@@ -345,7 +353,8 @@ enum Command {
     ///
     /// The rooms are kept in one sqlite file, `MARU_ROOM_DB` or `~/.ai-maru/rooms.sqlite`, so
     /// they outlast the app. Commands that write to a closed room (join, leave, post, close)
-    /// exit 6.
+    /// exit 6. A Claude Code session that joins a room in an AI Maru terminal is notified of new
+    /// entries while the app is running.
     Room {
         #[command(subcommand)]
         command: room::RoomCommand,
@@ -366,7 +375,7 @@ enum Command {
 #[derive(Subcommand)]
 enum ClaudeCommand {
     /// Read the claude hook payload on stdin. On SessionStart, print what claude should know
-    /// about this terminal. On Notification, pass the notification to the app.
+    /// about this terminal and stop room notifications meant for its previous sessions. On Notification, pass the notification to the app.
     Hook,
     /// Write the app's notifications to stdout, one per line, until stdout closes. The app's
     /// claude plugin runs this as a monitor.
@@ -1065,8 +1074,12 @@ fn claude_hook() -> Result<()> {
     let Some(event) = payload["hook_event_name"].as_str() else {
         bail!("the hook payload has no hook_event_name");
     };
-    // SessionStart hook 의 stdout 은 claude 의 컨텍스트에 들어간다.
     if event == "SessionStart" {
+        if let Some(session) = payload["session_id"].as_str() {
+            // 방 파일을 쓰지 못해도 claude 는 안내를 받는다.
+            let _ = room::forget_other_sessions(&target, session);
+        }
+        // SessionStart hook 의 stdout 은 claude 의 컨텍스트에 들어간다.
         write!(
             std::io::stdout(),
             "You are in AI Maru pty {}. Messages from other ptys arrive as\n\
@@ -1760,10 +1773,10 @@ fn pty_list() -> Result<()> {
     print_tsv("PTY\tKIND\tWORKSPACE\tCELL\tSTATE\tEXIT\tNAME\tDIR", rows)
 }
 
-fn print_tsv<const N: usize>(header: &str, rows: Vec<[String; N]>) -> Result<()> {
+fn print_tsv<R: AsRef<[String]>>(header: &str, rows: Vec<R>) -> Result<()> {
     let mut text = format!("{header}\n");
     for row in rows {
-        text.push_str(&row.join("\t"));
+        text.push_str(&row.as_ref().join("\t"));
         text.push('\n');
     }
     write_stdout(&text)
@@ -1900,6 +1913,7 @@ fn env_var(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
 }
 
+#[derive(Clone, PartialEq)]
 struct Target {
     socket: String,
     pty: String,
@@ -1922,11 +1936,15 @@ fn request_line(target: &Target, method: &str, mut params: Map<String, Value>) -
 }
 
 fn connect(target: &Target) -> Result<UnixStream> {
+    connect_within(target, TIMEOUT)
+}
+
+fn connect_within(target: &Target, timeout: Duration) -> Result<UnixStream> {
     let socket = &target.socket;
     let stream =
         UnixStream::connect(socket).with_context(|| format!("cannot reach the app at {socket}"))?;
-    stream.set_read_timeout(Some(TIMEOUT))?;
-    stream.set_write_timeout(Some(TIMEOUT))?;
+    stream.set_read_timeout(Some(timeout))?;
+    stream.set_write_timeout(Some(timeout))?;
     Ok(stream)
 }
 

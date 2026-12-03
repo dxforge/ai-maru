@@ -57,6 +57,7 @@ import { isDevReload } from './navigation'
 import { createPanes } from './pane'
 import { ptyCli } from './pty-cli'
 import { isObject } from '../shared/object'
+import { roomHandlers } from './room'
 import { createWindowReady } from './window-ready'
 import { createJobs, JOB_REPLY_MS } from './job'
 import { removeTmpFiles } from './json-file'
@@ -593,6 +594,7 @@ const cliHandlers: Handlers = {
   ...monitor.handlers,
   ...claudeNotificationHandlers(ptyStates.notify),
   ...inbox,
+  ...roomHandlers(monitor),
   ...panes.handlers,
   ...restartHandlers
 }
