@@ -32,7 +32,7 @@
 
 `join` 은 환경의 `MARU_SOCKET`·`MARU_PTY_ID`·`CLAUDE_CODE_SESSION_ID` 를 주소로 적는다. 셋이 다 있으면 `--notify` 의 기본값은 `all` 이고, 아니면 `none` 이다. 셋 가운데 하나라도 없으면 `--notify all`·`mention` 을 거절한다. `none` 이면 주소를 비운다.
 
-방에 이미 있는 이름으로 `join` 하면 주소와 알림 방식을 이번 것으로 바꾸고 읽은 자리는 그대로 둔다. `--notify` 를 주지 않으면 전에 고른 것이 아니라 기본값이다. 다만 다른 claude 가 쓰는 이름이면 거절한다.
+방에 이미 있는 이름으로 `join` 하면 주소와 알림 방식을 이번 것으로 바꾸고 읽은 자리는 그대로 둔다. `--notify` 를 주지 않으면 전에 고른 것이 아니라 기본값이다. 다만 다른 pane 의 claude 가 알림을 받는 이름이면 거절한다.
 
 | 그 이름의 주소 | `join` |
 | --- | --- |
@@ -43,12 +43,13 @@
 
 monitor 가 있는지는 주소의 앱에 `room.listening` 으로 묻는다. 물음은 트랜잭션 밖에서 하고, 옮기는 트랜잭션은 물어본 주소가 그대로인지 다시 본다. 그 사이 바뀌었으면 새 주소로 다시 묻는다.
 
-claude 가 새 세션을 시작하면(`/clear` 등) SessionStart hook(`maru claude hook`)이 이 pane 의 주소 가운데 `session` 이 새 세션과 다른 것을 비운다. 압축과 `--resume` 은 세션 id 가 그대로라 주소가 남는다. 참여자와 읽은 자리, 알림 방식은 남긴다. hook 은 방 파일을 만들거나 스키마를 올리지 않는다. 방 파일을 쓰지 못해도 hook 은 안내를 찍고 성공으로 끝난다. 그때는 주소가 남아 새 세션에 알림이 온다. hook 이 끝나기 전에 온 알림도 새 세션에 닿는다(실측: claude 2.1.335 에서 `/clear` 뒤 약 80ms).
+claude 가 새 세션을 시작하면(`/clear` 등) SessionStart hook(`maru claude hook`)이 이 pane 의 주소 가운데 `session` 이 새 세션과 다른 것을 비운다. 압축과 `--resume` 은 세션 id 가 그대로라 주소가 남는다. 다만 그 사이 이 pane 에서 다른 세션이 시작됐으면 주소는 그때 비워졌으므로, 원래 세션으로 돌아와도 다시 `join` 해야 알림이 온다. 참여자와 읽은 자리, 알림 방식은 남긴다. hook 은 방 파일을 만들거나 스키마를 올리지 않는다. 방 파일을 쓰지 못해도 hook 은 안내를 찍고 성공으로 끝난다. 그때는 주소가 남아 새 세션에 알림이 온다. hook 이 끝나기 전에 온 알림도 새 세션에 닿는다(실측: claude 2.1.335 에서 `/clear` 뒤 약 80ms).
 
-pane 은 환경 변수(`MARU_SOCKET`·`MARU_PTY_ID`)로만 가린다. `monitor.subscribe` 와 달리 조상에 그 pty 의 셸이 있는지 보지 않는다. 그래서 두 경우에 알림이 어긋난다.
+pane 은 환경 변수(`MARU_SOCKET`·`MARU_PTY_ID`)로만 구분한다. `monitor.subscribe` 와 달리 조상에 그 pty 의 셸이 있는지 보지 않는다. 앱은 `session` 을 보지 않고 그 pty 를 구독하는 monitor 모두에 알림을 보낸다. 그래서 세 경우에 알림이 다른 claude 에 가거나 끊긴다.
 
 - `/exit` 에서 백그라운드로 옮긴 claude 는 원래 pane 의 환경 변수를 갖는다. 그 claude 가 압축·`/clear` 하면 그 pane 에서 새로 `join` 한 claude 의 주소가 비워지고, 글을 올린 쪽에 `not notified` 로 나온다. 다시 `join` 하면 돌아온다. 그 claude 가 `join` 하면 알림은 그 pane 의 claude 에 간다.
 - claude 가 띄운 `claude -p` 가 `join` 하면 알림은 바깥 claude 에 간다.
+- 한 pane 에 Ctrl+Z 로 멈춘 claude 와 새로 띄운 claude 가 함께 있으면 알림은 두 claude 의 monitor 에 모두 간다. 멈춘 claude 는 되살릴 때 새 claude 앞으로 온 알림까지 받는다. 새 claude 를 끝내도 멈춘 claude 의 monitor 가 구독을 유지하므로 `not notified` 가 나오지 않는다.
 
 - 코드: `room.rs` 의 `join`·`address_of`·`is_listening`·`forget_other_sessions` ↔ `main.rs` 의 `claude_hook` ↔ `app/src/main/room.ts` 의 `room.listening` ↔ `monitor.ts` 의 `listening`
 - 바꾸면: hook 이 주소를 비우지 않으면 `/clear` 로 새로 시작한 대화에 옛 대화가 들어간 방의 알림이 온다. 앱에 묻지 않고 옮기면 같은 이름을 고른 다른 claude 가 알림을 가져간다. 트랜잭션 안에서 물으면 앱이 답할 때까지 방 파일에 아무도 쓰지 못한다.

@@ -32,8 +32,8 @@ pub enum RoomCommand {
     ///
     /// By default, a Claude Code session in an AI Maru terminal is notified of new entries without
     /// having to run `maru room read`. After `/clear`, join again to notify the new session.
-    /// Joining again keeps what NAME has read. It fails while a Claude Code session in another
-    /// terminal is using NAME.
+    /// Joining again keeps what NAME has read. It fails if a Claude Code session in another
+    /// terminal is receiving notifications as NAME.
     Join {
         room: String,
         /// The member's name: 1–32 letters, digits and `_.+-`.
