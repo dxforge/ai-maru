@@ -86,7 +86,12 @@ test('확인 창이 뜨면 그 사이에 누른 ⌘W 는 버린다', async ({ la
   await split(app, page, 'split-right', 3)
   await startCat(page, dataDir)
   await holdDialogs(app)
-  await clickMenu(app, 'close-pane')
+  // 한 번의 evaluate 에서 두 번 눌러, 첫 ⌘W 의 확인 요청이 main 에 닿기 전에 둘째 ⌘W 를 보낸다.
+  await app.evaluate(({ Menu }) => {
+    const item = Menu.getApplicationMenu()!.getMenuItemById('close-pane')!
+    item.click()
+    item.click()
+  })
   await expect.poll(async () => (await dialogCalls(app)).length).toBe(1)
   await clickMenu(app, 'close-pane')
   await answerDialog(app, 0, 1)

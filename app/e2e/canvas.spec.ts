@@ -62,7 +62,7 @@ async function removeButton(row: Locator): Promise<Locator> {
   return row.locator('.remove')
 }
 
-/** 문서를 모두 지우고 커서를 패널 밖에 둔다. 커서가 패널 안에 있으면 다음 문서가 쌓인다. */
+/** 커서가 패널 안에 있으면 다음 문서가 쌓이므로 패널 밖으로 옮긴다. */
 async function clearCanvas(page: Page): Promise<void> {
   const cards = page.locator('.canvas .cards .card')
   for (let n = await cards.count(); n > 0; n--) {
@@ -382,7 +382,7 @@ test('각주 번호를 누르면 그 정의로 가고 ↩ 를 누르면 그 번�
   })
 })
 
-/** 큰 문서를 채우다 첫 묶음에서 멈추게 한다. 돌려준 함수를 부르면 이어 채운다. `fill.ts` 는 묶음 사이를 `MessagePort` 로 넘긴다. */
+/** `fill.ts` 는 묶음 사이를 `MessagePort` 로 넘기므로 그 전송을 붙잡는다. */
 async function holdFill(page: Page): Promise<() => Promise<void>> {
   await page.evaluate(() => {
     const w = window as unknown as { releaseFill: () => void }

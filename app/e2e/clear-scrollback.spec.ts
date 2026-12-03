@@ -67,10 +67,14 @@ test('Clear Scrollback 은 메뉴로도 팔레트로도 스크롤백과 커서 �
   })
 
   await test.step('지운 스크롤백은 재시작한 뒤에도 돌아오지 않는다', async () => {
+    await fillWithPending(launched, 3)
+    await clickMenu(app, 'clear-scrollback')
+    await expectCleared(page, 3)
+
     await restartWith(app)
     const again = await launch(DOM_RENDERER)
-    await expect(screen(again.page)).toShow(pending(2))
-    await expectCleared(again.page, 2)
+    await expect(screen(again.page)).toShow(pending(3))
+    await expectCleared(again.page, 3)
   })
 })
 
