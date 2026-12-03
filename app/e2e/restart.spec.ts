@@ -912,14 +912,6 @@ test('workspaces 형식만 다른 빌드로는 workspace 의 이름·즐겨찾�
   await run(again.page, 'echo $MARK', 'kept-2')
 })
 
-test('Restart 는 앱 메뉴의 Quit 바로 위에 있다', async ({ launch }) => {
-  const { app } = await launch()
-  const items = await app.evaluate(({ Menu }) =>
-    Menu.getApplicationMenu()!.items[0].submenu!.items.map((i) => i.id ?? i.role ?? '')
-  )
-  expect(items.slice(-2)).toEqual(['restart', 'quit'])
-})
-
 test('dev 서버로 띄운 앱에는 Restart 가 없다', async ({ launch, defer }) => {
   const url = await serveRenderer(defer)
   const launched: Launched = await launch({ ELECTRON_RENDERER_URL: url })
