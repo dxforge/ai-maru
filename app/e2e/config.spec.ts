@@ -59,20 +59,35 @@ test('띄울 때 설정 파일의 글꼴·크기·줄 높이를 쓴다', async (
   expect(Math.abs(font.row - (byDefault * 1.5) / LINE_HEIGHT)).toBeLessThanOrEqual(1.5)
 })
 
-test('폴더가 없는 채로 띄운 뒤 폴더와 파일을 만들면 적용하고 셸이 본 크기도 바뀐다', async ({
+test('폴더가 없는 채로 띄운 뒤 폴더와 파일을 만들면 터미널·셸이 본 크기·pane 헤더에 적용한다', async ({
   launch,
   dataDir
 }) => {
   const { page } = await launch(DOM_RENDERER)
-  const before = await shellSize(page)
-  writeConfig(dataDir, '[terminal]\nfont-size = 20\n')
-  await expect.poll(() => fontSize(page)).toBe('20px')
-  await expect
-    .poll(async () => {
-      const after = await shellSize(page)
-      return after.cols < before.cols && after.rows < before.rows
+
+  await test.step('폴더가 없는 채로 띄운 뒤 폴더와 파일을 만들면 적용하고 셸이 본 크기도 바뀐다', async () => {
+    const before = await shellSize(page)
+    writeConfig(dataDir, '[terminal]\nfont-size = 20\n')
+    await expect.poll(() => fontSize(page)).toBe('20px')
+    await expect
+      .poll(async () => {
+        const after = await shellSize(page)
+        return after.cols < before.cols && after.rows < before.rows
+      })
+      .toBe(true)
+  })
+
+  await test.step('pane 헤더도 설정 글꼴을 따른다', async () => {
+    writeConfig(dataDir, '[terminal]\nfont-family = "Menlo"\nfont-size = 20\n')
+    await expect.poll(async () => (await terminalFont(page)).family).toMatch(/^Menlo/)
+    expect(await fontSize(page)).toBe('20px')
+    const header = await page.evaluate(() => {
+      const s = getComputedStyle(document.querySelector('.pane-header .title')!)
+      return [s.fontFamily, s.fontSize]
     })
-    .toBe(true)
+    const font = await terminalFont(page)
+    expect(header).toEqual([font.family, font.size])
+  })
 })
 
 test('줄 높이만 바꿔도 셸이 본 행 수가 바뀐다', async ({ launch, dataDir }) => {
@@ -159,18 +174,6 @@ test('창을 새로 고쳐도 설정 글꼴로 그리고, 그 뒤의 저장도 �
   await expect.poll(() => fontSize(page)).toBe('12px')
 })
 
-test('pane 헤더도 설정 글꼴을 따른다', async ({ launch, dataDir }) => {
-  const { page } = await launch(DOM_RENDERER)
-  writeConfig(dataDir, '[terminal]\nfont-family = "Menlo"\nfont-size = 20\n')
-  await expect.poll(() => fontSize(page)).toBe('20px')
-  const header = await page.evaluate(() => {
-    const s = getComputedStyle(document.querySelector('.pane-header .title')!)
-    return [s.fontFamily, s.fontSize]
-  })
-  const font = await terminalFont(page)
-  expect(header).toEqual([font.family, font.size])
-})
-
 test('헤더는 기본으로 pane 아래에 있고, layout.header = "top" 으로 고치면 바로 위로 옮기고, 되돌리면 아래로 돌아온다', async ({
   launch,
   dataDir
@@ -254,17 +257,6 @@ test('문제 줄이 많아도 토스트가 창 안에 남아 닫을 수 있다',
   await expect(toast(page)).toHaveCount(0)
 })
 
-test('닫은 뒤 같은 내용으로 다시 저장하면 다시 뜬다', async ({ launch, dataDir }) => {
-  const text = '[terminal]\nfont-size = 40\n'
-  writeConfig(dataDir, text)
-  const { page } = await launch()
-  await expect(toast(page)).toHaveCount(1)
-  await page.getByRole('button', { name: 'Dismiss' }).click()
-  await expect(toast(page)).toHaveCount(0)
-  writeConfig(dataDir, text)
-  await expect(toast(page)).toHaveCount(1)
-})
-
 test('설정 파일을 읽을 수 없으면 알린다', async ({ launch, dataDir }) => {
   const { page } = await launch()
   mkdirSync(configFile(dataDir), { recursive: true })
@@ -273,28 +265,35 @@ test('설정 파일을 읽을 수 없으면 알린다', async ({ launch, dataDir
   await expect(toast(page)).toContainText('Kept the previous settings.')
 })
 
-test('토스트가 떠 있어도 panel bar 의 Canvas 아이콘으로 Canvas 를 닫는다', async ({
+test('설정 경고 토스트는 Canvas 아이콘을 가리지 않고 사이드바를 접어도 폭을 지키며, 닫은 뒤 같은 내용으로 다시 저장하면 다시 뜬다', async ({
   launch,
   dataDir
 }) => {
-  writeConfig(dataDir, '[terminal]\nfont-size = 40\n')
+  const text = '[terminal]\nfont-size = 40\n'
+  writeConfig(dataDir, text)
   const launched = await launch()
-  const { page } = launched
-  await expect(toast(page)).toHaveCount(1)
-  await openCanvas(launched)
-  await canvasButton(page).click()
-  await expect(page.locator('aside.canvas')).toBeHidden()
-  await expect(toast(page)).toHaveCount(1)
-})
+  const { app, page } = launched
 
-test('토스트는 기본 폭의 사이드바를 접어도 펼쳤을 때의 폭을 지킨다', async ({
-  launch,
-  dataDir
-}) => {
-  writeConfig(dataDir, '[terminal]\nfont-size = 40\n')
-  const { app, page } = await launch()
-  await expect(toast(page)).toHaveCount(1)
-  const { width } = (await toast(page).boundingBox())!
-  await collapseSidebar(app, page)
-  expect((await toast(page).boundingBox())!.width).toBe(width)
+  await test.step('토스트가 떠 있어도 panel bar 의 Canvas 아이콘으로 Canvas 를 닫는다', async () => {
+    await expect(toast(page)).toHaveCount(1)
+    await openCanvas(launched)
+    await canvasButton(page).click()
+    await expect(page.locator('aside.canvas')).toBeHidden()
+    await expect(toast(page)).toHaveCount(1)
+  })
+
+  await test.step('토스트는 기본 폭의 사이드바를 접어도 펼쳤을 때의 폭을 지킨다', async () => {
+    await expect(toast(page)).toHaveCount(1)
+    const { width } = (await toast(page).boundingBox())!
+    await collapseSidebar(app, page)
+    expect((await toast(page).boundingBox())!.width).toBe(width)
+  })
+
+  await test.step('닫은 뒤 같은 내용으로 다시 저장하면 다시 뜬다', async () => {
+    await expect(toast(page)).toHaveCount(1)
+    await page.getByRole('button', { name: 'Dismiss' }).click()
+    await expect(toast(page)).toHaveCount(0)
+    writeConfig(dataDir, text)
+    await expect(toast(page)).toHaveCount(1)
+  })
 })
