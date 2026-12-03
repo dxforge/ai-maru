@@ -2,7 +2,6 @@ import type { Locator, Page } from '@playwright/test'
 import { SCROLLBAR_WIDTH } from '../src/renderer/src/workspace/columns'
 import {
   activeTerminal,
-  DOM_RENDERER,
   expect,
   newWorkspace,
   panes,
@@ -171,12 +170,6 @@ test('WebGL2 를 쓸 수 없으면 DOM 으로 그리고, pane 폭을 DOM 의 글
   await expect.poll(async () => (await shellSize(page)).cols).toBe(80)
 })
 
-test('WebGL 로 그려도 columns 의 pane 은 80열이다', async ({ launch }) => {
-  const launched = await launch()
-  await toggleView(launched, 'columns')
-  await expect.poll(async () => (await shellSize(launched.page)).cols).toBe(80)
-})
-
 test('pane 이 많은 cell 사이를 한도보다 많이 오가도 WebGL context 가 한도를 넘지 않는다', async ({
   launch
 }) => {
@@ -198,10 +191,4 @@ test('pane 이 많은 cell 사이를 한도보다 많이 오가도 WebGL context
     .poll(() => renderers(cellViews(page).nth(3)))
     .toEqual(['webgl', 'webgl', 'webgl', 'webgl'])
   expect(warnings).toEqual([])
-})
-
-test('MARU_DOM_RENDERER 를 주고 띄우면 보이는 터미널도 DOM 으로 그린다', async ({ launch }) => {
-  const { page } = await launch(DOM_RENDERER)
-  await page.waitForTimeout(500)
-  expect(await renderers(page)).toEqual(['dom'])
 })

@@ -26,24 +26,25 @@ async function cursorColumn(page: Page): Promise<number> {
   })
 }
 
-test('emoji·한글을 찍은 뒤 커서를 Claude Code 가 세는 열에 둔다', async ({ launch }) => {
-  const { page } = await launch()
-  for (const [name, text, cells] of SAMPLES) {
-    // read 가 Enter 를 기다리는 동안 커서는 글자 바로 뒤에 있다.
-    await page.keyboard.type(`clear; printf '${octal(text)}'; read -rs\n`)
-    await expect.poll(() => cursorColumn(page), { message: name }).toBe(cells)
-    await page.keyboard.press('Enter')
-  }
-})
-
-test('emoji 를 찍고 재시작하면 maru-pty 가 재생한 커서가 xterm 이 센 열과 같다', async ({
+test('emoji·한글을 찍은 뒤 커서를 Claude Code 가 세는 열에 두고, 재시작하면 maru-pty 가 재생한 커서가 xterm 이 센 열과 같다', async ({
   launch
 }) => {
   const first = await launch()
-  await first.page.keyboard.type(`clear; printf '${octal('👨‍👩‍👧👍🏽❤️')}'; read -rs\n`)
-  await expect.poll(() => cursorColumn(first.page)).toBe(6)
+  await test.step('emoji·한글을 찍은 뒤 커서를 Claude Code 가 세는 열에 둔다', async () => {
+    for (const [name, text, cells] of SAMPLES) {
+      // read 가 Enter 를 기다리는 동안 커서는 글자 바로 뒤에 있다.
+      await first.page.keyboard.type(`clear; printf '${octal(text)}'; read -rs\n`)
+      await expect.poll(() => cursorColumn(first.page), { message: name }).toBe(cells)
+      await first.page.keyboard.press('Enter')
+    }
+  })
 
-  await restartWith(first.app)
-  const again = await launch()
-  await expect.poll(() => cursorColumn(again.page)).toBe(6)
+  await test.step('emoji 를 찍고 재시작하면 maru-pty 가 재생한 커서가 xterm 이 센 열과 같다', async () => {
+    await first.page.keyboard.type(`clear; printf '${octal('👨‍👩‍👧👍🏽❤️')}'; read -rs\n`)
+    await expect.poll(() => cursorColumn(first.page)).toBe(6)
+
+    await restartWith(first.app)
+    const again = await launch()
+    await expect.poll(() => cursorColumn(again.page)).toBe(6)
+  })
 })

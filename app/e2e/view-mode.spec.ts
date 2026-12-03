@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import {
+  DOM_RENDERER,
   activePane,
   cli,
   CLASSIC_SCROLLBARS,
@@ -177,7 +178,7 @@ async function overflows(page: Page): Promise<boolean> {
   return page.locator('.terminals').evaluate((el) => el.scrollWidth > el.clientWidth)
 }
 
-test('View 메뉴의 Toggle View Mode 는 cell 을 가로로 늘어놓아 80열로 보이고, 다시 누르면 선택한 것만 보인다', async ({
+test('View 메뉴의 Toggle View Mode 는 cell 을 가로로 늘어놓아 80열로 보이고, 다시 누르면 선택한 것만 보인다. columns 에서 사이드바로 고른 cell 만 선택 표시를 하고, 다른 cell 을 고르면 표시가 옮겨 간다', async ({
   launch
 }) => {
   const launched = await launch()
@@ -199,6 +200,17 @@ test('View 메뉴의 Toggle View Mode 는 cell 을 가로로 늘어놓아 80열�
   expect(b.y).toBe(a.y)
   expect(b.height).toBe(a.height)
   await expectCols(page, 80)
+
+  await test.step('columns 에서 사이드바로 고른 cell 만 선택 표시를 하고, 다른 cell 을 고르면 표시가 옮겨 간다', async () => {
+    await cellItems(page).nth(0).click()
+    await expect(cellViews(page).nth(0)).toHaveClass(/selected/)
+    await expect(cellViews(page).nth(1)).not.toHaveClass(/selected/)
+
+    await cellItems(page).nth(1).click()
+    await expect(cellViews(page).nth(1)).toHaveClass(/selected/)
+    await expect(cellViews(page).nth(0)).not.toHaveClass(/selected/)
+  })
+
   await cellItems(page).first().click()
   await expectCols(page, 80)
   await run(page, 'echo "x=$X"', 'x=a-2')
@@ -211,15 +223,41 @@ test('View 메뉴의 Toggle View Mode 는 cell 을 가로로 늘어놓아 80열�
   await expectCols(page, single.cols)
 })
 
-test('팔레트의 Toggle View Mode 도 view mode 를 바꾸고, 키는 터미널로 간다', async ({ launch }) => {
+test('팔레트의 Toggle View Mode 도 view mode 를 바꾸고, 키는 터미널로 간다. columns 에서 줌이나 창 크기를 바꿔도 pane 은 80열이다', async ({
+  launch
+}) => {
   const launched = await launch()
-  const { page } = launched
-  await openPalette(launched)
-  await page.keyboard.type('view mode')
-  await page.keyboard.press('Enter')
+  const { app, page } = launched
 
-  await expect(page.locator('.terminals')).toHaveClass(/columns/)
-  await expectCols(page, 80)
+  await test.step('팔레트의 Toggle View Mode 도 view mode 를 바꾸고, 키는 터미널로 간다', async () => {
+    await openPalette(launched)
+    await page.keyboard.type('view mode')
+    await page.keyboard.press('Enter')
+
+    await expect(page.locator('.terminals')).toHaveClass(/columns/)
+    await expectCols(page, 80)
+  })
+
+  await test.step('columns 에서 줌을 바꿔도 pane 은 80열이다', async () => {
+    await expectCols(page, 80)
+
+    const before = await page.evaluate(() => devicePixelRatio)
+    await setZoom(app, 0.5)
+    await expect.poll(() => page.evaluate(() => devicePixelRatio)).not.toBe(before)
+    await expectCols(page, 80)
+    await setZoom(app, 0)
+    await expect.poll(() => page.evaluate(() => devicePixelRatio)).toBe(before)
+    await expectCols(page, 80)
+  })
+
+  await test.step('columns 에서 창 크기를 바꿔도 pane 은 80열이다', async () => {
+    const before = await shellSize(page)
+
+    await resizeBy(app, -200, -180)
+
+    await expect.poll(async () => (await shellSize(page)).rows).toBeLessThan(before.rows)
+    expect((await shellSize(page)).cols).toBe(80)
+  })
 })
 
 test('columns 에서 좌우로 나누면 고르지 않게 나눠도 pane 마다 80열이다', async ({ launch }) => {
@@ -365,62 +403,50 @@ test('columns 에서 pane 의 디렉토리가 바뀌어도 스크롤한 자리�
   expect(await area.evaluate((el) => el.scrollLeft)).toBe(0)
 })
 
-test('columns 에서 사이드바로 다른 cell 을 고르거나 고른 cell 을 다시 누르거나 pane 을 나누거나 pane 포커스를 옮기면 부드럽게 스크롤해 바로 스크롤한 자리에 선다', async ({
+test('columns 에서 사이드바로 다른 cell 을 고르거나 고른 cell 을 다시 누르거나 pane 을 나누거나 pane 포커스를 옮기면 부드럽게 스크롤해 바로 스크롤한 자리에 선다. columns 로 바꿀 때는 바로 스크롤하고, 스크롤하는 중에 사용자가 스크롤하면 그 자리를 뺏지 않는다', async ({
   launch
 }) => {
   const launched = await launch()
   const { app, page } = launched
   await newWorkspace(launched, 2)
   await newWorkspace(launched, 3)
-  await toggleView(launched, 'columns')
-  await expectRevealed(page)
   const area = page.locator('.terminals')
 
-  expectSmooth(await scrollsOf(page, () => cellItems(page).first().click()))
-  await expectRevealed(page)
+  await test.step('columns 로 바꾸면 바로 스크롤한다', async () => {
+    expectInstant(await scrollsOf(page, () => toggleView(launched, 'columns')))
+    await expectRevealed(page)
+  })
 
-  await area.evaluate((el) => (el.scrollLeft = el.scrollWidth))
-  expectSmooth(await scrollsOf(page, () => cellItems(page).first().click()))
-  await expectRevealed(page)
+  await test.step('columns 에서 사이드바로 다른 cell 을 고르거나 고른 cell 을 다시 누르거나 pane 을 나누거나 pane 포커스를 옮기면 부드럽게 스크롤해 바로 스크롤한 자리에 선다', async () => {
+    expectSmooth(await scrollsOf(page, () => cellItems(page).first().click()))
+    await expectRevealed(page)
 
-  expectSmooth(await scrollsOf(page, () => split(app, page, 'split-right', 2)))
-  await expectRevealed(page)
-  expectSmooth(await scrollsOf(page, () => clickMenu(app, 'focus-pane-left')))
-  await expect(panes(page).nth(0).locator('.terminal-view')).toHaveClass(/active/)
-  await expectRevealed(page)
-})
+    await area.evaluate((el) => (el.scrollLeft = el.scrollWidth))
+    expectSmooth(await scrollsOf(page, () => cellItems(page).first().click()))
+    await expectRevealed(page)
 
-test('columns 로 바꾸면 바로 스크롤한다', async ({ launch }) => {
-  const launched = await launch()
-  const { page } = launched
-  await newWorkspace(launched, 2)
-  await newWorkspace(launched, 3)
+    expectSmooth(await scrollsOf(page, () => split(app, page, 'split-right', 2)))
+    await expectRevealed(page)
+    expectSmooth(await scrollsOf(page, () => clickMenu(app, 'focus-pane-left')))
+    await expect(panes(page).nth(0).locator('.terminal-view')).toHaveClass(/active/)
+    await expectRevealed(page)
+  })
 
-  expectInstant(await scrollsOf(page, () => toggleView(launched, 'columns')))
-  await expectRevealed(page)
-})
+  await test.step('columns 에서 포커스를 따라 스크롤하는 중에 사용자가 스크롤하면 그 자리를 뺏지 않는다', async () => {
+    await cellItems(page).nth(2).click()
+    await expectRevealed(page)
+    const start = await area.evaluate((el) => el.scrollLeft)
 
-test('columns 에서 포커스를 따라 스크롤하는 중에 사용자가 스크롤하면 그 자리를 뺏지 않는다', async ({
-  launch
-}) => {
-  const launched = await launch()
-  const { page } = launched
-  await newWorkspace(launched, 2)
-  await newWorkspace(launched, 3)
-  await toggleView(launched, 'columns')
-  await expectRevealed(page)
-  const area = page.locator('.terminals')
-  const start = await area.evaluate((el) => el.scrollLeft)
-
-  await cellItems(page).first().click()
-  const [left, max] = await area.evaluate(async (el, start) => {
-    const frame = (): Promise<unknown> => new Promise((r) => requestAnimationFrame(r))
-    while (el.scrollLeft === start) await frame()
-    el.scrollLeft = el.scrollWidth
-    for (let n = 0; n < 40; n++) await frame()
-    return [el.scrollLeft, el.scrollWidth - el.clientWidth]
-  }, start)
-  expect(left).toBe(max)
+    await cellItems(page).first().click()
+    const [left, max] = await area.evaluate(async (el, start) => {
+      const frame = (): Promise<unknown> => new Promise((r) => requestAnimationFrame(r))
+      while (el.scrollLeft === start) await frame()
+      el.scrollLeft = el.scrollWidth
+      for (let n = 0; n < 40; n++) await frame()
+      return [el.scrollLeft, el.scrollWidth - el.clientWidth]
+    }, start)
+    expect(left).toBe(max)
+  })
 })
 
 test('columns 에서 포커스를 빠르게 이어 옮겨도 마지막으로 옮긴 뒤 곧 그 pane 에 선다', async ({
@@ -876,56 +902,15 @@ test('고전 스크롤바 설정의 columns 에서 가로 스크롤바의 손잡
   await run(page, 'echo typed-$((1+1))', 'typed-2')
 })
 
-test('columns 에서 사이드바로 고른 cell 만 선택 표시를 하고, 다른 cell 을 고르면 표시가 옮겨 간다', async ({
-  launch
-}) => {
-  const launched = await launch()
-  const { page } = launched
-  await newWorkspace(launched, 2)
-  await toggleView(launched, 'columns')
-
-  await cellItems(page).nth(0).click()
-  await expect(cellViews(page).nth(0)).toHaveClass(/selected/)
-  await expect(cellViews(page).nth(1)).not.toHaveClass(/selected/)
-
-  await cellItems(page).nth(1).click()
-  await expect(cellViews(page).nth(1)).toHaveClass(/selected/)
-  await expect(cellViews(page).nth(0)).not.toHaveClass(/selected/)
-})
-
-test('columns 에서 줌을 바꿔도 pane 은 80열이다', async ({ launch }) => {
-  const launched = await launch()
-  const { app, page } = launched
-  await toggleView(launched, 'columns')
-  await expectCols(page, 80)
-
-  const before = await page.evaluate(() => devicePixelRatio)
-  await setZoom(app, 0.5)
-  await expect.poll(() => page.evaluate(() => devicePixelRatio)).not.toBe(before)
-  await expectCols(page, 80)
-})
-
 test('DOM 으로 그려도 글꼴 크기 8 의 columns pane 은 80열이다', async ({ launch, dataDir }) => {
   writeConfig(dataDir, '[terminal]\nfont-size = 8\n')
-  const launched = await launch()
+  const launched = await launch(DOM_RENDERER)
   const { page } = launched
   await toggleView(launched, 'columns')
   await expectCols(page, 80)
 })
 
-test('columns 에서 창 크기를 바꿔도 pane 은 80열이다', async ({ launch }) => {
-  const launched = await launch()
-  const { app, page } = launched
-  await toggleView(launched, 'columns')
-  const before = await shellSize(page)
-
-  await resizeBy(app, -200, -180)
-
-  await expect.poll(async () => (await shellSize(page)).rows).toBeLessThan(before.rows)
-  expect((await shellSize(page)).cols).toBe(80)
-})
-
-test('columns 에서 마우스 트래킹을 켠 터미널 위에서도 가로 스와이프로 스크롤하고, 세로 wheel 은 프로그램에 간다', async ({
+test('columns 에서 마우스 트래킹을 켠 터미널 위에서도 가로 스와이프로 스크롤하고, 세로 wheel 은 프로그램에 간다. 마우스 트래킹 없는 alt buffer 위의 가로 스와이프는 화살표 키가 되지 않고 스크롤한다', async ({
   launch
 }) => {
   const launched = await launch()
@@ -935,41 +920,38 @@ test('columns 에서 마우스 트래킹을 켠 터미널 위에서도 가로 �
   await toggleView(launched, 'columns')
   await cellItems(page).first().click()
   const area = page.locator('.terminals')
-  await expect.poll(() => area.evaluate((el) => el.scrollLeft)).toBe(0)
-  await run(page, "printf '\\033[?1000h'; echo on-$((1+1))", 'on-2')
-  await expect(activePane(page).locator('.xterm')).toHaveClass(/enable-mouse-events/)
-  const box = (await activePane(page).locator('.xterm-screen').boundingBox())!
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
 
-  await page.mouse.wheel(300, 0)
-  await expect.poll(() => area.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
+  await test.step('columns 에서 마우스 트래킹을 켠 터미널 위에서도 가로 스와이프로 스크롤하고, 세로 wheel 은 프로그램에 간다', async () => {
+    await expect.poll(() => area.evaluate((el) => el.scrollLeft)).toBe(0)
+    await run(page, "printf '\\033[?1000h'; echo on-$((1+1))", 'on-2')
+    await expect(activePane(page).locator('.xterm')).toHaveClass(/enable-mouse-events/)
+    const box = (await activePane(page).locator('.xterm-screen').boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
 
-  await area.evaluate((el) => (el.scrollLeft = 0))
-  await page.keyboard.type('cat -v\n')
-  await page.mouse.wheel(0, 100)
-  await expect(screen(page)).toShow('^[[M')
-  expect(await area.evaluate((el) => el.scrollLeft)).toBe(0)
-})
+    await page.mouse.wheel(300, 0)
+    await expect.poll(() => area.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
 
-test('columns 에서 마우스 트래킹 없는 alt buffer 위의 가로 스와이프는 화살표 키가 되지 않고 스크롤한다', async ({
-  launch
-}) => {
-  const launched = await launch()
-  const { page } = launched
-  await newWorkspace(launched, 2)
-  await newWorkspace(launched, 3)
-  await toggleView(launched, 'columns')
-  await cellItems(page).first().click()
-  const area = page.locator('.terminals')
-  await expect.poll(() => area.evaluate((el) => el.scrollLeft)).toBe(0)
-  await run(page, "printf '\\033[?1049h'; echo alt-$((1+1)); cat -v", 'alt-2')
-  const box = (await activePane(page).locator('.xterm-screen').boundingBox())!
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await area.evaluate((el) => (el.scrollLeft = 0))
+    await page.keyboard.type('cat -v\n')
+    await page.mouse.wheel(0, 100)
+    await expect(screen(page)).toShow('^[[M')
+    expect(await area.evaluate((el) => el.scrollLeft)).toBe(0)
+  })
 
-  await page.mouse.wheel(300, 60)
-  await expect.poll(() => area.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
+  await test.step('columns 에서 마우스 트래킹 없는 alt buffer 위의 가로 스와이프는 화살표 키가 되지 않고 스크롤한다', async () => {
+    await page.keyboard.press('Control+C')
+    await run(page, "printf '\\033[?1000l'; echo off-$((1+1))", 'off-2')
+    await expect(activePane(page).locator('.xterm')).not.toHaveClass(/enable-mouse-events/)
+    await expect.poll(() => area.evaluate((el) => el.scrollLeft)).toBe(0)
+    await run(page, "printf '\\033[?1049h'; echo alt-$((1+1)); cat -v", 'alt-2')
+    const box = (await activePane(page).locator('.xterm-screen').boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
 
-  await area.evaluate((el) => (el.scrollLeft = 0))
-  await page.mouse.wheel(0, 100)
-  await expect(screen(page)).toShow('^[[B')
+    await page.mouse.wheel(300, 60)
+    await expect.poll(() => area.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
+
+    await area.evaluate((el) => (el.scrollLeft = 0))
+    await page.mouse.wheel(0, 100)
+    await expect(screen(page)).toShow('^[[B')
+  })
 })

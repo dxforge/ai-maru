@@ -51,37 +51,36 @@ test('띄울 때 terminal.theme 의 테마로 앱 화면·터미널·창 배경�
   await expect(toast(page)).toHaveCount(0)
 })
 
-test('저장하면 떠 있는 터미널에 바로 적용하고, 파일을 지우면 기본 테마로 돌아간다', async ({
+test('저장하면 떠 있는 터미널에 바로 적용하고, 파일을 지우면 기본 테마로, 라이트·다크 짝을 적으면 OS 모드의 테마로 그린다', async ({
   launch,
   dataDir
 }) => {
   const { app, page } = await launch()
-  expect(await ground(page)).toBe(DEFAULT)
-  writeConfig(dataDir, '[terminal]\ntheme = "Catppuccin Mocha"\n')
-  await expect.poll(() => ground(page)).toBe(MOCHA)
-  expect(await terminalBackground(page)).toBe(rgb(MOCHA))
-  await expect.poll(() => windowBackground(app)).toBe(MOCHA)
-  rmSync(configFile(dataDir))
-  await expect.poll(() => ground(page)).toBe(DEFAULT)
-  expect(await terminalBackground(page)).toBe(rgb(DEFAULT))
-  await expect.poll(() => windowBackground(app)).toBe(DEFAULT)
-})
 
-test('라이트·다크 짝을 적으면 창 틀은 OS 를 따르고, 터미널은 OS 모드의 테마다', async ({
-  launch,
-  dataDir
-}) => {
-  const { app, page } = await launch()
-  writeConfig(
-    dataDir,
-    '[terminal]\ntheme = { light = "Catppuccin Latte", dark = "Catppuccin Mocha" }\n'
-  )
-  await expect.poll(() => themeSource(app)).toBe('system')
-  const dark = await app.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors)
-  await expect.poll(() => prefersDark(page)).toBe(dark)
-  await expect.poll(() => ground(page)).toBe(dark ? MOCHA : LATTE)
-  await expect.poll(() => windowBackground(app)).toBe(dark ? MOCHA : LATTE)
-  await expect(toast(page)).toHaveCount(0)
+  await test.step('저장하면 떠 있는 터미널에 바로 적용하고, 파일을 지우면 기본 테마로 돌아간다', async () => {
+    expect(await ground(page)).toBe(DEFAULT)
+    writeConfig(dataDir, '[terminal]\ntheme = "Catppuccin Mocha"\n')
+    await expect.poll(() => ground(page)).toBe(MOCHA)
+    expect(await terminalBackground(page)).toBe(rgb(MOCHA))
+    await expect.poll(() => windowBackground(app)).toBe(MOCHA)
+    rmSync(configFile(dataDir))
+    await expect.poll(() => ground(page)).toBe(DEFAULT)
+    expect(await terminalBackground(page)).toBe(rgb(DEFAULT))
+    await expect.poll(() => windowBackground(app)).toBe(DEFAULT)
+  })
+
+  await test.step('라이트·다크 짝을 적으면 창 틀은 OS 를 따르고, 터미널은 OS 모드의 테마다', async () => {
+    writeConfig(
+      dataDir,
+      '[terminal]\ntheme = { light = "Catppuccin Latte", dark = "Catppuccin Mocha" }\n'
+    )
+    await expect.poll(() => themeSource(app)).toBe('system')
+    const dark = await app.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors)
+    await expect.poll(() => prefersDark(page)).toBe(dark)
+    await expect.poll(() => ground(page)).toBe(dark ? MOCHA : LATTE)
+    await expect.poll(() => windowBackground(app)).toBe(dark ? MOCHA : LATTE)
+    await expect(toast(page)).toHaveCount(0)
+  })
 })
 
 test('기본 테마로 닫았다가 다시 띄워도 창 틀은 어둡다', async ({ launch }) => {

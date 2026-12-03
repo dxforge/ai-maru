@@ -98,92 +98,85 @@ test('설정 파일의 font-size 가 바뀌면 크기를 바꾸지 않은 cell �
   expect(await fontSizes(page)).toEqual([['18px'], [PLUS1]])
 })
 
-test('재시작하면 cell 마다 바꾼 크기를 되살리고, columns 카드 폭과 셸이 본 크기도 그대로다', async ({
-  launch
-}) => {
-  const first = await launch(DOM_RENDERER)
-  await toggleView(first, 'columns')
-  await newWorkspace(first, 2)
-  await increase(first.app)
-  await increase(first.app)
-  await expect.poll(() => fontSizes(first.page)).toEqual([[BASE], [PLUS2]])
-  const widths = await cardWidths(first.page)
-  const before = await shellSize(first.page)
-
-  await restartWith(first.app)
-  const { page } = await launch(DOM_RENDERER)
-  await expect.poll(() => fontSizes(page)).toEqual([[BASE], [PLUS2]])
-  await expect.poll(() => cardWidths(page)).toEqual(widths)
-  await expect.poll(() => shellSize(page)).toEqual(before)
-})
-
-test('columns 보기에서 크기를 키운 카드는 pane 이 80열인 채로 넓어지고, 헤더도 그 크기를 따른다', async ({
+test('columns 보기에서 크기를 키운 카드는 pane 이 80열인 채로 넓어지고, 재시작하면 cell 마다 바꾼 크기와 카드 폭, 셸이 본 크기를 되살린다', async ({
   launch
 }) => {
   const launched = await launch(DOM_RENDERER)
   const { app, page } = launched
-  await toggleView(launched, 'columns')
-  await newWorkspace(launched, 2)
-  for (let i = 0; i < 4; i++) await increase(app)
-  await expect.poll(() => fontSizes(page)).toEqual([[BASE], [PLUS4]])
-  await expect.poll(async () => (await shellSize(page)).cols).toBe(80)
+  await test.step('columns 보기에서 크기를 키운 카드는 pane 이 80열인 채로 넓어지고, 헤더도 그 크기를 따른다', async () => {
+    await toggleView(launched, 'columns')
+    await newWorkspace(launched, 2)
+    for (let i = 0; i < 4; i++) await increase(app)
+    await expect.poll(() => fontSizes(page)).toEqual([[BASE], [PLUS4]])
+    await expect.poll(async () => (await shellSize(page)).cols).toBe(80)
 
-  const measure = (i: number) =>
-    cellViews(page)
-      .nth(i)
-      .evaluate((w) => ({
-        width: w.getBoundingClientRect().width,
-        header: w.querySelector('.pane-header')!.getBoundingClientRect().height,
-        title: getComputedStyle(w.querySelector('.pane-header .title')!).fontSize
-      }))
-  const [small, large] = [await measure(0), await measure(1)]
-  expect(large.width).toBeGreaterThan(small.width)
-  expect(large.header).toBeGreaterThan(small.header)
-  expect([small.title, large.title]).toEqual([BASE, PLUS4])
+    const measure = (i: number) =>
+      cellViews(page)
+        .nth(i)
+        .evaluate((w) => ({
+          width: w.getBoundingClientRect().width,
+          header: w.querySelector('.pane-header')!.getBoundingClientRect().height,
+          title: getComputedStyle(w.querySelector('.pane-header .title')!).fontSize
+        }))
+    const [small, large] = [await measure(0), await measure(1)]
+    expect(large.width).toBeGreaterThan(small.width)
+    expect(large.header).toBeGreaterThan(small.header)
+    expect([small.title, large.title]).toEqual([BASE, PLUS4])
+  })
+
+  await test.step('재시작하면 cell 마다 바꾼 크기를 되살리고, columns 카드 폭과 셸이 본 크기도 그대로다', async () => {
+    const widths = await cardWidths(page)
+    const before = await shellSize(page)
+
+    await restartWith(app)
+    const again = await launch(DOM_RENDERER)
+    await expect.poll(() => fontSizes(again.page)).toEqual([[BASE], [PLUS4]])
+    await expect.poll(() => cardWidths(again.page)).toEqual(widths)
+    await expect.poll(() => shellSize(again.page)).toEqual(before)
+  })
 })
 
-test('명령 팔레트에서 Increase·Decrease·Reset Font Size 를 실행한다', async ({ launch }) => {
-  const launched = await launch(DOM_RENDERER)
-  const { page } = launched
-  for (const [query, size] of [
-    ['increase font', PLUS1],
-    ['increase font', PLUS2],
-    ['decrease font', PLUS1],
-    ['reset font', BASE]
-  ]) {
-    await openPalette(launched)
-    await page.keyboard.type(query)
-    await page.keyboard.press('Enter')
-    await expect.poll(() => fontSizes(page)).toEqual([[size]])
-  }
-})
-
-// ⌘+ / ⌘- / ⌘0 자체는 macOS 메뉴가 받으므로 Playwright 키로는 재지 못한다. 메뉴에 걸리지 않아 창이 받는 키만 잰다.
-test('⌘= 과 ⇧ 를 쥔 채 누른 ⇧⌘- / ⇧⌘0 도 터미널에서 글꼴 크기를 바꾼다', async ({ launch }) => {
-  const { page } = await launch(DOM_RENDERER)
-  for (const [key, size] of [
-    ['Meta+Equal', PLUS1],
-    ['Meta+Equal', PLUS2],
-    ['Shift+Meta+Minus', PLUS1],
-    ['Shift+Meta+Digit0', BASE]
-  ]) {
-    await page.keyboard.press(key)
-    await expect.poll(() => fontSizes(page)).toEqual([[size]])
-  }
-})
-
-test('팔레트 입력창에 포커스가 있으면 창의 keydown 은 ⌘= / ⇧⌘- / ⇧⌘0 으로 글꼴 크기를 바꾸지 않는다', async ({
+test('명령 팔레트와 ⌘= / ⇧⌘- / ⇧⌘0 으로 글꼴 크기를 바꾸고, 팔레트 입력창에 포커스가 있으면 그 키는 바꾸지 않는다', async ({
   launch
 }) => {
   const launched = await launch(DOM_RENDERER)
   const { page } = launched
-  await openPalette(launched)
-  await page.keyboard.type('canv')
-  for (const key of ['Meta+Equal', 'Shift+Meta+Minus', 'Shift+Meta+Digit0'])
-    await page.keyboard.press(key)
-  await expect(page.locator('.palette .query')).toHaveValue('canv')
-  await expect(page.locator('.palette .query')).toBeFocused()
-  expect(await fontSizes(page)).toEqual([[BASE]])
+  await test.step('명령 팔레트에서 Increase·Decrease·Reset Font Size 를 실행한다', async () => {
+    for (const [query, size] of [
+      ['increase font', PLUS1],
+      ['increase font', PLUS2],
+      ['decrease font', PLUS1],
+      ['reset font', BASE]
+    ]) {
+      await openPalette(launched)
+      await page.keyboard.type(query)
+      await page.keyboard.press('Enter')
+      await expect.poll(() => fontSizes(page)).toEqual([[size]])
+    }
+  })
+
+  // ⌘+ / ⌘- / ⌘0 자체는 macOS 메뉴가 받으므로 Playwright 키로는 재지 못한다. 메뉴에 걸리지 않아 창이 받는 키만 잰다.
+  await test.step('⌘= 과 ⇧ 를 쥔 채 누른 ⇧⌘- / ⇧⌘0 도 터미널에서 글꼴 크기를 바꾼다', async () => {
+    for (const [key, size] of [
+      ['Meta+Equal', PLUS1],
+      ['Meta+Equal', PLUS2],
+      ['Shift+Meta+Minus', PLUS1],
+      ['Shift+Meta+Digit0', BASE]
+    ]) {
+      await page.keyboard.press(key)
+      await expect.poll(() => fontSizes(page)).toEqual([[size]])
+    }
+  })
+
+  await test.step('팔레트 입력창에 포커스가 있으면 창의 keydown 은 ⌘= / ⇧⌘- / ⇧⌘0 으로 글꼴 크기를 바꾸지 않는다', async () => {
+    await openPalette(launched)
+    await page.keyboard.type('canv')
+    for (const key of ['Meta+Equal', 'Shift+Meta+Minus', 'Shift+Meta+Digit0'])
+      await page.keyboard.press(key)
+    await expect(page.locator('.palette .query')).toHaveValue('canv')
+    await expect(page.locator('.palette .query')).toBeFocused()
+    expect(await fontSizes(page)).toEqual([[BASE]])
+  })
 })
 
 test('설정 파일의 글꼴을 바꿔도 글자 칸 크기가 같으면 columns 카드 폭과 셸이 본 크기가 그대로다', async ({

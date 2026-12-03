@@ -110,50 +110,48 @@ test('창이 낮아 지금 pane 줄이 목록 아래로 넘쳐도 ⌘P 전환기
   expect(box.y + box.height).toBeLessThanOrEqual(list.y + list.height)
 })
 
-test('⇧⌘P 팔레트에서 Go to Pane or Favorite… 를 고르면 팔레트 대신 전환기가 뜨고 키가 전환기로 간다', async ({
-  launch,
-  dataDir
-}) => {
-  const launched = await twoWorkspaces(launch, dataDir)
-  const { page } = launched
-  await openPalette(launched)
-  await page.keyboard.type('go to pane')
-  await page.keyboard.press('Enter')
-  await expect(page.locator('.palette:not(.switcher)')).toHaveCount(0)
-  await expect(switcher(page).locator('.query')).toBeFocused()
-  await page.keyboard.type('alpha')
-  await expect(paneItems(page)).toHaveCount(1)
-  await expect(switcher(page).locator('.query')).toBeFocused()
-})
-
-test('⌘P 전환기를 Esc 로 닫으면 열기 전의 pane 으로 키가 간다', async ({ launch, dataDir }) => {
-  const launched = await twoWorkspaces(launch, dataDir)
-  const { page, home } = launched
-  await openSwitcher(launched)
-  await page.keyboard.type('alpha')
-  await page.keyboard.press('Escape')
-  await expect(switcher(page)).toHaveCount(0)
-  await expect(cellGroups(page).nth(1)).toHaveClass(/selected/)
-  await run(page, 'pwd', `${home}/beta`)
-})
-
-test('⌘P 전환기에서 workspace 디렉토리를 고르면 그 디렉토리의 런처 명령 단계가 뜨고, 고른 명령을 그 workspace 의 새 cell 로 연다', async ({
+test('⌘P 전환기는 팔레트에서도 뜨고, Esc 로 닫으면 열기 전의 pane 으로 키가 가며, workspace 디렉토리를 고르면 그 디렉토리의 런처 명령 단계가 뜨고, 고른 명령을 그 workspace 의 새 cell 로 연다', async ({
   launch,
   dataDir
 }) => {
   const launched = await twoWorkspaces(launch, dataDir)
   const { page, home } = launched
-  await openSwitcher(launched)
-  await dirItems(page).filter({ hasText: 'alpha' }).click()
-  const launcher = page.locator('.palette.launcher')
-  await expect(launcher).toBeVisible()
-  await expect(switcher(page)).toHaveCount(0)
-  await expect(launcher.locator('.section')).toContainText('~/alpha')
-  await expect(launcher.locator('.section .where')).toHaveText('New Cell')
-  await page.keyboard.type('shell')
-  await page.keyboard.press('Enter')
-  await expect(launcher).toHaveCount(0)
-  await expect(cellItems(page)).toHaveCount(3)
-  await expect(cellGroups(page).nth(1)).toHaveClass(/selected/)
-  await run(page, 'pwd', `${home}/alpha`)
+
+  await test.step('⇧⌘P 팔레트에서 Go to Pane or Favorite… 를 고르면 팔레트 대신 전환기가 뜨고 키가 전환기로 간다', async () => {
+    await openPalette(launched)
+    await page.keyboard.type('go to pane')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.palette:not(.switcher)')).toHaveCount(0)
+    await expect(switcher(page).locator('.query')).toBeFocused()
+    await page.keyboard.type('alpha')
+    await expect(paneItems(page)).toHaveCount(1)
+    await expect(switcher(page).locator('.query')).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(switcher(page)).toHaveCount(0)
+  })
+
+  await test.step('⌘P 전환기를 Esc 로 닫으면 열기 전의 pane 으로 키가 간다', async () => {
+    await openSwitcher(launched)
+    await page.keyboard.type('alpha')
+    await page.keyboard.press('Escape')
+    await expect(switcher(page)).toHaveCount(0)
+    await expect(cellGroups(page).nth(1)).toHaveClass(/selected/)
+    await run(page, 'pwd', `${home}/beta`)
+  })
+
+  await test.step('⌘P 전환기에서 workspace 디렉토리를 고르면 그 디렉토리의 런처 명령 단계가 뜨고, 고른 명령을 그 workspace 의 새 cell 로 연다', async () => {
+    await openSwitcher(launched)
+    await dirItems(page).filter({ hasText: 'alpha' }).click()
+    const launcher = page.locator('.palette.launcher')
+    await expect(launcher).toBeVisible()
+    await expect(switcher(page)).toHaveCount(0)
+    await expect(launcher.locator('.section')).toContainText('~/alpha')
+    await expect(launcher.locator('.section .where')).toHaveText('New Cell')
+    await page.keyboard.type('shell')
+    await page.keyboard.press('Enter')
+    await expect(launcher).toHaveCount(0)
+    await expect(cellItems(page)).toHaveCount(3)
+    await expect(cellGroups(page).nth(1)).toHaveClass(/selected/)
+    await run(page, 'pwd', `${home}/alpha`)
+  })
 })

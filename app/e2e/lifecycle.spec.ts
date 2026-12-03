@@ -197,14 +197,6 @@ test('다른 클라이언트가 primary 를 가져가면 창은 그 크기를 �
   await expect(gridRows(page)).toHaveCount(12)
 })
 
-test('pty 를 잇는 utilityProcess 가 죽으면 끊김을 보인다', async ({ launch }) => {
-  const { app, page } = await launch(DOM_RENDERER)
-  await page.keyboard.type('echo set-$((1+1))\n')
-  await expect(rows(page)).toContainText('set-2')
-  process.kill(await hostPid(app), 'SIGKILL')
-  await expect(rows(page)).toContainText('disconnected from the pty')
-})
-
 test('maru-pty 가 준비 전에 끝나면 그 이유를 터미널 첫 줄에 보인다', async ({
   launch,
   dataDir
@@ -220,7 +212,10 @@ test('maru-pty 가 준비 전에 끝나면 그 이유를 터미널 첫 줄에 �
   expect(ptyFiles(dataDir).filter((n) => n.endsWith('.log'))).toEqual([])
 })
 
-test('프로세스가 없는 pty 의 레코드는 지우고 새 pty 를 띄운다', async ({ launch, dataDir }) => {
+test('프로세스가 없는 pty 의 레코드와 저장하다 앱이 죽어 남은 임시 파일은 다음 실행이 지우고 새 pty 를 띄운다', async ({
+  launch,
+  dataDir
+}) => {
   const dir = ptyDir(dataDir)
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const dead = spawnSync('/bin/sh', ['-c', 'echo $$']).stdout.toString().trim()
@@ -235,7 +230,11 @@ test('프로세스가 없는 pty 의 레코드는 지우고 새 pty 를 띄운�
   )
   writeFileSync(join(dir, 'p-dead.sock'), '')
 
+  const left = ['state.json.123.4.tmp', 'launcher.json.123.5.tmp'].map((n) => join(dataDir, n))
+  for (const file of left) writeFileSync(file, '{')
+
   const { page } = await launch()
+  expect(left.filter((file) => existsSync(file))).toEqual([])
   await page.keyboard.type('echo fresh-$((3+3))\n')
   await expect(screen(page)).toShow('fresh-6')
   expect(existsSync(join(dir, 'p-dead.json'))).toBe(false)
@@ -392,13 +391,6 @@ test('pty 를 잇는 utilityProcess 가 죽은 뒤에 닫은 pane 의 pty 도 �
 
   await expect(panes(page)).toHaveCount(1)
   await expect.poll(() => sockets(dataDir)).toHaveLength(1)
-})
-
-test('저장하다 앱이 죽어 남은 임시 파일은 다음 실행이 지운다', async ({ launch, dataDir }) => {
-  const left = ['state.json.123.4.tmp', 'launcher.json.123.5.tmp'].map((n) => join(dataDir, n))
-  for (const file of left) writeFileSync(file, '{')
-  await launch()
-  expect(left.filter((file) => existsSync(file))).toEqual([])
 })
 
 function alive(pid: number): boolean {

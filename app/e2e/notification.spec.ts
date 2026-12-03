@@ -1,6 +1,7 @@
 import type { Locator, Page } from '@playwright/test'
 import {
   cellGroups,
+  cellItems,
   expect,
   focusPane,
   hoverCard,
@@ -55,7 +56,7 @@ async function splitAndLeave(
   return { tty, shellName }
 }
 
-test('다른 pane 에 OSC 777 알림이 오면 사이드바 행 제목이 알림 본문이 되고 pane 헤더에 제목·본문이 붙으며, 그 pane 에 들어가 머물면 떠나지 않아도 돌아온다', async ({
+test('다른 pane 에 온 OSC 777·OSC 9 알림은 사이드바 행과 pane 헤더에 보이고, 그 pane 에 들어가 머물면 돌아온다', async ({
   launch,
   dataDir
 }) => {
@@ -64,59 +65,48 @@ test('다른 pane 에 OSC 777 알림이 오면 사이드바 행 제목이 알림
   const { tty, shellName } = await splitAndLeave(launched, dataDir)
   const row = shellRows(page).nth(1)
   const header = paneHeader(page, 1)
-  await page.keyboard.type(osc777('Tests', '3 failed; see log', tty))
-  await expect(row.locator('.title')).toHaveText('3 failed; see log')
-  await expect(row.locator('.state')).toHaveClass(/unread/)
-  await expect(row).toHaveAttribute('aria-label', /\. Notification: Tests: 3 failed; see log$/)
-  const card = await hoverCard(page, row)
-  await expect(card.locator('.name')).toHaveText(shellName)
-  await expect(card.locator('.notice')).toHaveText('Tests: 3 failed; see log')
-  await expect(header.locator('.title')).toHaveText(shellName)
-  await expect(header.locator('.notification')).toHaveText('Tests: 3 failed; see log')
-  await expect(header.locator('.status-icon')).toHaveClass(/unread/)
-  await expect(shellRows(page).nth(0).locator('.state')).not.toHaveClass(/unread/)
 
-  await focusPane(app, page, 'focus-pane-right', 1)
-  await expect(row.locator('.title')).toHaveText(shellName)
-  await expect(row.locator('.state')).not.toHaveClass(/unread/)
-  await expect(header.locator('.notification')).toHaveCount(0)
-  await expect(header.locator('.status-icon')).not.toHaveClass(/unread/)
-})
+  await test.step('다른 pane 에 OSC 777 알림이 오면 사이드바 행 제목이 알림 본문이 되고 pane 헤더에 제목·본문이 붙으며, 그 pane 에 들어가 머물면 떠나지 않아도 돌아온다', async () => {
+    await page.keyboard.type(osc777('Tests', '3 failed; see log', tty))
+    await expect(row.locator('.title')).toHaveText('3 failed; see log')
+    await expect(row.locator('.state')).toHaveClass(/unread/)
+    await expect(row).toHaveAttribute('aria-label', /\. Notification: Tests: 3 failed; see log$/)
+    const card = await hoverCard(page, row)
+    await expect(card.locator('.name')).toHaveText(shellName)
+    await expect(card.locator('.notice')).toHaveText('Tests: 3 failed; see log')
+    await expect(header.locator('.title')).toHaveText(shellName)
+    await expect(header.locator('.notification')).toHaveText('Tests: 3 failed; see log')
+    await expect(header.locator('.status-icon')).toHaveClass(/unread/)
+    await expect(shellRows(page).nth(0).locator('.state')).not.toHaveClass(/unread/)
 
-test('pane 헤더의 자리가 모자라면 알림 글이 pane 이름보다 먼저 줄어든다', async ({
-  launch,
-  dataDir
-}) => {
-  const launched = await launch()
-  const { page } = launched
-  const { tty } = await splitAndLeave(launched, dataDir)
-  const header = paneHeader(page, 1)
-  await page.keyboard.type(osc777('Tests', 'x'.repeat(300), tty))
-  await expect(header.locator('.notification')).toHaveCount(1)
-  const clipped = (el: Element): boolean => el.scrollWidth > el.clientWidth
-  expect(await header.locator('.notification').evaluate(clipped)).toBe(true)
-  expect(await header.locator('.title').evaluate(clipped)).toBe(false)
-})
+    await focusPane(app, page, 'focus-pane-right', 1)
+    await expect(row.locator('.title')).toHaveText(shellName)
+    await expect(row.locator('.state')).not.toHaveClass(/unread/)
+    await expect(header.locator('.notification')).toHaveCount(0)
+    await expect(header.locator('.status-icon')).not.toHaveClass(/unread/)
+  })
 
-test('OSC 9 알림은 본문을 행 제목과 헤더에 쓰고, 새 알림은 이전 것을 대신하며, 진행률 9;4 는 알림이 아니다', async ({
-  launch,
-  dataDir
-}) => {
-  const launched = await launch()
-  const { page } = launched
-  const { tty, shellName } = await splitAndLeave(launched, dataDir)
-  const row = shellRows(page).nth(1)
-  const header = paneHeader(page, 1)
-  await run(page, `printf '\\033]9;4;1;50\\007' > ${tty}; echo progress-$((1+1))`, 'progress-2')
-  await expect(row.locator('.state')).not.toHaveClass(/unread/)
-  await expect(row.locator('.title')).toHaveText(shellName)
+  await test.step('OSC 9 알림은 본문을 행 제목과 헤더에 쓰고, 새 알림은 이전 것을 대신하며, 진행률 9;4 는 알림이 아니다', async () => {
+    await focusPane(app, page, 'focus-pane-left', 0)
+    await run(page, `printf '\\033]9;4;1;50\\007' > ${tty}; echo progress-$((1+1))`, 'progress-2')
+    await expect(row.locator('.state')).not.toHaveClass(/unread/)
+    await expect(row.locator('.title')).toHaveText(shellName)
 
-  await page.keyboard.type(osc9('build done', tty))
-  await expect(row.locator('.title')).toHaveText('build done')
-  await expect(header.locator('.notification')).toHaveText('build done')
-  await page.keyboard.type(osc777('Deploy', 'ok', tty))
-  await expect(row.locator('.title')).toHaveText('ok')
-  await expect(header.locator('.notification')).toHaveText('Deploy: ok')
+    await page.keyboard.type(osc9('build done', tty))
+    await expect(row.locator('.title')).toHaveText('build done')
+    await expect(header.locator('.notification')).toHaveText('build done')
+    await page.keyboard.type(osc777('Deploy', 'ok', tty))
+    await expect(row.locator('.title')).toHaveText('ok')
+    await expect(header.locator('.notification')).toHaveText('Deploy: ok')
+  })
+
+  await test.step('pane 헤더의 자리가 모자라면 알림 글이 pane 이름보다 먼저 줄어든다', async () => {
+    await page.keyboard.type(osc777('Tests', 'x'.repeat(300), tty))
+    await expect(header.locator('.notification')).toContainText('xxx')
+    const clipped = (el: Element): boolean => el.scrollWidth > el.clientWidth
+    expect(await header.locator('.notification').evaluate(clipped)).toBe(true)
+    expect(await header.locator('.title').evaluate(clipped)).toBe(false)
+  })
 })
 
 test('보고 있는 pane 에 온 알림은 띄우지 않고, 앱 창에 focus 가 없을 때 온 알림은 띄운다', async ({
@@ -214,39 +204,38 @@ test('claude 의 Notification hook 은 상태가 같은 내용을 보이는 종�
   await expect(header.locator('.notification')).toHaveText('Deploy finished')
 })
 
-test('job 의 pty 로 pane:select 가 오면 그 job 이 든 cell 을 고른다', async ({
-  launch,
-  dataDir
-}) => {
-  const l = await launch()
-  const { app, page } = l
-  const job = await shellValue(page, dataDir, 'job', '$(maru job new --name sleeper sleep 600)')
-  await newWorkspace(l, 2)
-  await expect(cellGroups(page).nth(1)).toHaveClass(/selected/)
-
-  await app.evaluate(({ BrowserWindow }, pty) => {
-    BrowserWindow.getAllWindows()[0].webContents.send('pane:select', { pty })
-  }, job)
-  await expect(cellGroups(page).nth(0)).toHaveClass(/selected/)
-})
-
-test('데스크톱 알림을 누른 것처럼 pane:select 가 오면 그 pane 을 고르고 접은 workspace 를 편다', async ({
+test('pane:select 가 오면 그 pane 이나 job 이 든 cell 을 고르고, 접은 workspace 는 편다', async ({
   launch,
   dataDir
 }) => {
   const l = await launch()
   const { app, page } = l
   const first = await shellValue(page, dataDir, 'first', '$MARU_PTY_ID')
-  await newWorkspace(l, 2)
-  const head = workspaceHeads(page).nth(0)
-  await head.click()
-  await expect(head).toHaveAttribute('aria-expanded', 'false')
 
-  await app.evaluate(({ BrowserWindow }, pty) => {
-    BrowserWindow.getAllWindows()[0].webContents.send('pane:select', { pty })
-  }, first)
-  await expect(head).toHaveAttribute('aria-expanded', 'true')
-  await expect(cellGroups(page).nth(0)).toHaveClass(/selected/)
-  await expect(shellRows(page).nth(0)).toHaveClass(/focused/)
-  await run(page, 'echo $MARU_PTY_ID', first)
+  await test.step('job 의 pty 로 pane:select 가 오면 그 job 이 든 cell 을 고른다', async () => {
+    const job = await shellValue(page, dataDir, 'job', '$(maru job new --name sleeper sleep 600)')
+    await newWorkspace(l, 2)
+    await expect(cellGroups(page).nth(1)).toHaveClass(/selected/)
+
+    await app.evaluate(({ BrowserWindow }, pty) => {
+      BrowserWindow.getAllWindows()[0].webContents.send('pane:select', { pty })
+    }, job)
+    await expect(cellGroups(page).nth(0)).toHaveClass(/selected/)
+  })
+
+  await test.step('데스크톱 알림을 누른 것처럼 pane:select 가 오면 그 pane 을 고르고 접은 workspace 를 편다', async () => {
+    await cellItems(page).nth(1).click()
+    await expect(cellGroups(page).nth(1)).toHaveClass(/selected/)
+    const head = workspaceHeads(page).nth(0)
+    await head.click()
+    await expect(head).toHaveAttribute('aria-expanded', 'false')
+
+    await app.evaluate(({ BrowserWindow }, pty) => {
+      BrowserWindow.getAllWindows()[0].webContents.send('pane:select', { pty })
+    }, first)
+    await expect(head).toHaveAttribute('aria-expanded', 'true')
+    await expect(cellGroups(page).nth(0)).toHaveClass(/selected/)
+    await expect(shellRows(page).nth(0)).toHaveClass(/focused/)
+    await run(page, 'echo $MARU_PTY_ID', first)
+  })
 })

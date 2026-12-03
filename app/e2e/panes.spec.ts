@@ -29,28 +29,36 @@ import {
   zshHome
 } from './app'
 
-test('⌘D 는 포커스가 있는 pane 을 오른쪽으로 나눠 새 셸을 띄우고, 새 pane 이 키를 받는다', async ({
+test('⌘D 는 포커스가 있는 pane 을 오른쪽으로 나눠 새 셸을 띄우고, 새 pane 이 키를 받는다. single 에서 ⌘D 로 새 pane 을 다시 나누면 좌우로 늘어선 세 pane 의 폭이 같다', async ({
   launch,
   dataDir
 }) => {
   const { app, page } = await launch()
-  const full = await shellSize(page)
-  await page.keyboard.type('X=left-$((1+1))\n')
 
-  await split(app, page, 'split-right', 2)
+  await test.step('⌘D 는 포커스가 있는 pane 을 오른쪽으로 나눠 새 셸을 띄우고, 새 pane 이 키를 받는다', async () => {
+    const full = await shellSize(page)
+    await page.keyboard.type('X=left-$((1+1))\n')
 
-  const [left, right] = [await paneBox(page, 0), await paneBox(page, 1)]
-  expect(right.x).toBeGreaterThan(left.x + left.width - 1)
-  expect(right.y).toBe(left.y)
-  expect(right.height).toBe(left.height)
-  await typesInto(page, 1, 'right')
-  await run(page, 'echo "x=$X"', 'x=')
-  const half = await shellSize(page)
-  expect(half.rows).toBe(full.rows)
-  expect(half.cols).toBeLessThan(full.cols / 2 + 1)
-  expect(half.cols).toBeGreaterThan(full.cols / 2 - 3)
-  expect(sockets(dataDir)).toHaveLength(2)
-  await expect(cellItems(page)).toHaveCount(1)
+    await split(app, page, 'split-right', 2)
+
+    const [left, right] = [await paneBox(page, 0), await paneBox(page, 1)]
+    expect(right.x).toBeGreaterThan(left.x + left.width - 1)
+    expect(right.y).toBe(left.y)
+    expect(right.height).toBe(left.height)
+    await typesInto(page, 1, 'right')
+    await run(page, 'echo "x=$X"', 'x=')
+    const half = await shellSize(page)
+    expect(half.rows).toBe(full.rows)
+    expect(half.cols).toBeLessThan(full.cols / 2 + 1)
+    expect(half.cols).toBeGreaterThan(full.cols / 2 - 3)
+    expect(sockets(dataDir)).toHaveLength(2)
+    await expect(cellItems(page)).toHaveCount(1)
+  })
+
+  await test.step('single 에서 ⌘D 로 새 pane 을 다시 나누면 좌우로 늘어선 세 pane 의 폭이 같다', async () => {
+    await split(app, page, 'split-right', 3)
+    await expectEven(page, 'width', (await cellSize(page)).width)
+  })
 })
 
 test('⇧⌘D 는 아래로 나눈다', async ({ launch }) => {
@@ -90,45 +98,36 @@ async function expectEven(page: Page, length: 'width' | 'height', unit: number):
     .toBe('even')
 }
 
-test('single 에서 ⌘D 로 새 pane 을 다시 나누면 좌우로 늘어선 세 pane 의 폭이 같다', async ({
-  launch
-}) => {
-  const { app, page } = await launch()
-  await split(app, page, 'split-right', 2)
-  await split(app, page, 'split-right', 3)
-  await expectEven(page, 'width', (await cellSize(page)).width)
-})
-
-test('⌘⌥방향키는 그 방향의 pane 으로 포커스를 옮긴다', async ({ launch }) => {
+test('⌘⌥방향키와 터미널에서 ⇧⌘방향키는 그 방향의 pane 으로 포커스를 옮긴다', async ({ launch }) => {
   const { app, page } = await launch()
   await split(app, page, 'split-right', 2)
   await split(app, page, 'split-down', 3)
-  await typesInto(page, 2, 'start')
 
-  await clickMenu(app, 'focus-pane-up')
-  await typesInto(page, 1, 'up')
-  await clickMenu(app, 'focus-pane-left')
-  await typesInto(page, 0, 'left')
-  await clickMenu(app, 'focus-pane-right')
-  await typesInto(page, 1, 'right')
-  await clickMenu(app, 'focus-pane-down')
-  await typesInto(page, 2, 'down')
-})
+  await test.step('⌘⌥방향키는 그 방향의 pane 으로 포커스를 옮긴다', async () => {
+    await typesInto(page, 2, 'start')
 
-test('터미널에서 ⇧⌘방향키도 그 방향의 pane 으로 포커스를 옮긴다', async ({ launch }) => {
-  const { app, page } = await launch()
-  await split(app, page, 'split-right', 2)
-  await split(app, page, 'split-down', 3)
-  await typesInto(page, 2, 'start')
+    await clickMenu(app, 'focus-pane-up')
+    await typesInto(page, 1, 'up')
+    await clickMenu(app, 'focus-pane-left')
+    await typesInto(page, 0, 'left')
+    await clickMenu(app, 'focus-pane-right')
+    await typesInto(page, 1, 'right')
+    await clickMenu(app, 'focus-pane-down')
+    await typesInto(page, 2, 'down')
+  })
 
-  await page.keyboard.press('Shift+Meta+ArrowUp')
-  await typesInto(page, 1, 'up')
-  await page.keyboard.press('Shift+Meta+ArrowLeft')
-  await typesInto(page, 0, 'left')
-  await page.keyboard.press('Shift+Meta+ArrowRight')
-  await typesInto(page, 1, 'right')
-  await page.keyboard.press('Shift+Meta+ArrowDown')
-  await typesInto(page, 2, 'down')
+  await test.step('터미널에서 ⇧⌘방향키도 그 방향의 pane 으로 포커스를 옮긴다', async () => {
+    await typesInto(page, 2, 'shift-start')
+
+    await page.keyboard.press('Shift+Meta+ArrowUp')
+    await typesInto(page, 1, 'shift-up')
+    await page.keyboard.press('Shift+Meta+ArrowLeft')
+    await typesInto(page, 0, 'shift-left')
+    await page.keyboard.press('Shift+Meta+ArrowRight')
+    await typesInto(page, 1, 'shift-right')
+    await page.keyboard.press('Shift+Meta+ArrowDown')
+    await typesInto(page, 2, 'shift-down')
+  })
 })
 
 test('사이드바와 Next·Previous Pane 은 cell 안의 pane 을 나눈 배치 순서로 늘어놓고 돌며, 마지막 cell 에서는 다른 workspace 의 첫 cell 로 넘어간다', async ({
@@ -178,35 +177,36 @@ test('포커스가 터미널 밖에 있어도 ⇧⌘방향키는 pane 을 옮긴
   await typesInto(page, 0, 'left')
 })
 
-test('입력 pane 이 아닌 pane 에 마우스를 올리면 덮은 것이 옅어지고, 테두리와 입력은 원래 pane 에 남는다', async ({
+test('입력 pane 이 아닌 pane 에 마우스를 올리면 덮은 것이 옅어지고, 테두리와 입력은 원래 pane 에 남는다. pane 을 누르면 그 pane 이 포커스를 받는다', async ({
   launch
 }) => {
   const { app, page } = await launch()
   await split(app, page, 'split-right', 2)
-  const left = panes(page).nth(0)
-  await expect.poll(() => dimToken(left)).toBe('--dim')
 
-  await left.locator('.body').hover()
-  await expect.poll(() => dimToken(left)).toBe('--dim-hover')
-  await expect(left).not.toHaveClass(/focused/)
-  await expect(panes(page).nth(1)).toHaveClass(/focused/)
-  await typesInto(page, 1, 'hovered-left')
+  await test.step('입력 pane 이 아닌 pane 에 마우스를 올리면 덮은 것이 옅어지고, 테두리와 입력은 원래 pane 에 남는다', async () => {
+    const left = panes(page).nth(0)
+    await expect.poll(() => dimToken(left)).toBe('--dim')
 
-  await panes(page).nth(1).locator('.body').hover()
-  await expect.poll(() => dimToken(left)).toBe('--dim')
+    await left.locator('.body').hover()
+    await expect.poll(() => dimToken(left)).toBe('--dim-hover')
+    await expect(left).not.toHaveClass(/focused/)
+    await expect(panes(page).nth(1)).toHaveClass(/focused/)
+    await typesInto(page, 1, 'hovered-left')
 
-  await left.locator('.pane-header').hover()
-  await expect.poll(() => dimToken(left)).toBe('--dim-hover')
-  await expect(panes(page).nth(1)).toHaveClass(/focused/)
-})
+    await panes(page).nth(1).locator('.body').hover()
+    await expect.poll(() => dimToken(left)).toBe('--dim')
 
-test('pane 을 누르면 그 pane 이 포커스를 받는다', async ({ launch }) => {
-  const { app, page } = await launch()
-  await split(app, page, 'split-right', 2)
-  await panes(page).nth(0).click()
-  await typesInto(page, 0, 'clicked-left')
-  await panes(page).nth(1).click()
-  await typesInto(page, 1, 'clicked-right')
+    await left.locator('.pane-header').hover()
+    await expect.poll(() => dimToken(left)).toBe('--dim-hover')
+    await expect(panes(page).nth(1)).toHaveClass(/focused/)
+  })
+
+  await test.step('pane 을 누르면 그 pane 이 포커스를 받는다', async () => {
+    await panes(page).nth(0).click()
+    await typesInto(page, 0, 'clicked-left')
+    await panes(page).nth(1).click()
+    await typesInto(page, 1, 'clicked-right')
+  })
 })
 
 test('⌘W 는 포커스가 있는 pane 의 pty 를 끝내고 닫으며, 형제 pane 이 자리와 포커스를 받는다', async ({

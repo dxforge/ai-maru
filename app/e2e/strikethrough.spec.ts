@@ -50,6 +50,11 @@ for (const renderer of ['webgl', 'dom'] as const) {
         { timeout: 10_000 }
       )
       .toBe(true)
+    if (renderer === 'dom')
+      await test.step('MARU_DOM_RENDERER 를 주고 띄우면 보이는 터미널도 DOM 으로 그린다', async () => {
+        await expect(page.locator(WEBGL_CANVAS)).toHaveCount(0)
+        await expect(page.locator('.xterm-rows')).toHaveCount(1)
+      })
     const half = Math.floor(rows.length / 2)
     // 취소선은 글자 칸의 가운데 띠에만 있다. 밑줄은 아래 띠에, 반전은 글자 칸 전체에 걸린다.
     const full = rows.slice(0, half).flatMap((f, y) => (f > 0.95 ? [y / half] : []))

@@ -48,7 +48,7 @@ async function armKitty(page: Page, flags: number, read: string): Promise<void> 
   await drawn(page, `armed-${flags}-2`)
 }
 
-test('명령은 File·View 메뉴 맨 위에 단축키와 함께 팔레트의 묶음 순서로 있고 묶음 사이에 구분선이 있으며, ⌘W 는 Close Window 가 아니며, 새로 고침과 창 zoom 은 메뉴에 없다', async ({
+test('명령은 File·View 메뉴 맨 위에 단축키와 함께 팔레트의 묶음 순서로 있고 묶음 사이에 구분선이 있으며, ⌘W 는 Close Window 가 아니며, 새로 고침과 창 zoom 은 메뉴에 없다. Restart 는 앱 메뉴의 Quit 바로 위에 있다', async ({
   launch
 }) => {
   const { app } = await launch()
@@ -128,6 +128,13 @@ test('명령은 File·View 메뉴 맨 위에 단축키와 함께 팔레트의 �
   expect(menus.roles).not.toContain('zoomin')
   expect(menus.roles).not.toContain('zoomout')
   expect(menus.roles).not.toContain('resetzoom')
+
+  await test.step('Restart 는 앱 메뉴의 Quit 바로 위에 있다', async () => {
+    const appItems = await app.evaluate(({ Menu }) =>
+      Menu.getApplicationMenu()!.items[0].submenu!.items.map((i) => i.id ?? i.role ?? '')
+    )
+    expect(appItems.slice(-2)).toEqual(['restart', 'quit'])
+  })
 })
 
 test('터미널에 포커스가 있어도 명령의 키는 셸로 보내지 않고 메뉴나 창으로 흘려보낸다', async ({
@@ -199,33 +206,33 @@ async function pressHangulCtrlR(page: Page): Promise<void> {
   await cdp.detach()
 }
 
-test('한글 배열의 ⌃R 은 플래그 4 를 켠 kitty 프로그램에 물리 키의 r 을 base layout key 로 붙여 간다', async ({
+test('한글 배열의 ⌃R 은 kitty 프로그램이 켠 플래그에 따라 base layout key 와 뗀 키를 붙여 간다', async ({
   launch
 }) => {
   const { page } = await launch(DOM_RENDERER)
-  await armKitty(page, 5, '-t 2 -n15')
-  await pressHangulCtrlR(page)
-  await expect(screen(page)).toShow("got=$'\\E[12593::114;5u'")
 
-  await armKitty(page, 1, '-t 2 -n10')
-  await pressHangulCtrlR(page)
-  await expect(screen(page)).toShow("got=$'\\E[12593;5u'")
+  await test.step('한글 배열의 ⌃R 은 플래그 4 를 켠 kitty 프로그램에 물리 키의 r 을 base layout key 로 붙여 간다', async () => {
+    await armKitty(page, 5, '-t 2 -n15')
+    await pressHangulCtrlR(page)
+    await expect(screen(page)).toShow("got=$'\\E[12593::114;5u'")
 
-  await page.keyboard.type(
-    'echo legacy-$((1+1)); IFS= read -rs -t 2 -n1 k; printf \'got=%q\\n\' "$k"\n'
-  )
-  await drawn(page, 'legacy-2')
-  await pressHangulCtrlR(page)
-  await expect(screen(page)).toShow("got=$'\\022'")
-})
+    await armKitty(page, 1, '-t 2 -n10')
+    await pressHangulCtrlR(page)
+    await expect(screen(page)).toShow("got=$'\\E[12593;5u'")
 
-test('플래그 2 를 함께 켠 kitty 프로그램에는 한글 배열의 ⌃R 을 뗄 때도 누를 때와 같은 키 번호와 base layout key 로 간다', async ({
-  launch
-}) => {
-  const { page } = await launch(DOM_RENDERER)
-  await armKitty(page, 7, '-t 2 -n32')
-  await pressHangulCtrlR(page)
-  await expect(screen(page)).toShow("got=$'\\E[12593::114;5u\\E[12593::114;5:3u'")
+    await page.keyboard.type(
+      'echo legacy-$((1+1)); IFS= read -rs -t 2 -n1 k; printf \'got=%q\\n\' "$k"\n'
+    )
+    await drawn(page, 'legacy-2')
+    await pressHangulCtrlR(page)
+    await expect(screen(page)).toShow("got=$'\\022'")
+  })
+
+  await test.step('플래그 2 를 함께 켠 kitty 프로그램에는 한글 배열의 ⌃R 을 뗄 때도 누를 때와 같은 키 번호와 base layout key 로 간다', async () => {
+    await armKitty(page, 7, '-t 2 -n32')
+    await pressHangulCtrlR(page)
+    await expect(screen(page)).toShow("got=$'\\E[12593::114;5u\\E[12593::114;5:3u'")
+  })
 })
 
 test('한글을 조합하는 중에 누른 한글 배열의 ⌃R 은 조합한 글자 뒤에 base layout key 를 붙여 kitty 프로그램에 간다', async ({
@@ -249,17 +256,6 @@ test('한글을 조합하는 중에 누른 한글 배열의 ⌃R 은 조합한 �
   await expect(screen(page)).toShow('got=ed95981b5b31323539333a3a3131343b35')
 })
 
-test('터미널에서 ⌘⌫ 은 커서 앞의 입력을 지운다', async ({ launch }) => {
-  const { page } = await launch()
-  await page.keyboard.type('echo gone')
-
-  await page.keyboard.press('Meta+Backspace')
-  await page.keyboard.type('echo kept-$((1+1))\n')
-
-  await expect(screen(page)).toShow('kept-2')
-  await expect(screen(page)).not.toShow('gone')
-})
-
 async function composeThenMetaKey(page: Page, code: string, keyCode: number): Promise<void> {
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('Input.imeSetComposition', { text: '하', selectionStart: 1, selectionEnd: 1 })
@@ -270,39 +266,57 @@ async function composeThenMetaKey(page: Page, code: string, keyCode: number): Pr
   await cdp.detach()
 }
 
-test('터미널에서 한글을 조합하는 중에 ⌘⌫ 을 누르면 조합하던 글자까지 지운다', async ({
+test('터미널에서 ⌘⌫ 은 커서 앞의 입력을 지우고, 한글을 조합하는 중의 ⌘⌫ 은 조합하던 글자까지 지우며 ⌘← 는 글자를 넣은 뒤 줄 처음으로 가고, ⌥P 는 ESC p 를 보내며, ⌘↩ 은 kitty 가 아닌 프로그램에도 가지 않는다', async ({
   launch
 }) => {
   const { page } = await launch()
-  await page.keyboard.insertText('안녕')
 
-  await composeThenMetaKey(page, 'Backspace', 8)
-  await page.keyboard.type('echo kept-$((1+1))\n')
+  await test.step('터미널에서 ⌘⌫ 은 커서 앞의 입력을 지운다', async () => {
+    await page.keyboard.type('echo gone')
 
-  await expect(screen(page)).toShow('kept-2')
-})
+    await page.keyboard.press('Meta+Backspace')
+    await page.keyboard.type('echo kept-$((1+1))\n')
 
-test('터미널에서 한글을 조합하는 중에 ⌘← 를 누르면 조합하던 글자를 넣은 뒤 줄 처음으로 간다', async ({
-  launch
-}) => {
-  const { page } = await launch()
-  await page.keyboard.insertText('안녕')
+    await expect(screen(page)).toShow('kept-2')
+    await expect(screen(page)).not.toShow('gone')
+  })
 
-  await composeThenMetaKey(page, 'ArrowLeft', 37)
-  await page.keyboard.type('echo ')
-  await page.keyboard.press('Meta+ArrowRight')
-  await page.keyboard.type('-$((1+1))\n')
+  await test.step('터미널에서 한글을 조합하는 중에 ⌘⌫ 을 누르면 조합하던 글자까지 지운다', async () => {
+    await page.keyboard.insertText('안녕')
 
-  await expect(screen(page)).toShow('안녕하-2')
-})
+    await composeThenMetaKey(page, 'Backspace', 8)
+    await page.keyboard.type('echo composed-$((1+1))\n')
 
-test('터미널에서 ⌥ 는 Meta 로 가서 ⌥P 는 ESC p 를 보낸다', async ({ launch }) => {
-  const { page } = await launch()
-  await page.keyboard.type('IFS= read -rsn2 k; printf \'got=%q\\n\' "$k"\n')
+    await expect(screen(page)).toShow('composed-2')
+  })
 
-  await page.keyboard.press('Alt+KeyP')
+  await test.step('터미널에서 한글을 조합하는 중에 ⌘← 를 누르면 조합하던 글자를 넣은 뒤 줄 처음으로 간다', async () => {
+    await page.keyboard.insertText('안녕')
 
-  await expect(screen(page)).toShow("got=$'\\Ep'")
+    await composeThenMetaKey(page, 'ArrowLeft', 37)
+    await page.keyboard.type('echo ')
+    await page.keyboard.press('Meta+ArrowRight')
+    await page.keyboard.type('-$((1+1))\n')
+
+    await expect(screen(page)).toShow('안녕하-2')
+  })
+
+  await test.step('터미널에서 ⌥ 는 Meta 로 가서 ⌥P 는 ESC p 를 보낸다', async () => {
+    await page.keyboard.type('IFS= read -rsn2 k; printf \'got=%q\\n\' "$k"\n')
+
+    await page.keyboard.press('Alt+KeyP')
+
+    await expect(screen(page)).toShow("got=$'\\Ep'")
+  })
+
+  await test.step('kitty 키보드 모드가 아닌 프로그램에도 표에 없는 ⌘↩ 은 가지 않는다', async () => {
+    await page.keyboard.type('IFS= read -rs -t 2 -n1 k; printf \'got=%q\\n\' "$k"\n')
+
+    await page.keyboard.press('Meta+Enter')
+    await page.keyboard.press('KeyX')
+
+    await expect(screen(page)).toShow('got=x')
+  })
 })
 
 test('kitty 키보드 모드인 프로그램이 떠 있어도 ⌘ 조합은 프로그램으로 가지 않고 메뉴나 창으로 흘려보낸다', async ({
@@ -348,16 +362,6 @@ test('kitty 키보드 모드인 프로그램이 떠 있어도 ⌘ 조합은 프�
   await expect(screen(page)).toShow('got=x')
 })
 
-test('kitty 키보드 모드가 아닌 프로그램에도 표에 없는 ⌘↩ 은 가지 않는다', async ({ launch }) => {
-  const { page } = await launch()
-  await page.keyboard.type('IFS= read -rs -t 2 -n1 k; printf \'got=%q\\n\' "$k"\n')
-
-  await page.keyboard.press('Meta+Enter')
-  await page.keyboard.press('KeyX')
-
-  await expect(screen(page)).toShow('got=x')
-})
-
 test('kitty 키보드 모드인 프로그램은 ⌘ 와, ⌘ 를 쥔 채 누른 ⇧·⌥·⌃ 같은 modifier 단독 누름은 받는다', async ({
   launch
 }) => {
@@ -388,38 +392,43 @@ test('터미널에서 ⌘A 는 터미널의 내용을 모두 고르고, ⇧⌘A 
   await expect(selection(page)).not.toHaveCount(0)
 })
 
-test('팔레트는 자신을 뺀 명령을 단축키와 함께 보이고, 입력한 단어로 거른다', async ({ launch }) => {
+test('팔레트는 자신을 뺀 명령을 단축키와 함께 보이고, 입력한 단어로 거른다. 입력창에서 ⇧⌘← 는 pane 을 옮기지 않고 입력한 글자를 고른다', async ({
+  launch
+}) => {
   const launched = await launch()
   const { page } = launched
-  await openPalette(launched)
-  await expect(items(page).first()).toHaveText('New Workspace⌘N')
-  await expect(items(page).first()).toHaveClass(/selected/)
 
-  await page.keyboard.type('canv')
-  await expect(items(page)).toHaveText(['Toggle Canvas⌥⌘B'])
-  await palette(page)
-    .locator('.query')
-    .dispatchEvent('keydown', { key: 'Enter', isComposing: true })
-  await page.keyboard.type('xyz')
-  await expect(items(page)).toHaveCount(0)
-  await expect(page.locator('aside.canvas')).toBeHidden()
-  await expect(palette(page)).toContainText('No matching commands')
-  await page.keyboard.press('Enter')
-  await expect(palette(page)).toBeVisible()
-})
+  await test.step('팔레트는 자신을 뺀 명령을 단축키와 함께 보이고, 입력한 단어로 거른다', async () => {
+    await openPalette(launched)
+    await expect(items(page).first()).toHaveText('New Workspace⌘N')
+    await expect(items(page).first()).toHaveClass(/selected/)
 
-test('팔레트 입력창에서 ⇧⌘← 는 pane 을 옮기지 않고 입력한 글자를 고른다', async ({ launch }) => {
-  const launched = await launch()
-  const { page } = launched
-  await openPalette(launched)
-  await page.keyboard.type('canv')
-  await page.keyboard.press('Shift+Meta+ArrowLeft')
-  await expect(palette(page)).toBeVisible()
-  const query = palette(page).locator('.query')
-  await expect(query).toBeFocused()
-  expect(
-    await query.evaluate((el: HTMLInputElement) => [el.selectionStart, el.selectionEnd])
-  ).toEqual([0, 4])
+    await page.keyboard.type('canv')
+    await expect(items(page)).toHaveText(['Toggle Canvas⌥⌘B'])
+    await palette(page)
+      .locator('.query')
+      .dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+    await page.keyboard.type('xyz')
+    await expect(items(page)).toHaveCount(0)
+    await expect(page.locator('aside.canvas')).toBeHidden()
+    await expect(palette(page)).toContainText('No matching commands')
+    await page.keyboard.press('Enter')
+    await expect(palette(page)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(palette(page)).toHaveCount(0)
+  })
+
+  await test.step('팔레트 입력창에서 ⇧⌘← 는 pane 을 옮기지 않고 입력한 글자를 고른다', async () => {
+    await openPalette(launched)
+    await page.keyboard.type('canv')
+    await page.keyboard.press('Shift+Meta+ArrowLeft')
+    await expect(palette(page)).toBeVisible()
+    const query = palette(page).locator('.query')
+    await expect(query).toBeFocused()
+    expect(
+      await query.evaluate((el: HTMLInputElement) => [el.selectionStart, el.selectionEnd])
+    ).toEqual([0, 4])
+  })
 })
 
 test('팔레트에서 Enter 로 New Workspace 를 실행하면 팔레트가 닫히고 새 터미널이 키를 받는다', async ({
@@ -528,13 +537,25 @@ test('팔레트는 기본으로 창 아래쪽에 pane 헤더를 가리지 않게
   expect(fixedEdge(full, shrunk), JSON.stringify({ full, shrunk })).toBe('bottom')
 })
 
-test('layout.palette = "top" 이면 팔레트는 창 위쪽에 뜨고 입력줄이 맨 위에 놓이며, 열린 채로 고쳐도 옮긴다', async ({
+test('layout.palette = "top" 이면 런처와 팔레트는 창 위쪽에 뜨고 입력줄이 맨 위에 놓이며, 팔레트가 열린 채로 고쳐도 옮긴다', async ({
   launch,
   dataDir
 }) => {
   writeConfig(dataDir, '[layout]\npalette = "top"\n')
   const launched = await launch()
-  const { page } = launched
+  const { app, page } = launched
+
+  await test.step('layout.palette = "top" 이면 런처도 창 위에 뜬다', async () => {
+    await clickMenu(app, 'launcher')
+    const launcher = page.locator('.palette.launcher')
+    await expect(launcher.locator('.query')).toBeFocused()
+    const box = (await launcher.boundingBox())!
+    const height = await page.evaluate(() => window.innerHeight)
+    expect(box.y).toBeLessThan(height / 2)
+    await page.keyboard.press('Escape')
+    await expect(launcher).toHaveCount(0)
+  })
+
   await openPalette(launched)
   const above = await paletteLayout(page)
   expect(above.top).toBeGreaterThanOrEqual(0)
@@ -554,19 +575,17 @@ test('layout.palette = "top" 이면 팔레트는 창 위쪽에 뜨고 입력줄�
   expect(fixedEdge(below, belowShrunk), JSON.stringify({ below, belowShrunk })).toBe('bottom')
 })
 
-for (const [position, label] of [
-  ['bottom', '아래'],
-  ['top', '위']
-] as const) {
-  test(`팔레트가 ${label}일 때 창이 낮아도 팔레트는 창 안에 남고, 처음에는 목록 맨 위가 보이며, 화살표로 고른 후보가 보이도록 목록이 스크롤되고, 묶음의 첫 후보를 고르면 그 묶음 제목도 보인다`, async ({
-    launch,
-    dataDir
-  }) => {
-    writeConfig(dataDir, `[layout]\npalette = "${position}"\n`)
-    const launched = await launch()
-    const { app, page } = launched
-    await resizeBy(app, 0, -400)
-    await expect.poll(() => page.evaluate(() => innerHeight)).toBeLessThan(400)
+test('팔레트가 아래든 위든 창이 낮아도 팔레트는 창 안에 남고, 처음에는 목록 맨 위가 보이며, 화살표로 고른 후보가 보이도록 목록이 스크롤되고, 묶음의 첫 후보를 고르면 그 묶음 제목도 보인다', async ({
+  launch,
+  dataDir
+}) => {
+  writeConfig(dataDir, '[layout]\npalette = "bottom"\n')
+  const launched = await launch()
+  const { app, page } = launched
+  await resizeBy(app, 0, -400)
+  await expect.poll(() => page.evaluate(() => innerHeight)).toBeLessThan(400)
+
+  const inLowWindow = async () => {
     await openPalette(launched)
     const inside = await paletteLayout(page)
     expect(inside.top).toBeGreaterThanOrEqual(0)
@@ -607,36 +626,50 @@ for (const [position, label] of [
     expect(await shown(cell)).toBe(false)
     await pick(/^New Cell/, 'ArrowUp')
     await expect.poll(() => shown(cell)).toBe(true)
-  })
-}
 
-test('항목을 누르거나, 마우스를 올린 항목에서 Enter 를 누르면 그 명령을 실행한다', async ({
+    await page.keyboard.press('Escape')
+    await expect(palette(page)).toHaveCount(0)
+  }
+  await test.step('팔레트가 아래일 때', inLowWindow)
+
+  await test.step('팔레트가 위일 때', async () => {
+    await openPalette(launched)
+    writeConfig(dataDir, '[layout]\npalette = "top"\n')
+    await expect.poll(async () => (await paletteLayout(page)).gap).toBeLessThan(0)
+    await page.keyboard.press('Escape')
+    await expect(palette(page)).toHaveCount(0)
+    await inLowWindow()
+  })
+})
+
+test('항목을 누르거나, 마우스를 올린 항목에서 Enter 를 누르면 그 명령을 실행한다. View 메뉴의 Toggle Canvas 는 팔레트 없이 Canvas 를 열고 닫는다', async ({
   launch
 }) => {
   const launched = await launch()
-  const { page } = launched
+  const { app, page } = launched
   const canvas = page.locator('aside.canvas')
-  await openPalette(launched)
-  await items(page).filter({ hasText: 'Toggle Canvas' }).click()
-  await expect(palette(page)).toHaveCount(0)
-  await expect(canvas).toBeVisible()
-  await typesIntoTerminal(page, 'clicked')
 
-  await openPalette(launched)
-  await items(page).filter({ hasText: 'Toggle Canvas' }).hover()
-  await expect(items(page).filter({ hasText: 'Toggle Canvas' })).toHaveClass(/selected/)
-  await page.keyboard.press('Enter')
-  await expect(canvas).toBeHidden()
-})
+  await test.step('항목을 누르거나, 마우스를 올린 항목에서 Enter 를 누르면 그 명령을 실행한다', async () => {
+    await openPalette(launched)
+    await items(page).filter({ hasText: 'Toggle Canvas' }).click()
+    await expect(palette(page)).toHaveCount(0)
+    await expect(canvas).toBeVisible()
+    await typesIntoTerminal(page, 'clicked')
 
-test('View 메뉴의 Toggle Canvas 는 팔레트 없이 Canvas 를 열고 닫는다', async ({ launch }) => {
-  const { app, page } = await launch()
-  const canvas = page.locator('aside.canvas')
-  await clickMenu(app, 'toggle-canvas')
-  await expect(canvas).toBeVisible()
-  await clickMenu(app, 'toggle-canvas')
-  await expect(canvas).toBeHidden()
-  await typesIntoTerminal(page, 'menu-toggle')
+    await openPalette(launched)
+    await items(page).filter({ hasText: 'Toggle Canvas' }).hover()
+    await expect(items(page).filter({ hasText: 'Toggle Canvas' })).toHaveClass(/selected/)
+    await page.keyboard.press('Enter')
+    await expect(canvas).toBeHidden()
+  })
+
+  await test.step('View 메뉴의 Toggle Canvas 는 팔레트 없이 Canvas 를 열고 닫는다', async () => {
+    await clickMenu(app, 'toggle-canvas')
+    await expect(canvas).toBeVisible()
+    await clickMenu(app, 'toggle-canvas')
+    await expect(canvas).toBeHidden()
+    await typesIntoTerminal(page, 'menu-toggle')
+  })
 })
 
 test('Next·Previous Cell 는 사이드바의 다음·이전 cell 을 선택하고 끝에서는 반대쪽 끝으로 돌며, 키는 그 터미널로 간다', async ({
@@ -678,30 +711,6 @@ test('View 메뉴의 Toggle Sidebar 는 사이드바를 접고 다시 펴며, �
   await expect(sidebar).not.toHaveClass(/collapsed/)
   await expect.poll(async () => (await shellSize(page)).cols).toBe(before.cols)
   await typesIntoTerminal(page, 'shown')
-})
-
-test('팔레트 안의 항목이 아닌 곳을 눌러도 입력창이 키를 받는다', async ({ launch }) => {
-  const launched = await launch()
-  const { page } = launched
-  await openPalette(launched)
-  await page.keyboard.type('zzz')
-  await palette(page).locator('.empty').click()
-  await palette(page).click({ position: { x: 2, y: 2 } })
-  await expect(palette(page).locator('.query')).toBeFocused()
-  await page.keyboard.press('Escape')
-  await expect(palette(page)).toHaveCount(0)
-  await typesIntoTerminal(page, 'inside')
-})
-
-test('Tab 으로 입력창을 떠나면 팔레트가 닫히고 키는 터미널로 간다', async ({ launch }) => {
-  const launched = await launch()
-  const { page } = launched
-  await openPalette(launched)
-  await page.keyboard.press('Tab')
-  await expect(palette(page)).toHaveCount(0)
-  // 글자를 치기 전에 본다. 사이드바의 버튼이 포커스를 받으면 친 공백이 그 버튼을 눌러 터미널로 포커스를 되돌리기 때문이다.
-  await expect(page.locator('.terminal-view.active .xterm-helper-textarea')).toBeFocused()
-  await typesIntoTerminal(page, 'tabbed')
 })
 
 test('팔레트가 열린 동안 선택된 cell 의 셸이 끝나면 팔레트가 닫히고 키는 남은 터미널로 간다', async ({
@@ -754,20 +763,45 @@ test('창이 포커스를 잃은 동안 셸이 끝나 터미널이 포커스를 
   await typesIntoTerminal(page, 'returned')
 })
 
-test('Esc 나 바깥을 누르면 실행하지 않고 닫히며 키는 터미널로 간다', async ({ launch }) => {
+test('Esc·바깥 누르기·Tab 은 실행하지 않고 팔레트를 닫아 키가 터미널로 가고, 팔레트 안의 항목이 아닌 곳을 누르면 입력창이 키를 받는다', async ({
+  launch
+}) => {
   const launched = await launch()
   const { page } = launched
-  await openPalette(launched)
-  await page.keyboard.type('new')
-  await page.keyboard.press('Escape')
-  await expect(palette(page)).toHaveCount(0)
-  await typesIntoTerminal(page, 'escaped')
 
-  await openPalette(launched)
-  await page.mouse.click(5, 300)
-  await expect(palette(page)).toHaveCount(0)
-  await expect(cellItems(page)).toHaveCount(1)
-  await typesIntoTerminal(page, 'outside')
+  await test.step('Esc 나 바깥을 누르면 실행하지 않고 닫히며 키는 터미널로 간다', async () => {
+    await openPalette(launched)
+    await page.keyboard.type('new')
+    await page.keyboard.press('Escape')
+    await expect(palette(page)).toHaveCount(0)
+    await typesIntoTerminal(page, 'escaped')
+
+    await openPalette(launched)
+    await page.mouse.click(5, 300)
+    await expect(palette(page)).toHaveCount(0)
+    await expect(cellItems(page)).toHaveCount(1)
+    await typesIntoTerminal(page, 'outside')
+  })
+
+  await test.step('팔레트 안의 항목이 아닌 곳을 눌러도 입력창이 키를 받는다', async () => {
+    await openPalette(launched)
+    await page.keyboard.type('zzz')
+    await palette(page).locator('.empty').click()
+    await palette(page).click({ position: { x: 2, y: 2 } })
+    await expect(palette(page).locator('.query')).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(palette(page)).toHaveCount(0)
+    await typesIntoTerminal(page, 'inside')
+  })
+
+  await test.step('Tab 으로 입력창을 떠나면 팔레트가 닫히고 키는 터미널로 간다', async () => {
+    await openPalette(launched)
+    await page.keyboard.press('Tab')
+    await expect(palette(page)).toHaveCount(0)
+    // 글자를 치기 전에 본다. 사이드바의 버튼이 포커스를 받으면 친 공백이 그 버튼을 눌러 터미널로 포커스를 되돌리기 때문이다.
+    await expect(page.locator('.terminal-view.active .xterm-helper-textarea')).toBeFocused()
+    await typesIntoTerminal(page, 'tabbed')
+  })
 })
 
 test('팔레트가 열린 동안에는 사이드바·Canvas 헤더 위를 눌러도 창을 끌지 않는다', async ({

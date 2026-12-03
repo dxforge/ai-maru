@@ -143,21 +143,6 @@ async function launchWithHan(
   }
 }
 
-for (const renderer of ['webgl', 'dom'] as const)
-  for (const dpr of [1, 2])
-    test(`${renderer}, DPR ${dpr}: 조합 중인 한글을 확정된 한글과 같은 높이에 그린다`, async ({
-      launch
-    }) => {
-      const { page, clip, committedClip } = await launchWithHan(launch, renderer, dpr)
-      const committed = await settled(() => inkTop(page, committedClip))
-      expect(committed).toBeGreaterThan(0)
-
-      const cdp = await page.context().newCDPSession(page)
-      await compose(cdp, '한')
-      await expect(page.locator('.terminal-view.active .composition-view')).toBeVisible()
-      expect(await settled(() => inkTop(page, clip))).toBe(committed)
-    })
-
 // 일본어·중국어 입력은 여러 글자를 한 번에 조합하고, 로마자 입력 중에는 영문이 섞인다. 확정되면 두 글자 칸을 차지하는 한글·가나와
 // 한 글자 칸을 차지하는 영문을 섞는다.
 const MIXED = ['한', '글', 'に', 'ほ', 'w', 'o', 'か', 'く']
@@ -176,7 +161,25 @@ for (const size of [undefined, 13, 15, 16])
           dataDir
         }) => {
           if (size !== undefined) writeConfig(dataDir, `[terminal]\nfont-size = ${size}\n`)
-          const { page, at } = await launchWithHan(launch, renderer, dpr, odd)
+          const {
+            page,
+            at,
+            clip: hanClip,
+            committedClip
+          } = await launchWithHan(launch, renderer, dpr, odd)
+          const cdp = await page.context().newCDPSession(page)
+          const view = page.locator('.terminal-view.active .composition-view')
+          if (size === undefined)
+            await test.step('조합 중인 한글을 확정된 한글과 같은 높이에 그린다', async () => {
+              const committed = await settled(() => inkTop(page, committedClip))
+              expect(committed).toBeGreaterThan(0)
+              await compose(cdp, '한')
+              await expect(view).toBeVisible()
+              expect(await settled(() => inkTop(page, hanClip))).toBe(committed)
+              await compose(cdp, '')
+              await expect(view).toBeHidden()
+            })
+
           const cell = await cellSize(page)
           const cells = MIXED.map((c) => (c.length === 1 && c.charCodeAt(0) < 0x80 ? 1 : 2))
           const total = cells.reduce((a, b) => a + b, 0)
@@ -185,10 +188,11 @@ for (const size of [undefined, 13, 15, 16])
           const ink = (): Promise<{ starts: number[]; end: number }> =>
             glyphInk(page, clip, dpr, cell.width, cells)
 
-          const cdp = await page.context().newCDPSession(page)
           await compose(cdp, MIXED.join(''))
-          const view = page.locator('.terminal-view.active .composition-view')
           await expect(view).toBeVisible()
+          if (size !== undefined)
+            await test.step('조합창은 설정한 글꼴 크기로 쓴다', () =>
+              expect(view).toHaveCSS('font-size', `${size}px`))
           // 밑줄은 조합창의 왼쪽 끝부터 그어지므로, 밑줄을 두면 글자 대신 밑줄의 왼쪽 끝을 잰다. 그래서 밑줄을 지운다.
           await view.evaluate((el) => (el.style.textDecoration = 'none'))
           const composing = await settled(ink)
@@ -214,48 +218,7 @@ for (const size of [undefined, 13, 15, 16])
           ).toEqual(want)
         })
 
-test('조합창은 설정한 글꼴 크기로 쓴다', async ({ launch, dataDir }) => {
-  writeConfig(dataDir, '[terminal]\nfont-size = 16\n')
-  const { page } = await launch()
-  const cdp = await page.context().newCDPSession(page)
-  await compose(cdp, '한')
-  const view = page.locator('.terminal-view.active .composition-view')
-  await expect(view).toBeVisible()
-  await expect(view).toHaveCSS('font-size', '16px')
-})
-
-test('마지막 열에서 조합해도 조합창이 터미널 밖으로 넘치지 않고, 남은 폭보다 긴 조합은 끝을 보인다', async ({
-  launch
-}) => {
-  const { page } = await launch()
-  const cell = await cellSize(page)
-  const cdp = await page.context().newCDPSession(page)
-  const view = page.locator('.terminal-view.active .composition-view')
-  const direction = (): Promise<string> => view.evaluate((el) => getComputedStyle(el).direction)
-  // 남은 폭에 들어가는 조합은 확정되면 그려질 자리에 맞춰 ltr 로 그린다. 이 조합을 먼저 해 두어, 같은 조합창이 마지막
-  // 열에서 rtl 로 돌아오는지 본다.
-  await compose(cdp, '한')
-  await expect(view).toBeVisible()
-  expect(await direction()).toBe('ltr')
-  await cdp.send('Input.insertText', { text: '한' })
-  await expect(view).toBeHidden()
-  await page.keyboard.press('Control+U')
-
-  // CUF 999 는 커서를 마지막 열에 둔다.
-  await page.keyboard.type(`clear; printf '\\033[999C'; read -rs\n`)
-  const right = await page
-    .locator('.terminal-view.active .xterm-screen')
-    .evaluate((el) => el.getBoundingClientRect().right)
-  await expect.poll(async () => (await cursor(page)).x).toBeGreaterThan(right - 2 * cell.width)
-  await compose(cdp, '한')
-  await expect(view).toBeVisible()
-  expect(await view.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(
-    right + 0.5
-  )
-  expect(await direction()).toBe('rtl')
-})
-
-test('조합 중에 커서가 마지막 열로 옮겨지면 조합창을 남은 폭에 다시 맞춘다', async ({
+test('마지막 열에서 조합하거나 조합 중에 커서가 마지막 열로 옮겨져도 조합창이 터미널 밖으로 넘치지 않고, 남은 폭보다 긴 조합은 끝을 보인다', async ({
   launch,
   dataDir
 }) => {
@@ -264,22 +227,51 @@ test('조합 중에 커서가 마지막 열로 옮겨지면 조합창을 남은 
   const cdp = await page.context().newCDPSession(page)
   const view = page.locator('.terminal-view.active .composition-view')
   const direction = (): Promise<string> => view.evaluate((el) => getComputedStyle(el).direction)
-  const screen = page.locator('.terminal-view.active .xterm-screen')
-  const { left, right } = await screen.evaluate((el) => el.getBoundingClientRect())
-  const go = join(dataDir, 'go')
-  // 조합하는 동안 테스트가 `go` 를 만들면 CUF 999 가 커서를 마지막 열로 옮긴다.
-  await page.keyboard.type(
-    `clear; while [ ! -e '${go}' ]; do sleep 0.1; done; printf '\\033[999C'; read -rs\n`
-  )
-  await expect.poll(async () => (await cursor(page)).x - left).toBeLessThan(1)
-  await compose(cdp, '한')
-  await expect(view).toBeVisible()
-  expect(await direction()).toBe('ltr')
+  await test.step('마지막 열에서 조합해도 조합창이 터미널 밖으로 넘치지 않고, 남은 폭보다 긴 조합은 끝을 보인다', async () => {
+    // 남은 폭에 들어가는 조합은 확정되면 그려질 자리에 맞춰 ltr 로 그린다. 이 조합을 먼저 해 두어, 같은 조합창이 마지막
+    // 열에서 rtl 로 돌아오는지 본다.
+    await compose(cdp, '한')
+    await expect(view).toBeVisible()
+    expect(await direction()).toBe('ltr')
+    await cdp.send('Input.insertText', { text: '한' })
+    await expect(view).toBeHidden()
+    await page.keyboard.press('Control+U')
 
-  writeFileSync(go, '')
-  await expect.poll(async () => (await cursor(page)).x).toBeGreaterThan(right - 2 * cell.width)
-  await expect.poll(direction).toBe('rtl')
-  expect(await view.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(
-    right + 0.5
-  )
+    // CUF 999 는 커서를 마지막 열에 둔다.
+    await page.keyboard.type(`clear; printf '\\033[999C'; read -rs\n`)
+    const right = await page
+      .locator('.terminal-view.active .xterm-screen')
+      .evaluate((el) => el.getBoundingClientRect().right)
+    await expect.poll(async () => (await cursor(page)).x).toBeGreaterThan(right - 2 * cell.width)
+    await compose(cdp, '한')
+    await expect(view).toBeVisible()
+    expect(await view.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(
+      right + 0.5
+    )
+    expect(await direction()).toBe('rtl')
+
+    await cdp.send('Input.insertText', { text: '한' })
+    await expect(view).toBeHidden()
+    await page.keyboard.press('Enter')
+  })
+
+  await test.step('조합 중에 커서가 마지막 열로 옮겨지면 조합창을 남은 폭에 다시 맞춘다', async () => {
+    const screen = page.locator('.terminal-view.active .xterm-screen')
+    const { left, right } = await screen.evaluate((el) => el.getBoundingClientRect())
+    const go = join(dataDir, 'go')
+    await page.keyboard.type(
+      `clear; while [ ! -e '${go}' ]; do sleep 0.1; done; printf '\\033[999C'; read -rs\n`
+    )
+    await expect.poll(async () => (await cursor(page)).x - left).toBeLessThan(1)
+    await compose(cdp, '한')
+    await expect(view).toBeVisible()
+    expect(await direction()).toBe('ltr')
+
+    writeFileSync(go, '')
+    await expect.poll(async () => (await cursor(page)).x).toBeGreaterThan(right - 2 * cell.width)
+    await expect.poll(direction).toBe('rtl')
+    expect(await view.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(
+      right + 0.5
+    )
+  })
 })

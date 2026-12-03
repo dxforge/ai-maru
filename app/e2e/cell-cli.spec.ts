@@ -109,7 +109,9 @@ test('재시작한 뒤에도 부른 cell 바로 뒤에 놓는다', async ({ laun
   await expect(workspaceNames(again)).toHaveCount(1)
 })
 
-test('--after 는 가리킨 pane 의 cell 바로 뒤에 놓는다', async ({ launch }) => {
+test('--after 는 가리킨 pane 의 cell 바로 뒤에, job 에서 부르면 그 job 의 cell 바로 뒤에 놓는다', async ({
+  launch
+}) => {
   const launched = await launch()
   const { page } = launched
   await newWorkspace(launched, 2)
@@ -120,6 +122,10 @@ test('--after 는 가리킨 pane 의 cell 바로 뒤에 놓는다', async ({ lau
   await expectOrder(page, [null, 'a', null])
   await page.keyboard.type(`maru cell new --after $A ${marked('b')} >/dev/null\n`)
   await expectOrder(page, [null, 'a', 'b', null])
+  await expect(workspaceNames(page)).toHaveCount(2)
+  await expect(cellViews(page).nth(0)).toHaveClass(/selected/)
+  await page.keyboard.type(`maru job new --name opener maru cell new ${marked('j')}\n`)
+  await expectOrder(page, [null, 'j', 'a', 'b', null])
   await expect(workspaceNames(page)).toHaveCount(2)
   await expect(cellViews(page).nth(0)).toHaveClass(/selected/)
 })
@@ -176,20 +182,6 @@ test('명령 없이 띄운 cell 은 셸이고, maru pane close 로 닫는다', a
   await cellItems(page).nth(0).click()
   await run(page, 'maru pane close $ID; echo closed-$?', 'closed-0')
   await expect(cellItems(page)).toHaveCount(1)
-})
-
-test('job 에서 부르면 그 job 의 cell 바로 뒤에 놓는다', async ({ launch }) => {
-  const launched = await launch()
-  const { page } = launched
-  await newWorkspace(launched, 2)
-  await cellItems(page).nth(0).click()
-  await expect(cellViews(page).nth(0)).toHaveClass(/selected/)
-  await page.keyboard.type(`maru cell new ${marked('p')} >/dev/null\n`)
-  await expectOrder(page, [null, 'p', null])
-  await page.keyboard.type(`maru job new --name opener maru cell new ${marked('j')}\n`)
-  await expectOrder(page, [null, 'j', 'p', null])
-  await expect(workspaceNames(page)).toHaveCount(2)
-  await expect(cellViews(page).nth(0)).toHaveClass(/selected/)
 })
 
 test('띄운 cell 에서 연 job 은 그 cell 에 속한다', async ({ launch }) => {

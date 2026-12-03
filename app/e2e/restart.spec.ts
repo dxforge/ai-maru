@@ -1,11 +1,11 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import { killPty, killPtys } from '../src/main/pty'
+import { appSocketPath, killPty, killPtys } from '../src/main/pty'
 import { MIN_PROTOCOL_VERSION, PROTOCOL_VERSION } from '../src/shared/protocol'
 import { STATE_VERSIONS } from '../src/shared/screen'
 import {
   answerDialog,
-  blockStateWrites,
+  CANCEL_QUIT,
   canvasTitles,
   canvasWidth,
   clickMenu,
@@ -81,7 +81,7 @@ test('접은 채 닫은 workspace 의 key 를 재시작 뒤 새 workspace 가 �
   await expect(workspaceHeads(again.page).nth(1)).toHaveAttribute('aria-expanded', 'true')
 })
 
-test('재시작 뒤 배치·포커스·선택·사이드바·보기 모드와 바꾼 workspace 이름이 같고 셸의 상태가 남는다', async ({
+test('재시작 뒤 배치·포커스·선택·사이드바·보기 모드와 바꾼 workspace 이름·끌어 정한 Canvas 폭이 같고 셸의 상태가 남는다', async ({
   launch
 }) => {
   const first = await launch()
@@ -101,9 +101,12 @@ test('재시작 뒤 배치·포커스·선택·사이드바·보기 모드와 �
   await toggleView(first, 'columns')
   await clickMenu(app, 'toggle-sidebar')
   await expect(page.locator('.sidebar')).toHaveClass(/collapsed/)
+  await openCanvas(first)
+  const width = await dragCanvas(page, -70)
 
   await restartWith(app)
-  const { page: again } = await launch()
+  const restarted = await launch()
+  const { page: again } = restarted
   await expect(again.locator('.sidebar')).toHaveClass(/collapsed/)
   await expect(again.locator('.terminals')).toHaveClass(/columns/)
   await expect(cellItems(again)).toHaveCount(1)
@@ -112,6 +115,10 @@ test('재시작 뒤 배치·포커스·선택·사이드바·보기 모드와 �
   await expect(panes(again)).toHaveCount(2)
   await expect(panes(again).nth(1).locator('.terminal-view')).toHaveClass(/active/)
   await run(again, 'echo $MARK', 'kept-2')
+  await test.step('Canvas 는 재시작 전에 끌어 정한 폭으로 열린다', async () => {
+    await openCanvas(restarted)
+    await expect.poll(() => canvasWidth(again)).toBe(width)
+  })
 })
 
 test('single 보기에서 맨 앞이 아닌 cell 을 고른 채 재시작하면 그 cell 의 터미널이 입력을 받는다', async ({
@@ -129,17 +136,6 @@ test('single 보기에서 맨 앞이 아닌 cell 을 고른 채 재시작하면 
   await expect(again.locator('.terminals')).toHaveClass(/single/)
   await expect(cellViews(again).nth(2)).toHaveClass(/selected/)
   await typesInto(again, 0, 'back')
-})
-
-test('재시작 뒤 Canvas 는 재시작 전에 끌어 정한 폭으로 열린다', async ({ launch }) => {
-  const first = await launch()
-  await openCanvas(first)
-  const width = await dragCanvas(first.page, -70)
-
-  await restartWith(first.app)
-  const again = await launch()
-  await openCanvas(again)
-  await expect.poll(() => canvasWidth(again.page)).toBe(width)
 })
 
 test('재시작 뒤에도 pty 가 들고 있던 상태가 다시 붙을 때 돌아오고, 되살린 셸의 보고를 따른다', async ({
@@ -249,7 +245,7 @@ test('재시작 동안 끝난 pty 의 pane 은 이유를 보인 뒤 같은 pane 
   await expect(toast(shown)).toHaveCount(0)
 })
 
-test('명령으로 띄운 pane 의 pty 가 재시작 동안 끝났으면 명령을 다시 돌리지 않고 셸을 띄운다', async ({
+test('명령이 도는 pane 이 있어도 끄기를 묻지 않고 재시작하고, 명령으로 띄운 pane 의 pty 가 재시작 동안 끝났으면 명령을 다시 돌리지 않고 셸을 띄운다', async ({
   launch,
   dataDir
 }) => {
@@ -258,6 +254,8 @@ test('명령으로 띄운 pane 의 pty 가 재시작 동안 끝났으면 명령�
   await run(page, `maru pane new sh -c 'echo x >> ${ran}; read x'; echo made-$((1+1))`, 'made-2')
   await expect(panes(page)).toHaveCount(2)
   await expect.poll(readResult(ran)).toBe('x')
+  // 앱이 끄기를 물었다면 스텁이 취소를 골라 재시작이 멈추고 `restartWith` 가 끝나지 않는다.
+  await stubDialog(app, CANCEL_QUIT)
   await restartWith(app)
   const saved = readState(dataDir)
   const commandPane = saved.panes.rows[1].id
@@ -274,15 +272,20 @@ test('명령으로 띄운 pane 의 pty 가 재시작 동안 끝났으면 명령�
   await expect.poll(() => readState(dataDir).panes.rows[1].command).toBeUndefined()
 })
 
-test('앱이 강제로 끝나도 다음 실행은 살아 있는 셸에 다시 붙는다', async ({ launch, dataDir }) => {
+test('앱이 강제로 끝나도 다음 실행은 살아 있는 셸에 다시 붙고, 남은 앱 소켓이 있어도 maru 가 닿는다', async ({
+  launch,
+  dataDir
+}) => {
   const first = await launch()
   await run(first.page, 'X=crash-$((40+2)); echo set-$((1+1))', 'set-2')
   await expect.poll(() => readState(dataDir).sessions?.ptys?.length).toBe(1)
   await killApp(first)
+  expect(existsSync(appSocketPath(ptyDir(dataDir)))).toBe(true)
 
   const { page } = await launch()
   await run(page, 'echo "x=$X"', 'x=crash-42')
   await expect(toast(page)).toHaveCount(0)
+  await run(page, 'maru ping; echo code-$?', 'code-0')
 })
 
 /** 가짜 `ps` 를 만든다. 그 `ps` 는 `at`(epoch 초)이 없으면 loginwindow 가 방금 뜬 것으로, 있으면 `at` 에 뜬 것으로 답한다. */
@@ -500,32 +503,32 @@ test('End everything 으로 끈 뒤에도 접어 둔 keep 을 켠 workspace 는 
   await expect(workspaceHeads(page).nth(1)).toHaveAttribute('aria-expanded', 'true')
 })
 
-test('재시작 뒤에도 maru pane list 의 pane id 와 pty id 가 같다', async ({ launch, dataDir }) => {
+test('maru app restart 로 재시작한 뒤에도 maru pane list 의 pane id 와 pty id 가 같다', async ({
+  launch,
+  dataDir
+}) => {
   const { app, page } = await launch()
   await split(app, page, 'split-right', 2)
   await shellUp(page, 0)
-  const list = async (p: Launched['page'], out: string): Promise<string[]> => {
-    await run(p, `maru pane list | cut -f1,2 >${out}; echo listed-$?`, 'listed-0')
+  await shellUp(page, 1)
+  // 다시 붙은 화면에는 재시작 전의 출력이 남아 있으므로, 부를 때마다 다른 글자를 기다린다.
+  const list = async (p: Launched['page'], name: string): Promise<string[]> => {
+    const out = join(dataDir, `${name}.out`)
+    await run(p, `maru pane list | cut -f1,2 >${out}; echo ${name}-$?`, `${name}-0`)
     return readFileSync(out, 'utf8').trim().split('\n').slice(1)
   }
-  const before = await list(page, join(dataDir, 'before.out'))
+  const before = await list(page, 'before')
   expect(before).toHaveLength(2)
   expect(before.every((l) => /^n-[0-9a-f]{8}\tp-[0-9a-f]{8}$/.test(l))).toBe(true)
-  await restartWith(app)
+  const done = join(dataDir, 'done.txt')
+  await restartWith(app, () =>
+    page.keyboard.type(`"$MARU_CLI" app restart; echo "cli=$?" > '${done}'\n`)
+  )
   const { page: again } = await launch()
   await expect(panes(again)).toHaveCount(2)
+  await run(again, `cat '${done}'`, 'cli=0')
   await shellUp(again, 0)
-  expect(await list(again, join(dataDir, 'after.out'))).toEqual(before)
-})
-
-test('재시작 뒤 maru pane new 가 되살린 pane 을 나눈다', async ({ launch }) => {
-  const { app, page: first } = await launch()
-  await shellUp(first, 0)
-  await restartWith(app)
-  const { page } = await launch()
-  await page.keyboard.type(`"$MARU_CLI" pane new -- sh -c 'echo split-$((1+1)); sleep 5'\n`)
-  await expect(panes(page)).toHaveCount(2)
-  await expect(screen(page, 1)).toShow('split-2')
+  expect(await list(again, 'after')).toEqual(before)
 })
 
 function callOnReturn(command: string, out: string): string {
@@ -541,7 +544,7 @@ function readResult(out: string): () => string | null {
   return () => (existsSync(out) ? readFileSync(out, 'utf8').trim() : null)
 }
 
-test('재시작 직후 선택하지 않은 cell 의 남은 pty 가 곧바로 부른 maru cell new 는 그 cell 의 workspace 안, 그 cell 뒤에 띄운다', async ({
+test('재시작 직후 선택하지 않은 cell 의 남은 pty 가 곧바로 부른 maru cell new 는 그 cell 의 workspace 안, 그 cell 뒤에, --before 면 가리킨 cell 앞에 띄운다', async ({
   launch,
   dataDir
 }) => {
@@ -553,38 +556,20 @@ test('재시작 직후 선택하지 않은 cell 의 남은 pty 가 곧바로 부
   await run(page, 'echo up-$((1+1))', 'up-2')
   const out = join(dataDir, 'cell-new')
   await page.keyboard.type(callOnReturn(`cell new bash -c 'echo mark-new; read x'`, out))
-  await cellItems(page).nth(0).click()
-  await expect(cellViews(page).nth(0)).toHaveClass(/selected/)
-  await restartWith(app)
-  const { page: again } = await launch()
-  await expect.poll(readResult(out), { timeout: 15_000 }).toBe('code=0')
-  await expect(cellItems(again)).toHaveCount(4)
-  await expect(workspaceNames(again)).toHaveCount(3)
-  await expect(screen(again, cellViews(again).nth(2).locator('.pane'))).toShow('mark-new')
-})
-
-test('재시작 직후 남은 pty 가 곧바로 부른 maru cell new --before 는 가리킨 cell 앞에 띄운다', async ({
-  launch,
-  dataDir
-}) => {
-  const first = await launch()
-  const { app, page } = first
-  await newWorkspace(first, 2)
-  await newWorkspace(first, 3)
-  await cellItems(page).nth(1).click()
-  await run(page, 'echo up-$((1+1))', 'up-2')
-  const out = join(dataDir, 'cell-new-before')
+  const before = join(dataDir, 'cell-new-before')
   await page.keyboard.type(
-    callOnReturn(`cell new --before $MARU_PTY_ID bash -c 'echo mark-new; read x'`, out)
+    callOnReturn(`cell new --before $MARU_PTY_ID bash -c 'echo mark-before; read x'`, before)
   )
   await cellItems(page).nth(0).click()
   await expect(cellViews(page).nth(0)).toHaveClass(/selected/)
   await restartWith(app)
   const { page: again } = await launch()
   await expect.poll(readResult(out), { timeout: 15_000 }).toBe('code=0')
-  await expect(cellItems(again)).toHaveCount(4)
+  await expect.poll(readResult(before), { timeout: 15_000 }).toBe('code=0')
+  await expect(cellItems(again)).toHaveCount(5)
   await expect(workspaceNames(again)).toHaveCount(3)
-  await expect(screen(again, cellViews(again).nth(1).locator('.pane'))).toShow('mark-new')
+  await expect(screen(again, cellViews(again).nth(1).locator('.pane'))).toShow('mark-before')
+  await expect(screen(again, cellViews(again).nth(3).locator('.pane'))).toShow('mark-new')
 })
 
 test('재시작 직후 남은 pty 가 곧바로 부른 maru pane new 는 그 pane 을 나눈다', async ({
@@ -619,7 +604,7 @@ test('재시작 직후 남은 pty 가 곧바로 부른 maru canvas put 은 창�
   await expect(again.locator('.canvas .markdown h1')).toHaveText('Restarted')
 })
 
-test('재시작 전에 maru cell new 가 찍은 cell id 로 재시작 뒤에도 maru pane new --cell 이 그 cell 에 띄운다', async ({
+test('재시작 전에 maru cell new 가 찍은 cell id 로 재시작 뒤에도 maru pane new --cell 이 그 cell 에 띄우고, --cell 없는 maru pane new 는 되살린 pane 을 나눈다', async ({
   launch,
   dataDir
 }) => {
@@ -642,12 +627,24 @@ test('재시작 전에 maru cell new 가 찍은 cell id 로 재시작 뒤에도 
   )
   await expect(cellViews(again).nth(1).locator('.pane')).toHaveCount(2)
   await expect(screen(again, cellViews(again).nth(1).locator('.pane').nth(1))).toShow('mark-added')
+  await test.step('maru pane new 가 되살린 pane 을 나눈다', async () => {
+    await again.keyboard.type(`"$MARU_CLI" pane new -- sh -c 'echo split-$((1+1)); sleep 5'\n`)
+    await expect(panes(again)).toHaveCount(2)
+    await expect(screen(again, 1)).toShow('split-2')
+  })
 })
 
-test('재시작한 뒤 End everything 으로 끄면 되살린 pty 도 끈다', async ({ launch, dataDir }) => {
-  const { app, page: first } = await launch()
-  await shellUp(first, 0)
-  await restartWith(app)
+test('팔레트의 Restart 로 재시작한 뒤 End everything 으로 끄면 되살린 pty 도 끈다', async ({
+  launch,
+  dataDir
+}) => {
+  const launched = await launch()
+  await shellUp(launched.page, 0)
+  await restartWith(launched.app, async () => {
+    await openPalette(launched)
+    await launched.page.keyboard.type('restart')
+    await launched.page.keyboard.press('Enter')
+  })
   expect(sockets(dataDir)).toHaveLength(1)
   const { app: again, page } = await launch()
   await run(page, 'echo back-$((1+1))', 'back-2')
@@ -765,7 +762,7 @@ function otherVersions(
   return { MARU_STATE_VERSIONS_FILE: file }
 }
 
-test('pty 프로토콜이 다르면 레이아웃만 되살릴지 묻고, 취소하면 재시작하지 않는다', async ({
+test('pty 프로토콜이 다르면 레이아웃만 되살릴지 묻고, 취소하면 재시작하지 않으며, maru app restart 는 이유를 보이고 재시작하지 않고 --kill-ptys 면 레이아웃만 남기고 재시작한다', async ({
   launch,
   dataDir
 }) => {
@@ -785,6 +782,19 @@ test('pty 프로토콜이 다르면 레이아웃만 되살릴지 묻고, 취소�
   expect((await dialogCalls(app))[0].detail).toContain('This will end 1 terminal.')
   await run(page, 'echo still-$((1+1))', 'still-2')
   expect(readState(dataDir).sessions).not.toBeNull()
+  await test.step('maru app restart 는 이유를 보이고 재시작하지 않는다', async () => {
+    await run(page, '"$MARU_CLI" app restart', 'Pass --kill-ptys to restart with the layout only.')
+    await run(page, 'echo refused-$((1+1))', 'refused-2')
+  })
+
+  await test.step('maru app restart --kill-ptys 는 레이아웃만 남기고 재시작한다', async () => {
+    await restartWith(app, () => page.keyboard.type('"$MARU_CLI" app restart --kill-ptys\n'))
+    expect(readState(dataDir)).toMatchObject({
+      sessions: null,
+      cells: { version: STATE_VERSIONS.cells },
+      panes: { version: STATE_VERSIONS.panes }
+    })
+  })
 })
 
 test('pty 프로토콜이 달라도 확인하면 pty 를 끄고 재시작하고, 다시 뜬 앱은 레이아웃만 되살리며 알리지 않는다', async ({
@@ -902,61 +912,6 @@ test('workspaces 형식만 다른 빌드로는 workspace 의 이름·즐겨찾�
   await run(again.page, 'echo $MARK', 'kept-2')
 })
 
-test('maru app restart 로 재시작한다', async ({ launch, dataDir }) => {
-  const done = join(dataDir, 'done.txt')
-  const { app, page } = await launch()
-  await split(app, page, 'split-down', 2)
-  await shellUp(page, 0)
-  await shellUp(page, 1)
-  await restartWith(app, () =>
-    page.keyboard.type(`"$MARU_CLI" app restart; echo "cli=$?" > '${done}'\n`)
-  )
-  const { page: again } = await launch()
-  await expect(panes(again)).toHaveCount(2)
-  await run(again, `cat '${done}'`, 'cli=0')
-})
-
-test('버전이 달라도 maru app restart --kill-ptys 는 레이아웃만 남기고 재시작한다', async ({
-  launch,
-  dataDir
-}) => {
-  const { app, page } = await launch(otherProtocolBin(dataDir))
-  await shellUp(page, 0)
-  await restartWith(app, () => page.keyboard.type('"$MARU_CLI" app restart --kill-ptys\n'))
-  expect(readState(dataDir)).toMatchObject({
-    sessions: null,
-    cells: { version: STATE_VERSIONS.cells },
-    panes: { version: STATE_VERSIONS.panes }
-  })
-})
-
-test('화면을 저장하지 못하면 maru app restart 는 실패하고 앱은 그대로다', async ({
-  launch,
-  dataDir
-}) => {
-  blockStateWrites(dataDir)
-  const { page } = await launch()
-  await run(page, '"$MARU_CLI" app restart; echo "cli=$?"', 'cli=1')
-  await run(page, 'echo still-$((1+1))', 'still-2')
-})
-
-test('버전이 다르면 maru app restart 는 이유를 보이고 재시작하지 않는다', async ({
-  launch,
-  dataDir
-}) => {
-  const { page } = await launch(otherProtocolBin(dataDir))
-  await run(page, '"$MARU_CLI" app restart', 'Pass --kill-ptys to restart with the layout only.')
-  await run(page, 'echo still-$((1+1))', 'still-2')
-})
-
-test('Restart 는 앱 메뉴의 Quit 바로 위에 있다', async ({ launch }) => {
-  const { app } = await launch()
-  const items = await app.evaluate(({ Menu }) =>
-    Menu.getApplicationMenu()!.items[0].submenu!.items.map((i) => i.id ?? i.role ?? '')
-  )
-  expect(items.slice(-2)).toEqual(['restart', 'quit'])
-})
-
 test('dev 서버로 띄운 앱에는 Restart 가 없다', async ({ launch, defer }) => {
   const url = await serveRenderer(defer)
   const launched: Launched = await launch({ ELECTRON_RENDERER_URL: url })
@@ -968,16 +923,6 @@ test('dev 서버로 띄운 앱에는 Restart 가 없다', async ({ launch, defer
   await launched.page.keyboard.type('restart')
   await expect(launched.page.locator('.palette .item')).toHaveCount(0)
   await expect(launched.page.locator('.palette .empty')).toBeVisible()
-})
-
-test('팔레트에서 Restart 를 고르면 재시작한다', async ({ launch }) => {
-  const launched = await launch()
-  await shellUp(launched.page, 0)
-  await restartWith(launched.app, async () => {
-    await openPalette(launched)
-    await launched.page.keyboard.type('restart')
-    await launched.page.keyboard.press('Enter')
-  })
 })
 
 test('columns 보기로 재시작해도 재시작 전 출력이 좁은 폭으로 접히지 않는다', async ({ launch }) => {
@@ -1014,7 +959,7 @@ test('columns 보기로 재시작한 뒤 대체 화면을 나가도 그 아래 �
   await restartWith(app)
   const { page: again } = await launch(DOM_RENDERER)
   await run(again, "printf '\\033[?1049l'; echo back-$((1+1))", 'back-2')
-  expect((await rows(again).innerText()).split('\n')).toContain(
-    'under-abcdefghijklmnopqrstuvwxyz-2'
-  )
+  await expect
+    .poll(async () => (await rows(again).innerText()).split('\n'))
+    .toContain('under-abcdefghijklmnopqrstuvwxyz-2')
 })

@@ -19,6 +19,14 @@ describe('createConfig', () => {
     expect(reports).toEqual([{ path: PATH, first: true, warnings: [], names: [] }])
   })
 
+  it('범위 밖 값은 맞춰 쓰고 그 경고를 알린다', () => {
+    const { config, reports } = setup('[layout]\ncolumn-cols = 10\n')
+    expect(config.layout.value.columnCols).toBe(20)
+    expect(reports.at(-1)!.warnings).toEqual([
+      'layout.column-cols = 10 is outside 20–500, using 20.'
+    ])
+  })
+
   it('읽은 값을 쓰고, 문법 오류면 앞의 값을 둔다', () => {
     const { config, reports } = setup('[terminal]\nfont-size = 18\n')
     expect(config.font.value.fontSize).toBe(18)

@@ -4,6 +4,7 @@ import {
   activePane,
   cellItems,
   clickMenu,
+  dialogCalls,
   expect,
   failingCommandPtyBin,
   newWorkspace,
@@ -13,6 +14,7 @@ import {
   run,
   screen,
   screenText,
+  stubDialog,
   test,
   cellViews,
   zshHome
@@ -163,7 +165,7 @@ test('maru pane new --cell 은 --full 이 없어도 가리킨 cell 전체를 나
   expect(right.y + right.height).toBeCloseTo(lower.y + lower.height, 0)
 })
 
-test('maru pane new --cell 은 다른 workspace 의 cell 에도, job 에서 불러도 띄운다', async ({
+test('maru pane new --cell 은 다른 workspace 의 cell 에도, --split 은 다른 workspace 의 pane 에도, job 에서 불러도 띄운다', async ({
   launch,
   dataDir
 }) => {
@@ -182,19 +184,28 @@ test('maru pane new --cell 은 다른 workspace 의 cell 에도, job 에서 불�
   await expect(cellViews(page).nth(0).locator('.pane')).toHaveCount(3)
   await expect(cellViews(page).nth(1)).toHaveClass(/selected/)
   await expect(panes(page)).toHaveCount(1)
+  await test.step('--split 은 다른 workspace 의 pane 도, job 에서 불러도 나눈다', async () => {
+    const pane = join(dataDir, 'pane-id')
+    await run(page, `${MY_PANE}; echo "$P" > '${pane}'; echo pane-$((1+1))`, 'pane-2')
+    await newWorkspace(launched, 3)
+    await expect(cellViews(page).nth(2)).toHaveClass(/selected/)
+
+    await run(
+      page,
+      `maru pane new --split $(cat '${pane}') bash -c 'read x'; echo code-$?`,
+      'code-0'
+    )
+    await expect(cellViews(page).nth(1).locator('.pane')).toHaveCount(2)
+    await page.keyboard.type(
+      `maru job new --name opener maru pane new --split $(cat '${pane}') bash -c 'read x'\n`
+    )
+    await expect(cellViews(page).nth(1).locator('.pane')).toHaveCount(3)
+    await expect(cellViews(page).nth(2)).toHaveClass(/selected/)
+    await expect(panes(page)).toHaveCount(1)
+  })
 })
 
-test('maru pane new --cell 은 없는 cell 이면 이유를 찍고 실패하며 pane 을 열지 않는다', async ({
-  launch
-}) => {
-  const { page } = await launch()
-  await run(page, 'clear; maru pane new --cell c-00000000 true; echo "code-$?"', 'code-1')
-  await expect(screen(page)).toShow('no cell c-00000000')
-  await expect(panes(page)).toHaveCount(1)
-  await expect(cellItems(page)).toHaveCount(1)
-})
-
-test('maru pane new --split --down 은 가리킨 pane 의 아래로 나누고 포커스는 부른 pane 에 남으며, 없는 pane 이나 pty id 를 주면 이유를 찍고 실패한다', async ({
+test('maru pane new --split --down 은 가리킨 pane 의 아래로 나누고 포커스는 부른 pane 에 남으며, 없는 pane·cell 이나 pty id 를 주면 이유를 찍고 실패한다', async ({
   launch
 }) => {
   const { page } = await launch()
@@ -219,31 +230,10 @@ test('maru pane new --split --down 은 가리킨 pane 의 아래로 나누고 �
   await run(page, 'clear; maru pane new --split "$MARU_PTY_ID" true; echo "code-$?"', 'code-1')
   await expect(screen(page)).toShow(`is a pty, not a pane; its pane is ${mine}`)
   await expect(panes(page)).toHaveCount(3)
-})
-
-test('maru pane new --split 은 다른 workspace 의 pane 도, job 에서 불러도 나눈다', async ({
-  launch,
-  dataDir
-}) => {
-  const launched = await launch()
-  const { page } = launched
-  const saved = join(dataDir, 'pane-id')
-  await run(page, `${MY_PANE}; echo "$P" > '${saved}'; echo saved-$((1+1))`, 'saved-2')
-  await newWorkspace(launched, 2)
-  await expect(cellViews(page).nth(1)).toHaveClass(/selected/)
-
-  await run(
-    page,
-    `maru pane new --split $(cat '${saved}') bash -c 'read x'; echo code-$?`,
-    'code-0'
-  )
-  await expect(cellViews(page).nth(0).locator('.pane')).toHaveCount(2)
-  await page.keyboard.type(
-    `maru job new --name opener maru pane new --split $(cat '${saved}') bash -c 'read x'\n`
-  )
-  await expect(cellViews(page).nth(0).locator('.pane')).toHaveCount(3)
-  await expect(cellViews(page).nth(1)).toHaveClass(/selected/)
-  await expect(panes(page)).toHaveCount(1)
+  await run(page, 'clear; maru pane new --cell c-00000000 true; echo "cell-$?"', 'cell-1')
+  await expect(screen(page)).toShow('no cell c-00000000')
+  await expect(panes(page)).toHaveCount(3)
+  await expect(cellItems(page)).toHaveCount(1)
 })
 
 test('pty 를 띄우지 못하면 나눈 pane 을 닫고 maru pane new 가 이유와 함께 실패한다', async ({
@@ -265,7 +255,7 @@ test('pty 를 띄우지 못하면 나눈 pane 을 닫고 maru pane new 가 이�
   await expect(target).toHaveCount(1)
 })
 
-test('maru pane new --cell 은 가리킨 cell 에 나눌 자리가 없으면 부른 cell 에 자리가 있어도 no space 오류로 끝난다', async ({
+test('maru pane new 는 나눌 자리가 없으면, --cell 이면 가리킨 cell 에 자리가 없으면 부른 cell 에 자리가 있어도 no space 오류로 끝난다', async ({
   launch
 }) => {
   const { app, page } = await launch()
@@ -280,6 +270,13 @@ test('maru pane new --cell 은 가리킨 cell 에 나눌 자리가 없으면 부
   await expect(screen(page)).toShow('no space for a new pane')
   await expect(target).toHaveCount(2)
   await expect(panes(page)).toHaveCount(1)
+  await test.step('부른 cell 에 자리가 없으면 pane 을 열지 않는다', async () => {
+    await clickMenu(app, 'split-right')
+    await expect(panes(page)).toHaveCount(2)
+    await run(page, `maru pane new bash -c 'read x'; echo code-$?`, 'no space for a new pane')
+    await expect(screen(page)).toShow('code-1')
+    await expect(panes(page)).toHaveCount(2)
+  })
 })
 
 test('창이 시간 안에 답하지 못해 실패한 maru pane new 의 pane 은 창이 늦게 열어도 닫는다', async ({
@@ -307,11 +304,12 @@ test('창이 시간 안에 답하지 못해 실패한 maru pane new 의 pane 은
   await expect(panes(page)).toHaveCount(1)
 })
 
-test('maru pane close 는 다른 pane 도 자기 pane 도 닫고, 없는 pane 이나 pty id 를 주면 실패한다', async ({
+test('maru pane close 는 다른 pane 도 자기 pane 도 묻지 않고 닫으며, 없는 pane 이나 pty id 를 주면 실패한다', async ({
   launch,
   dataDir
 }) => {
-  const { page } = await launch()
+  const { app, page } = await launch()
+  await stubDialog(app, 1)
   await page.keyboard.type(`ID=$(maru pane new bash -c 'read x' | awk 'NR == 2 { print $1 }')\n`)
   await expect(panes(page)).toHaveCount(2)
   await run(page, 'maru pane close "$ID"; echo closed-$?', 'closed-0')
@@ -329,6 +327,7 @@ test('maru pane close 는 다른 pane 도 자기 pane 도 닫고, 없는 pane �
   await run(page, 'clear; maru pane close "$MARU_PTY_ID"; echo code-$?', 'code-1')
   await expect(screen(page)).toShow('is a pty, not a pane; its pane is n-')
   await expect(panes(page)).toHaveCount(1)
+  expect(await dialogCalls(app)).toEqual([])
 })
 
 test('single 에서 maru pane new --full --down 은 cell 아래쪽 끝에 폭 전체로 붙는다', async ({
@@ -364,18 +363,4 @@ test('명령은 사용자가 칠 때처럼 셸의 rc 를 읽은 뒤 돈다', asy
   const { page } = await launch({ SHELL: '/bin/zsh', HOME: home })
   await page.keyboard.type('maru pane new from_rc\n')
   await expect(screen(page, 1)).toShow('rc-fn-2')
-})
-
-test('maru pane new 은 나눌 자리가 없으면 no space 오류로 끝나고 pane 을 열지 않는다', async ({
-  launch
-}) => {
-  const { app, page } = await launch()
-  // 하한 두 개(글자 칸 46개)는 들어가고 세 개(글자 칸 69개)는 들어가지 않는 폭이다.
-  await resizeGridTo(app, page, 58)
-  await clickMenu(app, 'split-right')
-  await expect(panes(page)).toHaveCount(2)
-
-  await run(page, `maru pane new bash -c 'read x'; echo code-$?`, 'no space for a new pane')
-  await expect(screen(page)).toShow('code-1')
-  await expect(panes(page)).toHaveCount(2)
 })

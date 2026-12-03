@@ -137,6 +137,7 @@ test('최대화로 저장한 창은 모니터 밖에 있었어도 최대화로 �
   })
   const { app } = await launch()
   await expect.poll(() => win(app, 'isMaximized')).toBe(true)
+  expect(await win(app, 'isVisible')).toBe(false)
   const { x, y } = await win(app, 'getBounds')
   expect(x).toBeGreaterThan(-100_000)
   expect(y).toBeGreaterThan(-100_000)
@@ -171,11 +172,38 @@ test('저장한 파일이 깨졌어도 뜨고, 닫으면 새로 저장한다', a
   expect(await win(second.app, 'getBounds')).toEqual(placed)
 })
 
-test('저장한 보기 설정이 없으면 columns 로, 사이드바를 연 채 뜬다', async ({ launch, dataDir }) => {
+test('저장한 보기 설정이 없으면 기본 보기로 뜨고, 앞 빌드의 상태 파일은 읽지 않고 지운다', async ({
+  launch,
+  dataDir
+}) => {
   rmSync(stateFile(dataDir))
-  const { page } = await launch()
-  await expect(page.locator('.terminals')).toHaveClass(/columns/)
-  await expect(page.locator('.sidebar')).not.toHaveClass(/collapsed/)
+  const old = join(dataDir, 'window-state.json')
+  const restart = join(dataDir, 'restart.json')
+  writeFileSync(
+    old,
+    JSON.stringify({
+      x: 40,
+      y: 30,
+      width: 640,
+      height: 420,
+      isMaximized: false,
+      isFullScreen: false
+    })
+  )
+  writeFileSync(restart, JSON.stringify({ screen: {}, jobs: null }))
+  const { app, page } = await launch()
+
+  await test.step('저장한 보기 설정이 없으면 columns 로, 사이드바를 연 채 뜬다', async () => {
+    await expect(page.locator('.terminals')).toHaveClass(/columns/)
+    await expect(page.locator('.sidebar')).not.toHaveClass(/collapsed/)
+  })
+
+  await test.step('앞 빌드의 window-state.json·restart.json 은 읽지 않고 지운다', async () => {
+    const { width, height } = await win(app, 'getBounds')
+    expect({ width, height }).toEqual({ width: 1000, height: 700 })
+    expect(existsSync(old)).toBe(false)
+    expect(existsSync(restart)).toBe(false)
+  })
 })
 
 test('보기 모드와 사이드바 열림을 바꾸고 앱을 끝냈다가 다시 띄우면 그대로 뜨고, 다시 바꾸고 창을 닫아도 그렇다', async ({
@@ -201,28 +229,24 @@ test('보기 모드와 사이드바 열림을 바꾸고 앱을 끝냈다가 다�
   await expect(third.page.locator('.sidebar')).not.toHaveClass(/collapsed/)
 })
 
-test('사이드바 폭을 바꾸고 앱을 끝냈다가 다시 띄우면 그 폭으로 뜬다', async ({ launch }) => {
+test('사이드바·Canvas 폭을 바꾸고 앱을 끝냈다가 다시 띄우면 그 폭으로 뜬다', async ({ launch }) => {
   const first = await launch()
   const before = await sidebarWidth(first.page)
   await dragHandle(first.page, sidebarResizer(first.page), 60)
   await expect.poll(() => sidebarWidth(first.page)).toBe(before + 60)
-  await quitApp(first.app)
-
-  const second = await launch()
-  await expect.poll(() => sidebarWidth(second.page)).toBe(before + 60)
-})
-
-test('Canvas 폭을 바꾸고 앱을 끝냈다가 다시 띄우면 Canvas 가 그 폭으로 열린다', async ({
-  launch
-}) => {
-  const first = await launch()
   await openCanvas(first)
   const width = await dragCanvas(first.page, -70)
   await quitApp(first.app)
 
   const second = await launch()
-  await openCanvas(second)
-  await expect.poll(() => canvasWidth(second.page)).toBe(width)
+  await test.step('사이드바 폭을 바꾸고 앱을 끝냈다가 다시 띄우면 그 폭으로 뜬다', async () => {
+    await expect.poll(() => sidebarWidth(second.page)).toBe(before + 60)
+  })
+
+  await test.step('Canvas 폭을 바꾸고 앱을 끝냈다가 다시 띄우면 Canvas 가 그 폭으로 열린다', async () => {
+    await openCanvas(second)
+    await expect.poll(() => canvasWidth(second.page)).toBe(width)
+  })
 })
 
 test('기억한 사이드바 상태로 첫 화면부터 그려, 문서가 뜰 때 사이드바가 움직이지 않는다', async ({
@@ -254,32 +278,6 @@ test('기억한 사이드바 상태로 첫 화면부터 그려, 문서가 뜰 �
   expect(await page.evaluate(() => (window as unknown as { runs: string[] }).runs)).toEqual([])
 })
 
-test('앞 빌드의 window-state.json·restart.json 은 읽지 않고 지운다', async ({
-  launch,
-  dataDir
-}) => {
-  rmSync(stateFile(dataDir))
-  const old = join(dataDir, 'window-state.json')
-  const restart = join(dataDir, 'restart.json')
-  writeFileSync(
-    old,
-    JSON.stringify({
-      x: 40,
-      y: 30,
-      width: 640,
-      height: 420,
-      isMaximized: false,
-      isFullScreen: false
-    })
-  )
-  writeFileSync(restart, JSON.stringify({ screen: {}, jobs: null }))
-  const { app } = await launch()
-  const { width, height } = await win(app, 'getBounds')
-  expect({ width, height }).toEqual({ width: 1000, height: 700 })
-  expect(existsSync(old)).toBe(false)
-  expect(existsSync(restart)).toBe(false)
-})
-
 test('창을 옮긴 뒤 앱이 강제로 끝나도 다음 실행은 옮긴 자리로 뜬다', async ({
   launch,
   dataDir
@@ -295,15 +293,11 @@ test('창을 옮긴 뒤 앱이 강제로 끝나도 다음 실행은 옮긴 자�
   expect(await win(second.app, 'getBounds')).toEqual(placed)
 })
 
-test('테스트로 띄운 창은 화면에 올리지 않는다', async ({ launch }) => {
-  const { app } = await launch()
-  expect(await win(app, 'isVisible')).toBe(false)
-})
-
-test('테스트로 띄운 창은 최대화·최대화 풀기·최소화해도 화면에 올리지 않는다', async ({
+test('테스트로 띄운 창은 띄울 때도, 최대화·최대화 풀기·최소화해도 화면에 올리지 않는다', async ({
   launch
 }) => {
   const { app } = await launch()
+  expect(await win(app, 'isVisible')).toBe(false)
   await win(app, 'maximize')
   // 잠깐 보였다가 숨는 창도 걸러야 하므로 기다리지 않고 바로 잰다.
   expect(await win(app, 'isVisible')).toBe(false)
@@ -313,15 +307,5 @@ test('테스트로 띄운 창은 최대화·최대화 풀기·최소화해도 �
   expect(await win(app, 'isVisible')).toBe(false)
   await win(app, 'minimize')
   await expect.poll(() => win(app, 'isMinimized')).toBe(true)
-  expect(await win(app, 'isVisible')).toBe(false)
-})
-
-test('테스트로 띄운 창은 최대화로 되살려도 화면에 올리지 않는다', async ({ launch, dataDir }) => {
-  writeView(dataDir, {
-    viewMode: 'single',
-    window: { x: 0, y: 0, width: 640, height: 420, isMaximized: true, isFullScreen: false }
-  })
-  const { app } = await launch()
-  await expect.poll(() => win(app, 'isMaximized')).toBe(true)
   expect(await win(app, 'isVisible')).toBe(false)
 })

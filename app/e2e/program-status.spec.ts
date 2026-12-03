@@ -265,35 +265,38 @@ test('상태가 있는 pane 의 셸이 끝나면 pane 과 함께 사라지고, �
   await expect(paneRows(page)).toHaveClass(/working/)
 })
 
-test('셸 pane 의 줄을 눌러도 그 pane 에 키 입력이 간다', async ({ launch }) => {
-  const { app, page } = await launch()
-  await split(app, page, 'split-right', 2)
-
-  await shellRows(page).nth(0).click()
-
-  await expect(shellRows(page).nth(0)).toHaveClass(/focused/)
-  await typesInto(page, 0, 'shell-row')
-})
-
-test('pane 줄을 누르면 그 cell 을 고르고 그 pane 에 키 입력이 간다', async ({ launch }) => {
+test('pane 줄을 누르면 셸 pane 이든 다른 cell 의 pane 이든 골라 그 pane 에 키 입력이 간다', async ({
+  launch
+}) => {
   const launched = await launch()
   const { app, page } = launched
   await split(app, page, 'split-right', 2)
-  await page.keyboard.type(status('working'))
-  await expect(paneRows(page)).toHaveClass(/working/)
-  await clickMenu(app, 'focus-pane-left')
-  await newWorkspace(launched, 2)
 
-  await paneRows(page).click()
-  await expect(groups(page).nth(0)).toHaveClass(/selected/)
-  await expect(paneRows(page)).toHaveClass(/focused/)
-  await typesInto(page, 1, 'row')
+  await test.step('셸 pane 의 줄을 눌러도 그 pane 에 키 입력이 간다', async () => {
+    await shellRows(page).nth(0).click()
 
-  await clickMenu(app, 'focus-pane-left')
-  await expect(paneRows(page)).not.toHaveClass(/focused/)
-  await paneRows(page).click()
-  await expect(paneRows(page)).toHaveClass(/focused/)
-  await typesInto(page, 1, 'same')
+    await expect(shellRows(page).nth(0)).toHaveClass(/focused/)
+    await typesInto(page, 0, 'shell-row')
+  })
+
+  await test.step('pane 줄을 누르면 그 cell 을 고르고 그 pane 에 키 입력이 간다', async () => {
+    await focusPane(app, page, 'focus-pane-right', 1)
+    await page.keyboard.type(status('working'))
+    await expect(paneRows(page)).toHaveClass(/working/)
+    await clickMenu(app, 'focus-pane-left')
+    await newWorkspace(launched, 2)
+
+    await paneRows(page).click()
+    await expect(groups(page).nth(0)).toHaveClass(/selected/)
+    await expect(paneRows(page)).toHaveClass(/focused/)
+    await typesInto(page, 1, 'row')
+
+    await clickMenu(app, 'focus-pane-left')
+    await expect(paneRows(page)).not.toHaveClass(/focused/)
+    await paneRows(page).click()
+    await expect(paneRows(page)).toHaveClass(/focused/)
+    await typesInto(page, 1, 'same')
+  })
 })
 
 /** 지금 focus 를 가진 pane 의 pty id. */
@@ -301,19 +304,30 @@ function ptyIdOf(page: Page, dataDir: string, name: string): Promise<string> {
   return shellValue(page, dataDir, name, '$MARU_PTY_ID')
 }
 
-test('다른 pane 에 있을 때 done 이 된 pane 에 들어가 머물면 떠나지 않아도 idle 이 된다', async ({
+test('다른 pane 에 있을 때 done 이 된 pane 에 단축키나 마우스로 들어가 머물면 idle 이 된다', async ({
   launch,
   dataDir
 }) => {
   const { app, page } = await launch()
   const left = await ptyIdOf(page, dataDir, 'left')
   await split(app, page, 'split-right', 2)
-  await page.keyboard.type(`maru status put done --pty ${left} --app claude-code\n`)
-  await expect(paneHeader(page, 0)).toHaveClass(/done/)
-  await focusPane(app, page, 'focus-pane-left', 0)
-  await expect(paneHeader(page, 0)).toHaveClass(/idle/)
-  await expect(paneRows(page)).toHaveClass(/idle/)
-  await expect(paneRows(page).locator('.title')).toHaveText('Claude')
+
+  await test.step('다른 pane 에 있을 때 done 이 된 pane 에 들어가 머물면 떠나지 않아도 idle 이 된다', async () => {
+    await page.keyboard.type(`maru status put done --pty ${left} --app claude-code\n`)
+    await expect(paneHeader(page, 0)).toHaveClass(/done/)
+    await focusPane(app, page, 'focus-pane-left', 0)
+    await expect(paneHeader(page, 0)).toHaveClass(/idle/)
+    await expect(paneRows(page)).toHaveClass(/idle/)
+    await expect(paneRows(page).locator('.title')).toHaveText('Claude')
+  })
+
+  await test.step('마우스로 pane 을 눌러 들어와도 머물면 idle 이 된다', async () => {
+    await focusPane(app, page, 'focus-pane-right', 1)
+    await page.keyboard.type(`maru status put done --pty ${left} --app claude-code\n`)
+    await expect(paneHeader(page, 0)).toHaveClass(/done/)
+    await panes(page).nth(0).locator('.xterm-screen').click()
+    await expect(paneHeader(page, 0)).toHaveClass(/idle/)
+  })
 })
 
 test('보고 있는 pane 에 온 done 은 바로 idle 이 되고, 앱 창에 focus 가 없을 때 온 done 은 남는다', async ({
@@ -356,16 +370,6 @@ test('런처로 키보드 focus 가 머무는 시간 안에 빠지면 done 이 �
 
   await page.keyboard.press('Escape')
   await expect(panes(page).nth(0).locator('.xterm-helper-textarea:focus')).toHaveCount(1)
-  await expect(paneHeader(page, 0)).toHaveClass(/idle/)
-})
-
-test('마우스로 pane 을 눌러 들어와도 머물면 idle 이 된다', async ({ launch, dataDir }) => {
-  const { app, page } = await launch()
-  const left = await ptyIdOf(page, dataDir, 'left')
-  await split(app, page, 'split-right', 2)
-  await page.keyboard.type(`maru status put done --pty ${left} --app claude-code\n`)
-  await expect(paneHeader(page, 0)).toHaveClass(/done/)
-  await panes(page).nth(0).locator('.xterm-screen').click()
   await expect(paneHeader(page, 0)).toHaveClass(/idle/)
 })
 
