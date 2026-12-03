@@ -125,3 +125,18 @@ describe('emit', () => {
     expect(fresh.got).toHaveLength(1)
   })
 })
+
+describe('listening', () => {
+  it('구독이 하나라도 있는 pty 만 true 다', async () => {
+    const { monitor, subscribe } = setup()
+    expect(monitor.listening(B)).toBe(false)
+    const s1 = await subscribe(B, [42])
+    const s2 = await subscribe(B, [42])
+    expect(monitor.listening(B)).toBe(true)
+    expect(monitor.listening(C)).toBe(false)
+    s1.stop()
+    expect(monitor.listening(B)).toBe(true)
+    s2.stop()
+    expect(monitor.listening(B)).toBe(false)
+  })
+})
