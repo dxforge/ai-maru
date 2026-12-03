@@ -2,6 +2,7 @@ import { mkdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
 import {
+  canvasSettled,
   canvasTitles,
   cellSize,
   DOM_RENDERER,
@@ -86,18 +87,41 @@ async function metaDrag(page: Page, text: string): Promise<void> {
 
 const OSC8 = (url: string, label: string) => `printf '\\e]8;;${url}\\a${label}\\e]8;;\\a\\n'`
 
-test('OSC 8 링크는 ⌘+클릭으로 열고, 그냥 클릭은 열지 않는다', async ({ launch }) => {
+test('OSC 8 링크는 ⌘+클릭으로 열고 그냥 클릭은 열지 않으며, ⌘ 를 누른 채 올리면 주소가 보인다', async ({
+  launch
+}) => {
   const { app, page } = await launch(DOM_RENDERER)
-  await recordShell(app)
-  await run(page, `${OSC8('https://example.com/osc', 'repo#7')}; echo done-$((1+1))`, 'done-2')
+  await test.step('OSC 8 링크는 ⌘+클릭으로 열고, 그냥 클릭은 열지 않는다', async () => {
+    await recordShell(app)
+    await run(page, `${OSC8('https://example.com/osc', 'repo#7')}; echo done-$((1+1))`, 'done-2')
 
-  const { x, y } = await pointAt(page, 'repo#7')
-  await page.mouse.click(x, y)
-  await page.waitForTimeout(200)
-  expect(await opened(app)).toEqual([])
+    const { x, y } = await pointAt(page, 'repo#7')
+    await page.mouse.click(x, y)
+    await page.waitForTimeout(200)
+    expect(await opened(app)).toEqual([])
 
-  await metaClick(page, 'repo#7')
-  await expect.poll(() => opened(app)).toEqual(['https://example.com/osc'])
+    await metaClick(page, 'repo#7')
+    await expect.poll(() => opened(app)).toEqual(['https://example.com/osc'])
+  })
+
+  await test.step('⌘ 를 누른 채 OSC 8 링크에 올리면 주소가 보이고, 떼거나 떠나면 사라진다', async () => {
+    await run(page, `${OSC8('https://example.com/addr', 'repo#8')}; echo done-$((1+2))`, 'done-3')
+    const address = page.locator('.terminal-view.active .link-address')
+    const { x, y } = await pointAt(page, 'repo#8')
+
+    await page.mouse.move(x, y)
+    await expect(address).toBeHidden()
+    await page.keyboard.down('Meta')
+    await expect(address).toHaveText('https://example.com/addr')
+    await page.keyboard.up('Meta')
+    await expect(address).toBeHidden()
+
+    await page.keyboard.down('Meta')
+    await expect(address).toBeVisible()
+    await page.mouse.move(x, y + 200)
+    await expect(address).toBeHidden()
+    await page.keyboard.up('Meta')
+  })
 })
 
 test('마우스를 받는 프로그램에 링크의 ⌘+클릭은 보내지 않고 그냥 클릭은 보낸다', async ({
@@ -126,28 +150,6 @@ test('마우스를 받는 프로그램에 링크의 ⌘+클릭은 보내지 않�
     .poll(async () => (await rows(page).innerText()).match(/\^\[\[<[\d;]+[Mm]/g))
     .toHaveLength(2)
   expect(await opened(app)).toHaveLength(2)
-})
-
-test('⌘ 를 누른 채 OSC 8 링크에 올리면 주소가 보이고, 떼거나 떠나면 사라진다', async ({
-  launch
-}) => {
-  const { page } = await launch(DOM_RENDERER)
-  await run(page, `${OSC8('https://example.com/addr', 'repo#8')}; echo done-$((1+1))`, 'done-2')
-  const address = page.locator('.terminal-view.active .link-address')
-  const { x, y } = await pointAt(page, 'repo#8')
-
-  await page.mouse.move(x, y)
-  await expect(address).toBeHidden()
-  await page.keyboard.down('Meta')
-  await expect(address).toHaveText('https://example.com/addr')
-  await page.keyboard.up('Meta')
-  await expect(address).toBeHidden()
-
-  await page.keyboard.down('Meta')
-  await expect(address).toBeVisible()
-  await page.mouse.move(x, y + 200)
-  await expect(address).toBeHidden()
-  await page.keyboard.up('Meta')
 })
 
 for (const header of ['bottom', 'top'] as const) {
@@ -199,17 +201,31 @@ test('글자로 찍힌 .md 경로는 Canvas 로 간다', async ({ launch, dataDi
   await expect(page.locator('.canvas .markdown h1')).toHaveText('From link')
 })
 
-test('글자로 찍힌 .mmd 경로는 Canvas 에 다이어그램만 그린다', async ({ launch, dataDir }) => {
+test('못 여는 링크는 이유를 토스트로 보이고, 글자로 찍힌 .mmd 경로는 Canvas 에 다이어그램만 그린다', async ({
+  launch,
+  dataDir
+}) => {
   const { page } = await launch(DOM_RENDERER)
-  writeFileSync(join(dataDir, 'flow.mmd'), 'flowchart LR\n  A[From link] --> B[Drawn]\n')
-  await run(page, `cd '${dataDir}'; echo "$PWD/flow.mmd:2"; echo done-$((1+1))`, 'done-2')
+  await test.step('못 여는 링크는 이유를 토스트로 보인다', async () => {
+    await run(page, `echo '${dataDir}/none.md'; echo done-$((1+1))`, 'done-2')
 
-  await metaClick(page, 'flow.mmd:2')
-  await expect(canvasTitles(page)).toHaveText(['flow.mmd'])
-  const doc = page.locator('.canvas .markdown')
-  await expect(doc.locator('.diagram svg').getByText('From link')).toBeVisible()
-  await expect(doc.locator('pre')).toBeHidden()
-  await expect(page.locator('.canvas .code')).toHaveCount(0)
+    await metaClick(page, 'none.md')
+    await expect(toast(page)).toHaveClass(/warning/)
+    await expect(toast(page).locator('.title')).toHaveText("Couldn't open the link")
+    await expect(toast(page).locator('.line')).toHaveText(`${dataDir}/none.md doesn't exist`)
+  })
+
+  await test.step('글자로 찍힌 .mmd 경로는 Canvas 에 다이어그램만 그린다', async () => {
+    writeFileSync(join(dataDir, 'flow.mmd'), 'flowchart LR\n  A[From link] --> B[Drawn]\n')
+    await run(page, `cd '${dataDir}'; echo "$PWD/flow.mmd:2"; echo done-$((1+2))`, 'done-3')
+
+    await metaClick(page, 'flow.mmd:2')
+    await expect(canvasTitles(page)).toHaveText(['flow.mmd'])
+    const doc = page.locator('.canvas .markdown')
+    await expect(doc.locator('.diagram svg').getByText('From link')).toBeVisible()
+    await expect(doc.locator('pre')).toBeHidden()
+    await expect(page.locator('.canvas .code')).toHaveCount(0)
+  })
 })
 
 test('줄 끝에서 끊겨 다음 줄에 이어 찍힌 경로는 어느 줄을 ⌘+클릭해도 이어 붙인 경로를 연다', async ({
@@ -255,6 +271,8 @@ test('코드 파일은 Canvas 의 코드 뷰로 열고, 링크의 줄로 스크�
   await expect(page.locator('.canvas .code .text span').first()).toHaveText('const')
 
   const scroller = page.locator('.canvas .scroll')
+  // 패널이 열리는 중에 제목을 누르면 Playwright 가 제목을 화면에 들이려고 문서를 스크롤한다.
+  await canvasSettled(page)
   await scroller.evaluate((el) => el.scrollTo(0, 0))
   await expect(band).not.toBeInViewport()
   const title = canvasTitles(page).first()
@@ -290,17 +308,7 @@ test('상대경로는 돌고 있는 명령의 cwd 기준이다', async ({ launch
   await expect(page.locator('.canvas .markdown h1')).toHaveText('In sub')
 })
 
-test('못 여는 링크는 이유를 토스트로 보인다', async ({ launch, dataDir }) => {
-  const { page } = await launch(DOM_RENDERER)
-  await run(page, `echo '${dataDir}/none.md'; echo done-$((1+1))`, 'done-2')
-
-  await metaClick(page, 'none.md')
-  await expect(toast(page)).toHaveClass(/warning/)
-  await expect(toast(page).locator('.title')).toHaveText("Couldn't open the link")
-  await expect(toast(page).locator('.line')).toHaveText(`${dataDir}/none.md doesn't exist`)
-})
-
-for (const [kind, print, text, url] of [
+const REPLAYED = [
   [
     'OSC 8 링크',
     OSC8('https://example.com/replayed', 'repo#9'),
@@ -313,16 +321,23 @@ for (const [kind, print, text, url] of [
     'example.com/kept',
     'https://example.com/kept'
   ]
-] as const)
-  test(`재시작해 pty 에 다시 붙어도 ${kind}는 열린다`, async ({ launch }) => {
-    const first = await launch(DOM_RENDERER)
-    await run(first.page, `${print}; echo done-$((1+1))`, 'done-2')
+] as const
 
-    await restartWith(first.app)
-    const { app, page } = await launch(DOM_RENDERER)
-    await expect(rows(page)).toContainText(text)
-    await recordShell(app)
+test('재시작해 pty 에 다시 붙어도 OSC 8 링크와 글자로 찍힌 링크는 열린다', async ({ launch }) => {
+  const first = await launch(DOM_RENDERER)
+  const print = REPLAYED.map(([, print]) => print).join('; ')
+  await run(first.page, `${print}; echo done-$((1+1))`, 'done-2')
 
-    await metaClick(page, text)
-    await expect.poll(() => opened(app)).toEqual([url])
-  })
+  await restartWith(first.app)
+  const { app, page } = await launch(DOM_RENDERER)
+  for (const [, , text] of REPLAYED) await expect(rows(page)).toContainText(text)
+  await recordShell(app)
+
+  const urls: string[] = []
+  for (const [kind, , text, url] of REPLAYED)
+    await test.step(`재시작해 pty 에 다시 붙어도 ${kind}는 열린다`, async () => {
+      await metaClick(page, text)
+      urls.push(url)
+      await expect.poll(() => opened(app)).toEqual(urls)
+    })
+})
