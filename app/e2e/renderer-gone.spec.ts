@@ -58,7 +58,7 @@ test('renderer 가 죽으면 한 번 묻고, Restart 를 고르면 배치를 되
   for (const pid of pids) expect(() => process.kill(pid!, 0)).not.toThrow()
 })
 
-test('renderer 가 죽어 대화창을 기다리는 동안 온 maru canvas put 은 죽은 창에 넘기지 않고 실패로 답한다', async ({
+test('renderer 가 죽어 대화창을 기다리는 동안 온 maru canvas put 은 죽은 창에 넘기지 않고 실패로 답하고, Quit 을 고르면 끄기 대화창으로 간다', async ({
   launch,
   dataDir
 }) => {
@@ -79,18 +79,6 @@ test('renderer 가 죽어 대화창을 기다리는 동안 온 maru canvas put �
   await expect
     .poll(() => (existsSync(out) ? readFileSync(out, 'utf8').trim() : null), { timeout: 15_000 })
     .toMatch(/^code=[1-9]/)
-  await answerDialog(app, 0, 1)
-  await expect.poll(() => dialogCalls(app).then((c) => c.length)).toBe(2)
-  const closed = app.waitForEvent('close')
-  await answerDialog(app, 1, 0)
-  await closed
-})
-
-test('renderer 가 죽은 뒤 Quit 을 고르면 끄기 대화창으로 간다', async ({ launch }) => {
-  const { app } = await launch()
-  await holdDialogs(app)
-  await crashRenderer(app)
-  await expect.poll(() => dialogCalls(app).then((c) => c.length)).toBe(1)
   await answerDialog(app, 0, 1)
   await expect.poll(() => dialogCalls(app).then((c) => c.length)).toBe(2)
   expect((await dialogCalls(app))[1].message).toBe('Quit AI Maru?')
