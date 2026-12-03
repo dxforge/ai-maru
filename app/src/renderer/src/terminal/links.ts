@@ -267,7 +267,7 @@ export function registerLinkProvider(
   meta: MetaKey,
   activate: Activate,
   longestExisting: LongestExisting
-): IDisposable {
+): IDisposable & { readonly hovering: boolean } {
   let hovered: ILink | undefined
   const stopMeta = meta.onChange((pressed) => {
     if (hovered) decorate(hovered, pressed)
@@ -328,6 +328,9 @@ export function registerLinkProvider(
     }
   })
   return {
+    get hovering() {
+      return hovered !== undefined
+    },
     dispose() {
       stopMeta()
       registration.dispose()
@@ -349,4 +352,26 @@ export function createLinkHandler(
       hover(null)
     }
   }
+}
+
+/**
+ * 마우스를 받는 프로그램에는 링크의 ⌘+클릭을 보내지 않는다. 마우스 보고에는 ⌘ 가 실리지 않아, 프로그램이 그냥 클릭으로 알고
+ * 앱이 연 파일을 또 열 수 있다(Claude Code 의 파일 패널).
+ *
+ * xterm 은 누름을 `term.element` 에서 프로그램에 보내고 그때 뗌·끌기 listener 를 등록하므로, 그 안쪽의 `screenElement` 에서
+ * 누름이 올라가지 않게 하면 그 뗌·끌기도 가지 않는다. 다른 버튼을 누르고 있으면 앞 누름이 등록한 listener 가 뗌을 보낸다.
+ * 링크를 여는 xterm 의 listener 는 같은 `screenElement` 에 있어 그대로 불린다.
+ */
+export function keepLinkClicks(
+  term: Pick<Terminal, 'screenElement' | 'modes' | 'focus'>,
+  hovering: () => boolean
+): void {
+  term.screenElement!.addEventListener('mousedown', (e) => {
+    if (!e.metaKey || e.button !== 0) return
+    if (term.modes.mouseTrackingMode === 'none' || !hovering()) return
+    e.stopPropagation()
+    // 위에서 막은 xterm 의 `mousedown` listener 가 하던 기본 동작 취소와 포커스를 대신 한다.
+    e.preventDefault()
+    term.focus()
+  })
 }

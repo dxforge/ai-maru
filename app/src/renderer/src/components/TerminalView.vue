@@ -26,9 +26,10 @@ import { isSelectAll, terminalInput } from '../../../shared/shortcuts'
 import { sameFont, type TerminalFont } from '../config/terminal'
 import { alignComposition } from '../terminal/composition'
 import { baseLayoutKeySequence, kittyFlags } from '../terminal/kitty'
-import { createLinkHandler, registerLinkProvider } from '../terminal/links'
+import { createLinkHandler, keepLinkClicks, registerLinkProvider } from '../terminal/links'
 import { hasImage, isImagePasteKey } from '../terminal/canvas-paste'
 import { diskPaths, pastePaths } from '../terminal/paths'
+import { answerXtVersion } from '../terminal/xtversion'
 import { SCROLLBAR_WIDTH } from '../workspace/columns'
 import type { Size } from '../workspace/grid'
 
@@ -95,6 +96,7 @@ const term = new Terminal({
 })
 // 이 addon 을 빼거나 바꾸면 `maru-pty` 와 글자 폭이 달라진다(`docs/contracts/terminal-grid-and-replay.md` 의 "xterm 과 `maru-pty` 는 글자 폭을 같은 규칙으로 센다").
 term.loadAddon(new UnicodeGraphemesAddon())
+answerXtVersion(term)
 // 링크는 ⌘+클릭으로만 연다(Terminal.app·iTerm2 의 관행). 그냥 클릭은 터미널로 간다.
 function activateLink(event: MouseEvent, text: string): void {
   if (!event.metaKey) return
@@ -380,6 +382,7 @@ watch(
 
 onMounted(() => {
   term.open(host.value!)
+  keepLinkClicks(term, () => hoveredUrl.value !== null || textLinks.hovering)
   trackComposition(term.textarea!)
   alignComposition(term, webglCanvas)
   checkCell()

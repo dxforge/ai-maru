@@ -70,6 +70,20 @@ async function metaClick(page: Page, text: string): Promise<void> {
   await page.keyboard.up('Meta')
 }
 
+/** ⌘ 를 누른 채 `text` 링크 안에서 누르고, 끌어 뗀다. */
+async function metaDrag(page: Page, text: string): Promise<void> {
+  const { x, y } = await pointAt(page, text)
+  await page.mouse.move(x, y)
+  await page.keyboard.down('Meta')
+  await expect(page.locator('.terminal-view.active .xterm-screen')).toHaveClass(
+    /xterm-cursor-pointer/
+  )
+  await page.mouse.down()
+  await page.mouse.move(x + 5 * (await cellSize(page)).width, y, { steps: 5 })
+  await page.mouse.up()
+  await page.keyboard.up('Meta')
+}
+
 const OSC8 = (url: string, label: string) => `printf '\\e]8;;${url}\\a${label}\\e]8;;\\a\\n'`
 
 test('OSC 8 링크는 ⌘+클릭으로 열고, 그냥 클릭은 열지 않는다', async ({ launch }) => {
@@ -84,6 +98,34 @@ test('OSC 8 링크는 ⌘+클릭으로 열고, 그냥 클릭은 열지 않는다
 
   await metaClick(page, 'repo#7')
   await expect.poll(() => opened(app)).toEqual(['https://example.com/osc'])
+})
+
+test('마우스를 받는 프로그램에 링크의 ⌘+클릭은 보내지 않고 그냥 클릭은 보낸다', async ({
+  launch
+}) => {
+  const { app, page } = await launch(DOM_RENDERER)
+  await recordShell(app)
+  // 화면에 찍힌 마우스 보고를 센다. `1002;1006` 을 켜면 xterm 은 누름·끌기·뗌을 `ESC [ < 버튼 ; 열 ; 행 M/m` 으로 보낸다.
+  await run(
+    page,
+    `${OSC8('https://example.com/mouse', 'repo#6')}; echo https://example.com/plain; printf '\\e[?1002;1006h'; echo done-$((1+1)); cat -v`,
+    'done-2'
+  )
+
+  await metaClick(page, 'repo#6')
+  await expect.poll(() => opened(app)).toEqual(['https://example.com/mouse'])
+  await metaDrag(page, 'https://example.com/plain')
+  await expect
+    .poll(() => opened(app))
+    .toEqual(['https://example.com/mouse', 'https://example.com/plain'])
+
+  // ⌘+클릭이 갔다면 이 클릭보다 먼저 찍힌다.
+  const { x, y } = await pointAt(page, 'repo#6')
+  await page.mouse.click(x, y)
+  await expect
+    .poll(async () => (await rows(page).innerText()).match(/\^\[\[<[\d;]+[Mm]/g))
+    .toHaveLength(2)
+  expect(await opened(app)).toHaveLength(2)
 })
 
 test('⌘ 를 누른 채 OSC 8 링크에 올리면 주소가 보이고, 떼거나 떠나면 사라진다', async ({
