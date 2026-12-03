@@ -1,10 +1,15 @@
 import { InvalidParams, type Handlers } from './cli-server'
 
+// 거절된 뒤에도 --seen 을 붙이라고 안내하면, 남보다 느린 claude 는 거듭 거절되어 한 글도 올리지 못할 수 있다.
 function note(id: number, kind: string, to: string): string {
   const read = `run \`maru room read ${id} --as=${to}\`.`
   if (kind !== 'post') return read
-  const post = `maru room post ${id} --as=${to} --seen <last entry you read> <text>`
-  return `${read} Reply with \`${post}\` only if you have something to add.`
+  const post = `maru room post ${id} --as=${to}`
+  return [
+    read,
+    `Reply with \`${post} --seen <last entry you read> <text>\` only if you have something to add.`,
+    `If that exits with code 7, read again. If you still have something to add, post it without --seen: \`${post} <text>\`.`
+  ].join(' ')
 }
 
 const isCount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0

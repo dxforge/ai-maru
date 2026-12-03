@@ -34,7 +34,7 @@ describe('room.notify', () => {
           event: 'room',
           ...POST,
           note: expect.stringMatching(
-            /^run `maru room read 3 --as=bob`\. .*`maru room post 3 --as=bob --seen /
+            /^run `maru room read 3 --as=bob`\. .*`maru room post 3 --as=bob --seen <.*`maru room post 3 --as=bob <text>`/
           )
         }
       }
