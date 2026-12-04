@@ -13,7 +13,7 @@ const doc = (text: string): HTMLElement => {
 }
 const block = (source: string): string => '```mermaid\n' + source + '\n```'
 
-// jsdom 의 canvas 는 그리지 못하므로 PNG 를 만드는 함수는 mock 한다. 만든 PNG 는 e2e(`e2e/canvas.spec.ts`)가 잰다.
+// jsdom 의 canvas 는 그리지 못하므로 PNG 를 만드는 함수는 mock 한다.
 vi.mock('./copyImage', async (original) => ({
   ...(await original<typeof import('./copyImage')>()),
   diagramPng: vi.fn(),

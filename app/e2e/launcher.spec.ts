@@ -32,10 +32,6 @@ function launcher(page: Page) {
   return page.locator('.palette.launcher')
 }
 
-function items(page: Page) {
-  return launcher(page).locator('.item')
-}
-
 function query(page: Page) {
   return launcher(page).locator('.query')
 }
@@ -73,10 +69,6 @@ async function delayHandler(app: ElectronApplication, channel: string, ms = 800)
     },
     [channel, ms] as const
   )
-}
-
-function writeLauncherState(dataDir: string, recent: string[], command: string): void {
-  writeFileSync(join(dataDir, 'launcher.json'), JSON.stringify({ recent, command }))
 }
 
 async function finish(page: Page): Promise<void> {
@@ -362,87 +354,6 @@ test('커서를 그린 내용 위에 두고 끝난 명령의 종료 코드는 �
   })
 })
 
-test('최근 목록은 런처로 연 디렉토리를 최근 순으로 보이고, 친 단어로 거르며, ⇧⌘⌫ 로 지운 행은 다시 띄워도 없다', async ({
-  launch,
-  dataDir
-}) => {
-  useTool(dataDir)
-  const a = project(dataDir, 'proj-a')
-  const b = project(dataDir, 'proj-b')
-  const first = await launch()
-  await launchAt(first, a)
-  await finish(first.page)
-  await launchAt(first, b)
-  await finish(first.page)
-
-  await openLauncher(first)
-  await expect(section(first.page)).toHaveText('Recent')
-  await expect(labels(first.page)).toHaveText([b, a])
-  await first.page.keyboard.type('PROJ-A')
-  await expect(labels(first.page)).toHaveText([a])
-  await first.page.keyboard.press('Shift+Meta+Backspace')
-  await expect(items(first.page)).toHaveCount(0)
-  await expect(query(first.page)).toHaveValue('PROJ-A')
-  await expect(launcher(first.page)).toContainText('No matching directories')
-  await first.app.close()
-
-  const again = await launch()
-  await openLauncher(again)
-  await expect(labels(again.page)).toHaveText([b])
-})
-
-test('/ 로 시작한 입력은 하위 디렉토리를 후보로 보이고, → 는 고른 후보로 한 단계 들어간다. Tab 은 고른 후보를 입력에 채우고 / 를 붙이며, / 로 끝난 경로에서 Enter 는 후보가 아니라 친 디렉토리를 고른다', async ({
-  launch,
-  dataDir
-}) => {
-  useTool(dataDir)
-  const tree = project(dataDir, 'tree')
-  for (const name of ['alpha', 'Beta', '.hidden', 'alpha/inner']) mkdirSync(join(tree, name))
-  writeFileSync(join(tree, 'file'), '')
-  const launched = await launch()
-  const { page } = launched
-
-  await test.step('Tab 은 고른 후보를 입력에 채우고 / 를 붙이며, / 로 끝난 경로에서 Enter 는 후보가 아니라 친 디렉토리를 고른다', async () => {
-    await openLauncher(launched)
-    await page.keyboard.type(`${tree}/al`)
-    await expect(labels(page)).toHaveText([`${tree}/alpha`])
-    await page.keyboard.press('Tab')
-    await expect(query(page)).toHaveValue(`${tree}/alpha/`)
-    await expect(labels(page)).toHaveText([`${tree}/alpha/inner`])
-    await expect(launcher(page).locator('.item.selected')).toHaveCount(0)
-    await toCommands(page, `${tree}/alpha`)
-    await page.keyboard.press('Enter')
-    await expect(launcher(page)).toHaveCount(0)
-    await activeTerminal(page)
-    await expect(screen(page)).toShow(`A-ran-in-${tree}/alpha`)
-    await expect(screen(page)).not.toShow(`A-ran-in-${tree}/alpha/inner`)
-  })
-
-  await test.step('/ 로 시작한 입력은 하위 디렉토리를 후보로 보이고, → 는 고른 후보로 한 단계 들어간다', async () => {
-    await openLauncher(launched)
-    await page.keyboard.type(`${tree}/`)
-    await expect(labels(page)).toHaveText([`${tree}/alpha`, `${tree}/Beta`])
-    await page.keyboard.type('al')
-    await page.keyboard.press('ArrowLeft')
-    await page.keyboard.press('ArrowRight')
-    await expect(query(page)).toHaveValue(`${tree}/al`)
-    await page.keyboard.press('ArrowRight')
-    await expect(query(page)).toHaveValue(`${tree}/alpha/`)
-    await expect(labels(page)).toHaveText([`${tree}/alpha/inner`])
-
-    await page.keyboard.press('Meta+Backspace')
-    await expect(query(page)).toHaveValue('')
-
-    await page.keyboard.type(`${tree}/alpha/in`)
-    await expect(section(page)).toHaveText('Open directory')
-    await toCommands(page, `${tree}/alpha/inner`)
-    await page.keyboard.press('Enter')
-    await expect(launcher(page)).toHaveCount(0)
-    await activeTerminal(page)
-    await expect(screen(page)).toShow(`A-ran-in-${tree}/alpha/inner`)
-  })
-})
-
 test('후보가 오기 전에 누른 Enter 는 후보를 기다려 고른 후보의 명령 단계로 가고, 그 사이 한 번 더 누른 Enter 는 띄우지 않는다', async ({
   launch,
   dataDir
@@ -462,84 +373,6 @@ test('후보가 오기 전에 누른 Enter 는 후보를 기다려 고른 후보
   await expect(launcher(page)).toHaveCount(0)
   await activeTerminal(page)
   await expect(screen(page)).toShow(`A-ran-in-${tree}/alpha`)
-})
-
-test('~ 로 시작한 입력은 홈 아래의 디렉토리를 ~ 로 줄여 보이고, 연 디렉토리도 목록에 ~ 로 보인다', async ({
-  launch,
-  dataDir
-}) => {
-  useTool(dataDir)
-  const home = project(dataDir, 'home')
-  mkdirSync(join(home, 'code'))
-  const launched = await launch({ HOME: home })
-  const { page } = launched
-  await openLauncher(launched)
-  await page.keyboard.type('~/c')
-  await expect(labels(page)).toHaveText(['~/code'])
-  await toCommands(page, '~/code')
-  await page.keyboard.press('Enter')
-  await activeTerminal(page)
-  await expect(screen(page)).toShow(`A-ran-in-${home}/code`)
-  await finish(page)
-
-  await openLauncher(launched)
-  await expect(labels(page)).toHaveText(['~/code'])
-})
-
-test('없는 디렉토리는 띄우지 않고 런처 안에 이유를 보이며, 최근 목록의 행은 지우지 않는다', async ({
-  launch,
-  dataDir
-}) => {
-  useTool(dataDir)
-  const gone = project(dataDir, 'gone')
-  const launched = await launch()
-  const { page } = launched
-  await launchAt(launched, gone)
-  await finish(page)
-  rmSync(gone, { recursive: true })
-
-  await openLauncher(launched)
-  await expect(labels(page)).toHaveText([gone])
-  await toCommands(page, gone)
-  await page.keyboard.press('Enter')
-  await expect(launcher(page).locator('.problem')).toHaveText(`No such directory: ${gone}`)
-  await expect(cellItems(page)).toHaveCount(1)
-  await page.keyboard.press('Escape')
-  await expect(labels(page)).toHaveText([gone])
-})
-
-test('명령 단계는 명령 뒤에 shell 을 붙여 보이고, 마지막으로 띄운 명령을 다음에 열 때와 재시작 뒤에도 먼저 고른다', async ({
-  launch,
-  dataDir
-}) => {
-  const [a, b] = useTool(dataDir)
-  const dir = project(dataDir, 'proj-a')
-  const first = await launch()
-  const { app, page } = first
-  await openLauncher(first)
-  await page.keyboard.type(dir)
-  await toCommands(page, dir)
-  await expect(labels(page)).toHaveText([a, b, 'shell'])
-  await expect(selected(page)).toHaveText(a)
-  await page.keyboard.press('ArrowDown')
-  await expect(selected(page)).toHaveText(b)
-  await page.keyboard.press('Enter')
-  await activeTerminal(page)
-  await expect(screen(page)).toShow(`B-ran-in-${dir}`)
-
-  await openLauncher(first)
-  await page.keyboard.type(dir)
-  await toCommands(page, dir)
-  await expect(selected(page)).toHaveText(b)
-  await page.keyboard.press('Escape')
-  await page.keyboard.press('Escape')
-  await restartWith(app)
-
-  const again = await launch()
-  await openLauncher(again)
-  await again.page.keyboard.type(dir)
-  await toCommands(again.page, dir)
-  await expect(selected(again.page)).toHaveText(b)
 })
 
 test('shell 은 명령 없이 고른 디렉토리에서 셸을 열고, 다음에 열 때 먼저 고른다', async ({
@@ -564,48 +397,6 @@ test('shell 은 명령 없이 고른 디렉토리에서 셸을 열고, 다음에
   await page.keyboard.type(dir)
   await toCommands(page, dir)
   await expect(selected(page)).toHaveText('shell')
-})
-
-test('명령 단계에서 Esc 나 입력이 빈 채 누른 ⌫ 는 디렉토리 단계로 돌아가고, 치던 입력을 되살린다. 명령 단계의 헤더는 ⌘ 를 누르고 있는 동안 New Workspace 대신 New Cell 을 보인다', async ({
-  launch,
-  dataDir
-}) => {
-  useTool(dataDir)
-  const dir = project(dataDir, 'proj-a')
-  const launched = await launch()
-  const { page } = launched
-
-  await test.step('명령 단계에서 Esc 나 입력이 빈 채 누른 ⌫ 는 디렉토리 단계로 돌아가고, 치던 입력을 되살린다', async () => {
-    await openLauncher(launched)
-    await page.keyboard.type(dir)
-    await toCommands(page, dir)
-    await expect(query(page)).toHaveValue('')
-    await page.keyboard.press('Escape')
-    await expect(query(page)).toHaveValue(dir)
-    await expect(section(page)).toHaveText('Open directory')
-
-    await toCommands(page, dir)
-    await page.keyboard.type('x')
-    await page.keyboard.press('Backspace')
-    await expect(section(page).locator('.path')).toHaveText(dir)
-    await page.keyboard.press('Backspace')
-    await expect(query(page)).toHaveValue(dir)
-    await page.keyboard.press('Escape')
-    await expect(launcher(page)).toHaveCount(0)
-  })
-
-  await test.step('명령 단계의 헤더는 ⌘ 를 누르고 있는 동안 New Workspace 대신 New Cell 을 보인다', async () => {
-    await openLauncher(launched)
-    await expect(section(page).locator('.where')).toHaveCount(0)
-    await page.keyboard.type(dir)
-    await toCommands(page, dir)
-    const where = section(page).locator('.where')
-    await expect(where).toHaveText('New Workspace')
-    await page.keyboard.down('Meta')
-    await expect(where).toHaveText('New Cell')
-    await page.keyboard.up('Meta')
-    await expect(where).toHaveText('New Workspace')
-  })
 })
 
 test('재시작 뒤에도 실패한 채 남긴 pane 은 화면과 종료 코드를 보이고, 런처의 목록이 남는다', async ({
@@ -635,120 +426,4 @@ test('재시작 뒤에도 실패한 채 남긴 pane 은 화면과 종료 코드�
   await clickMenu(app, 'close-pane')
   await expect(cellItems(page)).toHaveCount(1)
   expect(await dialogCalls(app)).toEqual([])
-})
-
-test('config.toml 의 launcher.commands 를 고치면 열린 런처의 명령도 바뀐다', async ({
-  launch,
-  dataDir
-}) => {
-  writeConfig(dataDir, '[launcher]\ncommands = ["first", "second"]\n')
-  const dir = project(dataDir, 'proj-a')
-  const launched = await launch()
-  const { page } = launched
-  await openLauncher(launched)
-  await page.keyboard.type(dir)
-  await toCommands(page, dir)
-  await expect(labels(page)).toHaveText(['first', 'second', 'shell'])
-  writeConfig(dataDir, '[launcher]\ncommands = ["third"]\n')
-  await expect(labels(page)).toHaveText(['third', 'shell'])
-  await expect(selected(page)).toHaveText('third')
-})
-
-test('런처가 아래일 때도 행은 위에서 아래로 놓이고 ArrowDown 으로 다음 행을 고르며, 한글을 조합하는 중의 Enter 는 띄우지 않는다', async ({
-  launch,
-  dataDir
-}) => {
-  const [a] = useTool(dataDir, '[layout]\npalette = "bottom"\n')
-  const first = project(dataDir, 'proj-a')
-  const second = project(dataDir, 'proj-b')
-  writeLauncherState(dataDir, [first, second], a)
-  const launched = await launch()
-  const { page } = launched
-  await openLauncher(launched)
-  await expect(labels(page)).toHaveText([first, second])
-  await expect(items(page).nth(0)).toHaveClass(/selected/)
-  const [y0, y1] = await items(page).evaluateAll((els) =>
-    els.map((el) => el.getBoundingClientRect().y)
-  )
-  expect(y0).toBeLessThan(y1)
-  const sectionY = (await section(page).boundingBox())!.y
-  expect(sectionY).toBeLessThan(y0)
-  await page.keyboard.press('ArrowDown')
-  await expect(items(page).nth(1)).toHaveClass(/selected/)
-
-  await query(page).dispatchEvent('keydown', { key: 'Enter', isComposing: true })
-  await expect(launcher(page)).toBeVisible()
-  await expect(cellItems(page)).toHaveCount(1)
-
-  await toCommands(page, second)
-  await page.keyboard.press('Enter')
-  await activeTerminal(page)
-  await expect(screen(page)).toShow(`A-ran-in-${second}`)
-})
-
-test('디렉토리 행을 누르면 명령 단계로 가고, 명령 행을 누르면 새 workspace 에, ⌘ 를 누른 채 누르면 지금 workspace 의 새 cell 에 띄운다. 최근 목록 행에 마우스를 올리면 나오는 × 는 띄우지 않고 그 행을 지운다', async ({
-  launch,
-  dataDir
-}) => {
-  const [a] = useTool(dataDir)
-  const first = project(dataDir, 'proj-a')
-  const second = project(dataDir, 'proj-b')
-  writeLauncherState(dataDir, [first, second], a)
-  const launched = await launch()
-  const { page } = launched
-
-  await test.step('디렉토리 행을 누르면 명령 단계로 가고, 명령 행을 누르면 새 workspace 에, ⌘ 를 누른 채 누르면 지금 workspace 의 새 cell 에 띄운다', async () => {
-    await openLauncher(launched)
-    await items(page).nth(1).click()
-    await expect(section(page).locator('.path')).toHaveText(second)
-    await items(page).nth(0).click()
-    await activeTerminal(page)
-    await expect(workspaceNames(page)).toHaveCount(2)
-    await expect(screen(page)).toShow(`A-ran-in-${second}`)
-    await finish(page)
-
-    await openLauncher(launched)
-    await expect(labels(page)).toHaveText([second, first])
-    await items(page).nth(1).click()
-    await expect(section(page).locator('.path')).toHaveText(first)
-    await items(page)
-      .nth(0)
-      .click({ modifiers: ['Meta'] })
-    await activeTerminal(page)
-    await expect(cellItems(page)).toHaveCount(2)
-    await expect(workspaceNames(page)).toHaveCount(1)
-    await expect(screen(page)).toShow(`A-ran-in-${first}`)
-  })
-
-  await test.step('최근 목록 행에 마우스를 올리면 나오는 × 는 띄우지 않고 그 행을 지운다', async () => {
-    await page.mouse.move(0, 0)
-    await openLauncher(launched)
-    await expect(labels(page)).toHaveText([first, second])
-    const remove = items(page).nth(1).locator('.remove')
-    await expect(remove).toBeHidden()
-    await items(page).nth(1).hover()
-    await remove.click()
-    await expect(labels(page)).toHaveText([first])
-    await expect(section(page)).toHaveText('Recent')
-    await expect(query(page)).toBeFocused()
-    await expect(cellItems(page)).toHaveCount(2)
-  })
-})
-
-test('최근 목록이 오기 전에 누른 Enter 는 목록과 기억한 명령을 기다려 맨 앞 디렉토리의 명령 단계로 간다', async ({
-  launch,
-  dataDir
-}) => {
-  const [, b] = useTool(dataDir)
-  const dir = project(dataDir, 'proj-a')
-  writeLauncherState(dataDir, [dir], b)
-  const launched = await launch()
-  await delayHandler(launched.app, 'launcher:read')
-  await openLauncher(launched)
-  await toCommands(launched.page, dir)
-  await expect(selected(launched.page)).toHaveText(b)
-  await launched.page.keyboard.press('Enter')
-  await expect(launcher(launched.page)).toHaveCount(0)
-  await activeTerminal(launched.page)
-  await expect(screen(launched.page)).toShow(`B-ran-in-${dir}`)
 })

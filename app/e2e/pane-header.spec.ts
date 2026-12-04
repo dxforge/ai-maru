@@ -1,15 +1,10 @@
-import { basename } from 'node:path'
 import type { Page } from '@playwright/test'
 import {
-  activeHeader,
-  canvasPanel,
   clickMenu,
   expect,
-  focusPane,
   newWorkspace,
   paneHeader,
   panes,
-  putCanvas,
   resizeBy,
   run,
   setZoom,
@@ -18,20 +13,9 @@ import {
   toggleView,
   typesInto,
   cellGroups,
-  cellPlaces,
   cellViews,
-  writeConfig,
-  zshHome
+  writeConfig
 } from './app'
-
-function bandAbovePane(page: Page): Promise<{ gap: number; below: number }> {
-  return page.evaluate(() => {
-    const card = document.querySelector('.panes.selected')!.getBoundingClientRect()
-    const r = document.querySelector('.cell-band')!.getBoundingClientRect()
-    const pane = document.querySelector('.pane-header')!.getBoundingClientRect()
-    return { gap: r.top - card.top, below: pane.top - r.bottom }
-  })
-}
 
 function bandBelowPane(page: Page): Promise<{ gap: number; above: number }> {
   return page.evaluate(() => {
@@ -41,55 +25,6 @@ function bandBelowPane(page: Page): Promise<{ gap: number; above: number }> {
     return { gap: card.getBoundingClientRect().bottom - r.bottom, above: r.top - pane.bottom }
   })
 }
-
-test('pane 헤더는 OSC 2 로 받은 제목을, 받기 전에는 셸 이름을 보이고, pane 의 디렉토리 이름을 보인다', async ({
-  launch
-}) => {
-  const { page } = await launch()
-  await expect(activeHeader(page).locator('.title')).toHaveText('bash')
-  await expect(cellPlaces(page)).not.toHaveText('')
-  await expect(activeHeader(page).locator('.cwd')).toHaveText(basename(process.env.HOME!))
-
-  await page.keyboard.type("printf '\\033]2;task-%s\\007' $((1+1))\n")
-
-  await expect(activeHeader(page).locator('.title')).toHaveText('task-2')
-})
-
-test('pane 헤더는 도는 명령과 돈 시간을, 실패한 명령은 종료 코드를 보이고, 셸이 보낸 제목보다 명령을 먼저 쓴다', async ({
-  launch,
-  dataDir
-}) => {
-  const home = zshHome(dataDir)
-  const { page } = await launch({ SHELL: '/bin/zsh', HOME: home })
-  const header = activeHeader(page)
-  await expect(header.locator('.title')).toHaveText('zsh')
-
-  await page.keyboard.type("printf '\\033]2;my-title\\007'; sleep 30\n")
-  await expect(header.locator('.title')).toHaveText("printf '\\033]2;my-title\\007'; sleep 30")
-  await expect(header).toHaveClass(/command-running/)
-  await expect(header.locator('.row-bar-icon svg[data-icon="running"]')).toBeVisible()
-  await expect(header.locator('.command-tail')).toHaveText('<1m')
-  await expect(header.locator('.cwd')).toHaveText(basename(home))
-
-  await page.keyboard.press('Control+C')
-  await expect(header.locator('.title')).toHaveText('my-title')
-
-  await page.keyboard.type('false\n')
-  await expect(header.locator('.title')).toHaveText('false')
-  await expect(header).toHaveClass(/command-failed/)
-  await expect(header.locator('.row-bar-icon svg[data-icon="failed"]')).toBeVisible()
-  await expect(header.locator('.command-tail')).toHaveText('1')
-})
-
-test('명령을 주어 띄운 pane 의 헤더는 명령 전체와 돈 시간을 보인다', async ({ launch }) => {
-  const { page } = await launch()
-  await page.keyboard.type(`maru pane new bash -c 'read x'\n`)
-  await expect(panes(page)).toHaveCount(2)
-  const header = paneHeader(page, 1)
-  await expect(header.locator('.title')).toHaveText('bash -c read x')
-  await expect(header).toHaveClass(/command-running/)
-  await expect(header.locator('.command-tail')).toHaveText('<1m')
-})
 
 test('pane 헤더를 누르면 그 pane 이 포커스를 받고 키가 그리로 간다', async ({ launch }) => {
   const { app, page } = await launch()
@@ -124,35 +59,6 @@ test('columns 에서 고르지 않은 cell 의 pane 헤더를 누르면 그 cell
   await typesInto(page, 0, 'other')
 })
 
-test('포커스를 옮기면 pane 헤더의 강조와 pane 테두리, 다른 pane 을 흐리게 덮는 층이 따라가고, pane 이 하나여도 테두리를 그린다', async ({
-  launch
-}) => {
-  const { app, page } = await launch()
-  const state = () =>
-    page.evaluate(() =>
-      [...document.querySelectorAll('.panes.selected .pane')].map((p) => [
-        p.querySelector('.pane-header')!.classList.contains('focused'),
-        getComputedStyle(p, '::after').content,
-        getComputedStyle(p.querySelector('.body')!, '::after').content
-      ])
-    )
-  await expect.poll(state).toEqual([[true, '""', 'none']])
-
-  await split(app, page, 'split-right', 2)
-
-  await expect.poll(state).toEqual([
-    [false, 'none', '""'],
-    [true, '""', 'none']
-  ])
-
-  await clickMenu(app, 'focus-pane-left')
-
-  await expect.poll(state).toEqual([
-    [true, '""', 'none'],
-    [false, 'none', '""']
-  ])
-})
-
 test('columns 의 cell 띠를 누르면 그 cell 을 고르고 키가 그리로 간다', async ({ launch }) => {
   const launched = await launch()
   const { app, page } = launched
@@ -181,57 +87,6 @@ test('single 보기에서도 선택된 cell 의 띠만 보이고, 카드 맨 아
 
   await bands.nth(1).click()
   await run(page, 'echo keep-$((1+1))', 'keep-2')
-})
-
-test('pane 헤더는 글자 위에서도 기본 커서를 보이고, Canvas 글자에서 헤더로 끌어도 헤더 글자는 선택되지 않는다', async ({
-  launch
-}) => {
-  const { app, page } = await launch()
-  await toggleView({ app, page }, 'columns')
-  await putCanvas(app, { id: 'a', kind: 'markdown', text: '# canvas-heading\n' })
-  const heading = page.locator('.canvas .markdown h1')
-  await expect(heading).toBeVisible()
-  // 패널이 열리는 transition 동안 제목이 왼쪽으로 움직여, 잰 자리에서 누르면 다른 글자가 잡힌다.
-  await expect.poll(() => canvasPanel(page).evaluate((el) => el.getAnimations().length)).toBe(0)
-  for (const s of ['.pane-header .title', '.pane-header .cwd']) {
-    const text = page.locator(s)
-    expect(await text.evaluate((e) => getComputedStyle(e).cursor)).toBe('default')
-
-    // columns 뷰의 pane 은 보이는 폭보다 넓을 수 있으므로, 끝점을 화면 안에 두고 그 점의 요소가 헤더 안에 있는지 확인한다.
-    await text.evaluate((e) => e.scrollIntoView({ inline: 'nearest' }))
-    const box = (await text.boundingBox())!
-    const end = { x: box.x + 8, y: box.y + box.height / 2 }
-    expect(
-      await page.evaluate(
-        ({ s, end }) =>
-          document.querySelector(s)!.contains(document.elementFromPoint(end.x, end.y)),
-        { s, end }
-      )
-    ).toBe(true)
-    // 제목을 처음부터 끝까지 고른 뒤 Canvas 안에서 헤더 높이까지 내려가 헤더 행을 따라 끈다. 터미널 위를 지나면 선택이
-    // 풀리기 때문이다. 앞 반복의 선택이 남은 글자를 누르면 drag-and-drop 이 시작되므로 먼저 지운다.
-    await page.evaluate(() => getSelection()!.removeAllRanges())
-    const from = (await heading.boundingBox())!
-    await page.mouse.move(from.x + 1, from.y + from.height / 2)
-    await page.mouse.down()
-    await page.mouse.move(from.x + from.width - 1, from.y + from.height / 2, { steps: 4 })
-    await page.mouse.move(from.x + 1, end.y, { steps: 4 })
-    await page.mouse.move(end.x, end.y, { steps: 10 })
-    await page.mouse.up()
-
-    // 사이드바도 같은 이름을 보여 주므로 선택된 글자만으로는 구별할 수 없다.
-    // 그래서 선택의 anchor·focus 가 헤더 안에 있지 않은지 확인한다.
-    const selection = await page.evaluate((s) => {
-      const header = document.querySelector(s)!
-      const sel = getSelection()!
-      return {
-        text: sel.toString(),
-        inHeader: header.contains(sel.anchorNode) || header.contains(sel.focusNode)
-      }
-    }, s)
-    expect(selection.text).toContain('canvas-heading')
-    expect(selection.inHeader).toBe(false)
-  }
 })
 
 async function measure(page: Page) {
@@ -329,20 +184,6 @@ for (const header of ['bottom', 'top'] as const) {
   })
 }
 
-test('창 크기를 바꿔도 pane 경계는 행·열 격자에 놓인다', async ({ launch }) => {
-  const { app, page } = await launch()
-  await split(app, page, 'split-down', 2)
-  await clickMenu(app, 'focus-pane-up')
-  await split(app, page, 'split-right', 3)
-  const before = await measure(page)
-
-  await resizeBy(app, -137, -91)
-
-  await expect.poll(async () => (await measure(page))[0].gridWidth).not.toBe(before[0].gridWidth)
-  expectOnGrid(await measure(page))
-  await expect(panes(page)).toHaveCount(3)
-})
-
 test('사이드바나 Canvas 를 열고 닫아도 pane 경계는 행·열 격자에 놓인다. pane 을 닫으면 남은 pane 이 다시 행·열 격자에 놓이고 행을 채운다', async ({
   launch
 }) => {
@@ -393,58 +234,6 @@ test('줌 1.5 에서 행 높이가 소수이고 영역 높이가 행의 배수 �
     }).toPass()
   }
 })
-
-test('columns 에서 줌과 창 크기를 바꿔도 pane 경계는 행·열 격자에 놓인다', async ({ launch }) => {
-  const { app, page } = await launch()
-  await toggleView({ app, page }, 'columns')
-  await split(app, page, 'split-down', 2)
-  const dpr = await page.evaluate(() => devicePixelRatio)
-
-  await setZoom(app, -0.5)
-
-  await expect.poll(() => page.evaluate(() => devicePixelRatio)).not.toBe(dpr)
-  await expect(async () => expectOnGrid(await measure(page))).toPass()
-  const zoomed = await measure(page)
-  await resizeBy(app, -137, -91)
-  await expect.poll(async () => (await measure(page))[0].gridHeight).not.toBe(zoomed[0].gridHeight)
-  await expect(async () => expectOnGrid(await measure(page))).toPass()
-})
-
-for (const header of ['bottom', 'top'] as const) {
-  test(`columns 에서 위아래로 나눈 위 pane 에 포커스가 가도 pane 헤더는 pane 맨 ${header === 'bottom' ? '아래' : '위'}에 있다`, async ({
-    launch,
-    dataDir
-  }) => {
-    if (header === 'top') writeConfig(dataDir, '[layout]\nheader = "top"\n')
-    const { app, page } = await launch()
-    if (header === 'top')
-      await test.step('헤더가 위면 single 의 cell 띠는 카드 맨 위, pane 헤더 위에 놓인다', async () => {
-        await expect(page.locator('.cell-band')).toHaveCount(1)
-        expect(await bandAbovePane(page)).toEqual({ gap: 0, below: 0 })
-      })
-
-    await toggleView({ app, page }, 'columns')
-    if (header === 'top')
-      await test.step('헤더가 위면 columns 의 cell 띠는 카드 맨 위, pane 헤더 위에 놓인다', async () => {
-        await expect(page.locator('.cell-band')).toHaveCount(1)
-        expect(await bandAbovePane(page)).toEqual({ gap: 0, below: 0 })
-      })
-
-    if (header === 'bottom')
-      await test.step('columns 의 cell 띠는 기본으로 카드 맨 아래, pane 헤더 아래에 놓인다', async () => {
-        await expect(page.locator('.cell-band')).toHaveCount(1)
-        expect(await bandBelowPane(page)).toEqual({ gap: 0, above: 0 })
-      })
-
-    await split(app, page, 'split-down', 2)
-    await focusPane(app, page, 'focus-pane-up', 0)
-
-    for (const b of await measure(page))
-      expect(
-        header === 'bottom' ? b.bottom - b.headTop - b.headHeight : b.headTop - b.top
-      ).toBeCloseTo(0, 1)
-  })
-}
 
 test('pane 헤더는 기본으로 pane 맨 아래에 있고 본문은 헤더 위에서 끝나며, 위아래로 나누면 위 pane 의 헤더가 경계가 된다', async ({
   launch

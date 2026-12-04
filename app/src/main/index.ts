@@ -616,9 +616,9 @@ function createWindow(state: WindowState | null): void {
     // 화면에 올린 창은 실제 커서가 창 위에 있거나 지나가면 OS 의 마우스 이벤트를 받는다. 그러면 hover 로 동작이 바뀌는 테스트의
     // 결과가 사용자의 커서 위치에 따라 달라지므로, e2e 의 창(`unobtrusive`)은 끝까지 띄우지 않는다. Playwright 가 띄우지 않은
     // 창의 페이지도 보이고 포커스된 것으로 다루므로, 그 창에서도 그리기·입력·스크린샷이 된다.
-    // 자리를 되살리지 않은 e2e 의 창은 주 모니터에 둔다. 배율을 고정해도 창이 놓인 모니터에 따라 결과가 달라지는 테스트가 있기
-    // 때문이다(`composition.spec.ts` 의 webgl DPR 1 케이스는 외장 HiDPI 모니터에서 실패한다). Electron 의 기본 배치가 어느
-    // 모니터에 창을 놓는지는 확인하지 않았다.
+    // 자리를 되살리지 않은 e2e 의 창은 주 모니터에 둔다. 배율을 고정해도 창이 놓인 모니터에 따라 그린 픽셀이 달라질 수 있기
+    // 때문이다(WebGL 로 DPR 1 에 그린 조합 중 글자를 픽셀로 재던 테스트가 외장 HiDPI 모니터에서 실패했다). Electron 의 기본
+    // 배치가 어느 모니터에 창을 놓는지는 확인하지 않았다.
     ...initialPlacement(restored, unobtrusive, screen.getPrimaryDisplay().workArea),
     show: !unobtrusive && !showInactive,
     focusable: !unobtrusive,
@@ -744,9 +744,7 @@ function start(): void {
   const plan = (async () => {
     const [live, loginStarted] = await Promise.all([
       liveRecords(ptyDir()),
-      process.platform === 'darwin'
-        ? readLoginStartedMs(process.env.MARU_PS_BIN ?? '/bin/ps', process.getuid!())
-        : null
+      process.platform === 'darwin' ? readLoginStartedMs('/bin/ps', process.getuid!()) : null
     ])
     const p = startRestore(read, layout, sessions, live, loginStarted)
     // `cells` 를 읽지 못한 `empty` 는 `initialState` 가 이미 비웠다.

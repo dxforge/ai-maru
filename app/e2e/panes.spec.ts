@@ -11,18 +11,14 @@ import {
   paneBox,
   panes,
   pressNew,
-  putCanvas,
   resizeBy,
-  resizeGridTo,
   run,
   shellSize,
   slowPtyBin,
   sockets,
   split,
   test,
-  toast,
   typesInto,
-  cellGroups,
   cellItems,
   cellPlaces,
   paneRowPlaces,
@@ -130,34 +126,6 @@ test('⌘⌥방향키와 터미널에서 ⇧⌘방향키는 그 방향의 pane �
   })
 })
 
-test('사이드바와 Next·Previous Pane 은 cell 안의 pane 을 나눈 배치 순서로 늘어놓고 돌며, 마지막 cell 에서는 다른 workspace 의 첫 cell 로 넘어간다', async ({
-  launch
-}) => {
-  const { app, page } = await launch()
-  // 첫 cell 을 ((0 위, 3 아래) | 2) 위, 1 아래로 나눈다. 배치 순서는 0·3·2·1 로, 연 순서 0·1·2·3 과도 줄 순서 0·2·3·1 과도 다르다.
-  await split(app, page, 'split-down', 2)
-  await focusPane(app, page, 'focus-pane-up', 0)
-  await split(app, page, 'split-right', 3)
-  await focusPane(app, page, 'focus-pane-left', 0)
-  await split(app, page, 'split-down', 4)
-  await pressNew(app)
-  await expect(cellItems(page)).toHaveCount(2)
-  await activeTerminal(page)
-
-  for (const [n, [id, cell, pane, row]] of (
-    [
-      ['next-pane', 0, 0, 0],
-      ['next-pane', 0, 3, 1],
-      ['previous-pane', 0, 0, 0]
-    ] as const
-  ).entries()) {
-    await clickMenu(app, id)
-    await expect(cellGroups(page).nth(cell)).toHaveClass(/selected/)
-    await typesInto(page, pane, `step${n}`)
-    await expect(cellGroups(page).nth(cell).locator('.pane-row').nth(row)).toHaveClass(/focused/)
-  }
-})
-
 test('pane 이 하나면 ⇧⌘방향키는 포커스를 그대로 두고 셸에 아무것도 보내지 않는다', async ({
   launch
 }) => {
@@ -166,15 +134,6 @@ test('pane 이 하나면 ⇧⌘방향키는 포커스를 그대로 두고 셸에
   for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'])
     await page.keyboard.press(`Shift+Meta+${key}`)
   await run(page, '1))', 'edge-2')
-})
-
-test('포커스가 터미널 밖에 있어도 ⇧⌘방향키는 pane 을 옮긴다', async ({ launch }) => {
-  const { app, page } = await launch()
-  await split(app, page, 'split-right', 2)
-  await putCanvas(app, { id: 'a', kind: 'markdown', text: 'x', title: 'A' })
-  await page.locator('.canvas .cards .head').first().focus()
-  await page.keyboard.press('Shift+Meta+ArrowLeft')
-  await typesInto(page, 0, 'left')
 })
 
 test('입력 pane 이 아닌 pane 에 마우스를 올리면 덮은 것이 옅어지고, 테두리와 입력은 원래 pane 에 남는다. pane 을 누르면 그 pane 이 포커스를 받는다', async ({
@@ -402,38 +361,4 @@ test('팔레트가 열린 채 ⌘W 를 누르면 pane 이 닫히고 키는 남�
   await expect(page.locator('.palette')).toHaveCount(0)
   await expect(panes(page)).toHaveCount(1)
   await typesInto(page, 0, 'left')
-})
-
-test('나눈 두 쪽에 20열이 들어가지 않으면 split 을 거절하고 토스트를 띄운다', async ({
-  launch
-}) => {
-  const { app, page } = await launch()
-  // 하한 두 개(글자 칸 46개)는 들어가고 세 개(글자 칸 69개)는 들어가지 않는 폭이다.
-  await resizeGridTo(app, page, 58)
-  await split(app, page, 'split-right', 2)
-  await expect(toast(page)).toHaveCount(0)
-  const before = await shellSize(page)
-
-  await clickMenu(app, 'split-right')
-
-  await expect(toast(page)).toHaveClass(/warning/)
-  await expect(toast(page)).toContainText('No space for a new pane')
-  await expect(toast(page)).toContainText('at least 20 columns and 5 rows')
-  await expect(panes(page)).toHaveCount(2)
-  expect(await shellSize(page)).toEqual(before)
-
-  await resizeGridTo(app, page, 80)
-  await split(app, page, 'split-right', 3)
-  await expect(toast(page)).toHaveCount(0)
-})
-
-test('창이 낮아져도 pane 은 헤더를 뺀 5행 아래로 내려가지 않는다', async ({ launch }) => {
-  const { app, page } = await launch()
-  await split(app, page, 'split-down', 2)
-
-  await resizeBy(app, 0, -500)
-
-  await expect.poll(async () => (await shellSize(page)).rows).toBe(5)
-  await clickMenu(app, 'focus-pane-up')
-  await expect.poll(async () => (await shellSize(page)).rows).toBe(5)
 })

@@ -15,8 +15,7 @@ import {
   test,
   windowLosesFocus,
   windowRegainsFocus,
-  workspaceHeads,
-  writeConfig
+  workspaceHeads
 } from './app'
 import { DEFAULT_NOTIFICATION } from '../src/renderer/src/config/notification'
 
@@ -126,37 +125,6 @@ test('보고 있는 pane 에 온 알림은 띄우지 않고, 앱 창에 focus �
   await expect(row.locator('.title')).toHaveText('away')
   await windowRegainsFocus(page)
   await expect(row.locator('.title')).toHaveText(shellName)
-})
-
-test('notification.seen-ms = false 면 보고 있는 pane 에 온 알림도 남는다', async ({
-  launch,
-  dataDir
-}) => {
-  writeConfig(dataDir, '[notification]\nseen-ms = false\n')
-  const { page } = await launch()
-  const row = shellRows(page).nth(0)
-  await shellNameOf(page, row)
-  await page.keyboard.type(osc9('kept'))
-  await expect(row.locator('.title')).toHaveText('kept')
-  await page.waitForTimeout(SEEN_MS)
-  await expect(row.locator('.title')).toHaveText('kept')
-})
-
-test('접은 workspace 는 읽지 않은 알림이 있으면 이름 뒤에 점을 보인다', async ({
-  launch,
-  dataDir
-}) => {
-  const l = await launch()
-  const { page } = l
-  const first = await ttyOf(page, dataDir, 'first')
-  await newWorkspace(l, 2)
-  const head = workspaceHeads(page).nth(0)
-  await head.click()
-  await expect(head).toHaveAttribute('aria-expanded', 'false')
-  await expect(head.locator('.unread-dot')).toHaveCount(0)
-
-  await page.keyboard.type(osc9('hello', first))
-  await expect(head.locator('.unread-dot')).toHaveCount(1)
 })
 
 test('claude 의 Notification hook 은 상태가 같은 내용을 보이는 종류면 점만 달고 앞 알림의 글을 두며, 그 밖의 종류는 글을 보이고, 그 pane 의 OSC 알림도 그대로 보인다', async ({

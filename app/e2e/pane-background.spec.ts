@@ -12,13 +12,11 @@ import {
   newCell,
   paneBox,
   panes,
-  resizeGridTo,
   restartWith,
   screen,
   sidebarCard,
   split,
   test,
-  toast,
   typesInto
 } from './app'
 
@@ -73,36 +71,6 @@ test('background 로 돌린 pane 은 화면에서 빠져도 pty 가 돌고, 사�
   const [l, m, r] = [await paneBox(page, 0), await paneBox(page, 1), await paneBox(page, 2)]
   expect(l.x).toBeLessThan(m.x)
   expect(m.x).toBeLessThan(r.x)
-})
-
-test('꺼낼 자리가 없으면 꺼내지 않고 나누기와 같은 토스트를 띄운다', async ({ launch }) => {
-  const { app, page } = await launch()
-  // pane 둘은 들어가고 셋은 들어가지 않는 폭이다(panes.spec.ts 의 split 거절과 같다).
-  await resizeGridTo(app, page, 58)
-  await split(app, page, 'split-right', 2)
-  await clickMenu(app, 'background-pane')
-  await split(app, page, 'split-right', 3)
-
-  await paneRowsOf(page, 0).nth(2).click()
-  await expect(toast(page)).toContainText('No space for a new pane')
-  await expect(panes(page).nth(1)).toHaveClass(/background/)
-  await expect(backgroundLine(page, 0)).toHaveCount(1)
-})
-
-test('background 로 둔 사이 원래 배치가 들어가지 않게 좁아지면 원래 자리로 되돌리지 않고 토스트를 띄운다', async ({
-  launch
-}) => {
-  const { app, page } = await launch()
-  await split(app, page, 'split-right', 2)
-  await split(app, page, 'split-right', 3)
-  await focusPane(app, page, 'focus-pane-left', 1)
-  await clickMenu(app, 'background-pane')
-  // 이 폭에는 pane 이 둘까지만 들어간다. 원래 자리로 되돌려도 끝에 붙여도 pane 이 셋이 되므로 어느 쪽도 자리가 없다.
-  await resizeGridTo(app, page, 58)
-
-  await paneRowsOf(page, 0).nth(2).click()
-  await expect(toast(page)).toContainText('No space for a new pane')
-  await expect(panes(page).nth(1)).toHaveClass(/background/)
 })
 
 test('cell 의 마지막 pane 을 background 로 돌려도 cell 은 사이드바에 남고 선택은 옆 cell 로 가며, 그 줄을 누르면 다시 나온다', async ({

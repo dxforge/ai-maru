@@ -207,7 +207,6 @@ test('maru-pty 가 준비 전에 끝나면 그 이유를 터미널 첫 줄에 �
   const { page } = await launch({ MARU_PTY_BIN: bin })
   const line = page.locator('.opening-line')
   await expect(line).toContainText('code=3')
-  // 이유가 한 줄을 넘쳐 잘려도 마우스를 올려 읽을 수 있다.
   await expect(line.locator('.row-bar-text')).toHaveAttribute('title', /reason-from-stderr/)
   expect(ptyFiles(dataDir).filter((n) => n.endsWith('.log'))).toEqual([])
 })

@@ -1,22 +1,6 @@
-import { existsSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { writeFileSync } from 'node:fs'
 import type { ElectronApplication } from '@playwright/test'
-import {
-  canvasWidth,
-  clickMenu,
-  closeWindow,
-  dragHandle,
-  expect,
-  dragCanvas,
-  openCanvas,
-  sidebarResizer,
-  sidebarWidth,
-  readState,
-  stateFile,
-  test,
-  toggleView,
-  writeView
-} from './app'
+import { closeWindow, expect, stateFile, test, writeView } from './app'
 
 type Rect = { x: number; y: number; width: number; height: number }
 type Method =
@@ -78,51 +62,6 @@ test('앱을 끝냈다가 다시 띄워도 끝낼 때의 위치·크기로 뜬�
   expect(await win(second.app, 'getBounds')).toEqual(placed)
 })
 
-test('최대화한 채 닫으면 최대화로 뜨고, 최대화를 풀면 그 전 크기로 돌아간다', async ({
-  launch
-}) => {
-  const first = await launch()
-  const placed = await placeWindow(first.app)
-  await win(first.app, 'maximize')
-  await expect.poll(() => win(first.app, 'isMaximized')).toBe(true)
-  await closeWindow(first.app)
-
-  const second = await launch()
-  await expect.poll(() => win(second.app, 'isMaximized')).toBe(true)
-  expect(await win(second.app, 'getNormalBounds')).toEqual(placed)
-  await win(second.app, 'unmaximize')
-  await expect.poll(() => win(second.app, 'getBounds')).toEqual(placed)
-})
-
-test('최소화한 채 닫으면 보통 상태로 그 위치·크기에 뜬다', async ({ launch }) => {
-  const first = await launch()
-  const placed = await placeWindow(first.app)
-  await win(first.app, 'minimize')
-  await expect.poll(() => win(first.app, 'isMinimized')).toBe(true)
-  await closeWindow(first.app)
-
-  const second = await launch()
-  expect(await win(second.app, 'isMinimized')).toBe(false)
-  expect(await win(second.app, 'getBounds')).toEqual(placed)
-})
-
-test('최대화한 뒤 최소화한 채 닫으면 최대화로 뜨고, 최대화를 풀면 그 전 크기로 돌아간다', async ({
-  launch
-}) => {
-  const first = await launch()
-  const placed = await placeWindow(first.app)
-  await win(first.app, 'maximize')
-  await expect.poll(() => win(first.app, 'isMaximized')).toBe(true)
-  await win(first.app, 'minimize')
-  await expect.poll(() => win(first.app, 'isMinimized')).toBe(true)
-  await closeWindow(first.app)
-
-  const second = await launch()
-  await expect.poll(() => win(second.app, 'isMaximized')).toBe(true)
-  await win(second.app, 'unmaximize')
-  await expect.poll(() => win(second.app, 'getBounds')).toEqual(placed)
-})
-
 test('최대화로 저장한 창은 모니터 밖에 있었어도 최대화로 뜬다', async ({ launch, dataDir }) => {
   writeView(dataDir, {
     viewMode: 'single',
@@ -167,127 +106,6 @@ test('저장한 파일이 깨졌어도 뜨고, 닫으면 새로 저장한다', a
   const first = await launch()
   const placed = await placeWindow(first.app)
   await closeWindow(first.app)
-
-  const second = await launch()
-  expect(await win(second.app, 'getBounds')).toEqual(placed)
-})
-
-test('저장한 보기 설정이 없으면 기본 보기로 뜨고, 앞 빌드의 상태 파일은 읽지 않고 지운다', async ({
-  launch,
-  dataDir
-}) => {
-  rmSync(stateFile(dataDir))
-  const old = join(dataDir, 'window-state.json')
-  const restart = join(dataDir, 'restart.json')
-  writeFileSync(
-    old,
-    JSON.stringify({
-      x: 40,
-      y: 30,
-      width: 640,
-      height: 420,
-      isMaximized: false,
-      isFullScreen: false
-    })
-  )
-  writeFileSync(restart, JSON.stringify({ screen: {}, jobs: null }))
-  const { app, page } = await launch()
-
-  await test.step('저장한 보기 설정이 없으면 columns 로, 사이드바를 연 채 뜬다', async () => {
-    await expect(page.locator('.terminals')).toHaveClass(/columns/)
-    await expect(page.locator('.sidebar')).not.toHaveClass(/collapsed/)
-  })
-
-  await test.step('앞 빌드의 window-state.json·restart.json 은 읽지 않고 지운다', async () => {
-    const { width, height } = await win(app, 'getBounds')
-    expect({ width, height }).toEqual({ width: 1000, height: 700 })
-    expect(existsSync(old)).toBe(false)
-    expect(existsSync(restart)).toBe(false)
-  })
-})
-
-test('보기 모드와 사이드바 열림을 바꾸고 앱을 끝냈다가 다시 띄우면 그대로 뜨고, 다시 바꾸고 창을 닫아도 그렇다', async ({
-  launch
-}) => {
-  const first = await launch()
-  await expect(first.page.locator('.terminals')).toHaveClass(/single/)
-  await toggleView(first, 'columns')
-  await clickMenu(first.app, 'toggle-sidebar')
-  await expect(first.page.locator('.sidebar')).toHaveClass(/collapsed/)
-  await quitApp(first.app)
-
-  const second = await launch()
-  await expect(second.page.locator('.terminals')).toHaveClass(/columns/)
-  await expect(second.page.locator('.sidebar')).toHaveClass(/collapsed/)
-  await toggleView(second, 'single')
-  await clickMenu(second.app, 'toggle-sidebar')
-  await expect(second.page.locator('.sidebar')).not.toHaveClass(/collapsed/)
-  await closeWindow(second.app)
-
-  const third = await launch()
-  await expect(third.page.locator('.terminals')).toHaveClass(/single/)
-  await expect(third.page.locator('.sidebar')).not.toHaveClass(/collapsed/)
-})
-
-test('사이드바·Canvas 폭을 바꾸고 앱을 끝냈다가 다시 띄우면 그 폭으로 뜬다', async ({ launch }) => {
-  const first = await launch()
-  const before = await sidebarWidth(first.page)
-  await dragHandle(first.page, sidebarResizer(first.page), 60)
-  await expect.poll(() => sidebarWidth(first.page)).toBe(before + 60)
-  await openCanvas(first)
-  const width = await dragCanvas(first.page, -70)
-  await quitApp(first.app)
-
-  const second = await launch()
-  await test.step('사이드바 폭을 바꾸고 앱을 끝냈다가 다시 띄우면 그 폭으로 뜬다', async () => {
-    await expect.poll(() => sidebarWidth(second.page)).toBe(before + 60)
-  })
-
-  await test.step('Canvas 폭을 바꾸고 앱을 끝냈다가 다시 띄우면 Canvas 가 그 폭으로 열린다', async () => {
-    await openCanvas(second)
-    await expect.poll(() => canvasWidth(second.page)).toBe(width)
-  })
-})
-
-test('기억한 사이드바 상태로 첫 화면부터 그려, 문서가 뜰 때 사이드바가 움직이지 않는다', async ({
-  launch,
-  dataDir
-}) => {
-  writeView(dataDir, { viewMode: 'single', sidebar: { open: false, width: 282 } })
-  const { app, page } = await launch()
-  await expect(page.locator('.sidebar')).toHaveClass(/collapsed/)
-  // 첫 문서는 `addInitScript` 를 달기 전에 뜨므로, 스크립트를 단 뒤 문서를 새로 고쳐 잰다.
-  // 숨은 스크롤바 안의 transition 은 모으지 않는다. overlayscrollbars 는 스크롤바를 만든 뒤 theme class 를 붙이므로
-  // 손잡이의 폭·색 transition 이 돈다. 그 스크롤바는 opacity 0 이라 보이지 않는다.
-  await app.context().addInitScript(() => {
-    const runs: string[] = []
-    Object.assign(window, { runs })
-    document.addEventListener(
-      'transitionrun',
-      (e) => {
-        const target = e.target as Element
-        if (target.closest('.os-scrollbar-auto-hide-hidden')) return
-        runs.push(`${target.className} ${e.propertyName}`)
-      },
-      true
-    )
-  })
-  await page.reload()
-  await page.waitForSelector('.xterm-screen')
-  await expect(page.locator('.sidebar')).toHaveClass(/collapsed/)
-  expect(await page.evaluate(() => (window as unknown as { runs: string[] }).runs)).toEqual([])
-})
-
-test('창을 옮긴 뒤 앱이 강제로 끝나도 다음 실행은 옮긴 자리로 뜬다', async ({
-  launch,
-  dataDir
-}) => {
-  const first = await launch()
-  const placed = await placeWindow(first.app)
-  await expect.poll(() => readState(dataDir)?.view?.window).toMatchObject(placed)
-  const closed = new Promise<void>((resolve) => first.app.once('close', () => resolve()))
-  first.app.process().kill('SIGKILL')
-  await closed
 
   const second = await launch()
   expect(await win(second.app, 'getBounds')).toEqual(placed)

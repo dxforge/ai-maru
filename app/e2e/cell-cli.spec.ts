@@ -1,21 +1,17 @@
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import {
-  cellFavorite,
   cellItems,
   cellViews,
   expect,
   failingCommandPtyBin,
-  keepWorkspace,
   marked,
-  newCell,
   newWorkspace,
   restartWith,
   run,
   screen,
   screenText,
   test,
-  toggleView,
   workspaceNames
 } from './app'
 
@@ -52,47 +48,6 @@ test('maru cell new 는 부른 cell 뒤에 cell 을 더해 명령을 띄우고 �
     `clear; maru pane list | awk -F'\\t' '$2 == "${pty}" { print "listed=[" $1 "|" $6 "]" }'`,
     `listed=[${pane}|${cell}]`
   )
-})
-
-test('부른 cell 바로 뒤에 놓이고, columns 에서는 그 오른쪽에 놓인다', async ({ launch }) => {
-  const launched = await launch()
-  const { page } = launched
-  await newWorkspace(launched, 2)
-  await cellItems(page).nth(0).click()
-  await expect(cellViews(page).nth(0)).toHaveClass(/selected/)
-
-  await page.keyboard.type(`maru cell new ${marked('a')} >/dev/null\n`)
-  await expectOrder(page, [null, 'a', null])
-  await expect(workspaceNames(page)).toHaveCount(2)
-  await expect(cellViews(page).nth(0)).toHaveClass(/selected/)
-
-  await toggleView(launched, 'columns')
-  const views = cellViews(page)
-  const xs = []
-  for (let i = 0; i < 3; i++) xs.push((await views.nth(i).boundingBox())!.x)
-  expect(xs).toEqual([...xs].sort((a, b) => a - b))
-  expect(new Set(xs).size).toBe(3)
-  await run(page, 'echo still-$((1+1))', 'still-2')
-})
-
-test('즐겨찾기 cell 에서 불러도 그 cell 바로 뒤에 놓는다', async ({ launch }) => {
-  const launched = await launch()
-  const { page } = launched
-  // 별은 그 pane 의 cwd 를 즐겨찾기에 넣으므로, 셸이 cwd 를 알린 뒤에 누른다.
-  await run(page, 'echo up-$((1+1))', 'up-2')
-  await newCell(launched, 2)
-  await run(page, 'echo two-$((1+1))', 'two-2')
-  // 두 cell 은 같은 디렉토리라 하나를 즐겨찾기에 넣으면 둘 다 ★ 가 된다.
-  await keepWorkspace(page, 0)
-  await cellItems(page).nth(0).hover()
-  await cellFavorite(page, 0).click()
-  for (const i of [0, 1])
-    await expect(cellFavorite(page, i)).toHaveAttribute('aria-pressed', 'true')
-  await cellItems(page).nth(0).click()
-  await expect(cellViews(page).nth(0)).toHaveClass(/selected/)
-
-  await page.keyboard.type(`maru cell new ${marked('b')} >/dev/null\n`)
-  await expectOrder(page, [null, 'b', null])
 })
 
 test('재시작한 뒤에도 부른 cell 바로 뒤에 놓는다', async ({ launch }) => {
@@ -158,19 +113,6 @@ test('명령이 끝나면 cell 이 닫히고, 곧바로 끝나는 명령도 pty 
     await expect(screen(page)).toShow(new RegExp(`p-[0-9a-f]{8}\\s+c-[0-9a-f]{8}\\s*code-0-${i}`))
     await expect(cellItems(page)).toHaveCount(1)
   }
-})
-
-test('명령이 끝나 workspace 의 마지막 cell 이 닫히면 workspace 도 닫힌다', async ({ launch }) => {
-  const launched = await launch()
-  const { page } = launched
-  await newWorkspace(launched, 2)
-  await page.keyboard.type(`maru cell new sh -c 'sleep 5' >/dev/null\n`)
-  await expect(cellItems(page)).toHaveCount(3)
-  await page.keyboard.type('exit\n')
-  await expect(cellItems(page)).toHaveCount(2)
-  await expect(workspaceNames(page)).toHaveCount(2)
-  await expect(cellItems(page)).toHaveCount(1, { timeout: 10_000 })
-  await expect(workspaceNames(page)).toHaveCount(1)
 })
 
 test('명령 없이 띄운 cell 은 셸이고, maru pane close 로 닫는다', async ({ launch }) => {

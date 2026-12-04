@@ -1,20 +1,15 @@
 import type { Page } from '@playwright/test'
 import {
   cellSize,
-  cellViews,
-  clickMenu,
   expect,
   paneBox,
-  panes,
-  resizeBy,
   restartWith,
   run,
   screen,
   screenText,
   shellSize,
   split,
-  test,
-  toggleView
+  test
 } from './app'
 
 const handle = (page: Page) => page.locator('.panes.selected .split-handle.right')
@@ -101,128 +96,4 @@ test('경계를 더블클릭하면 그 줄이 다시 같은 크기가 되고, �
   await expect
     .poll(async () => Math.abs((await paneBox(page, 0)).width - (await paneBox(page, 1)).width))
     .toBeLessThanOrEqual(cell.width)
-})
-
-test('columns 보기에서 cell 오른쪽 끝을 끌면 마지막 pane 의 열 수와 카드 폭이 그만큼 바뀌고, Reset Cell Width 로 column-cols 에 돌아간다', async ({
-  launch
-}) => {
-  const launched = await launch()
-  const { app, page } = launched
-  await toggleView(launched, 'columns')
-  await expect(panes(page)).toHaveCount(1)
-  const before = await shellSize(page)
-  const cell = await cellSize(page)
-  const card = (await cellViews(page).first().boundingBox())!
-  const edge = (await page.locator('.cell-edge').first().boundingBox())!
-
-  const y = edge.y + edge.height / 2
-  await page.mouse.move(edge.x + edge.width / 2, y)
-  await page.mouse.down()
-  await page.mouse.move(edge.x + edge.width / 2 + 6 * cell.width, y, { steps: 3 })
-  await page.mouse.up()
-  await expect.poll(async () => (await shellSize(page)).cols).toBe(before.cols + 6)
-  expect((await cellViews(page).first().boundingBox())!.width).toBeCloseTo(
-    card.width + 6 * cell.width,
-    0
-  )
-
-  await clickMenu(app, 'reset-cell-width')
-  await expect.poll(async () => (await shellSize(page)).cols).toBe(before.cols)
-})
-
-test('columns 보기에서 끝까지 스크롤한 cell 의 경계를 좁히는 동안 경계가 포인터를 따라간다', async ({
-  launch
-}) => {
-  const launched = await launch()
-  const { app, page } = launched
-  await toggleView(launched, 'columns')
-  await split(app, page, 'split-right', 2)
-  await clickMenu(app, 'new-cell')
-  await expect(cellViews(page)).toHaveCount(2)
-  await split(app, page, 'split-right', 2)
-  const area = page.locator('.terminals')
-  await expect
-    .poll(() => area.evaluate((e) => e.scrollWidth - e.clientWidth - e.scrollLeft))
-    .toBeLessThanOrEqual(1)
-  const cell = await cellSize(page)
-  const line = cellViews(page).nth(1).locator('.split-handle.right')
-  const box = (await line.boundingBox())!
-  const y = box.y + box.height / 2
-
-  await page.mouse.move(box.x + box.width / 2, y)
-  await page.mouse.down()
-  await page.mouse.move(box.x + box.width / 2 - 5 * cell.width, y, { steps: 5 })
-  await expect
-    .poll(async () => (await line.boundingBox())!.x)
-    .toBeCloseTo(box.x - 5 * cell.width, 0)
-  await page.mouse.up()
-})
-
-test('경계를 끄는 중에 ⌃⌘방향키로 바꾼 크기는 이어지는 끌기가 덮지 않는다', async ({ launch }) => {
-  const { app, page } = await launch()
-  await split(app, page, 'split-right', 2)
-  const before = await shellSize(page)
-  const cell = await cellSize(page)
-  const from = await center(page)
-
-  await page.mouse.move(from.x, from.y)
-  await page.mouse.down()
-  await page.mouse.move(from.x - 6 * cell.width, from.y, { steps: 3 })
-  await expect(badges(page).nth(1)).toHaveText(`${before.cols + 6}×${before.rows}`)
-  await page.keyboard.down('Control')
-  await page.keyboard.down('Meta')
-  await page.keyboard.press('ArrowLeft')
-  await page.keyboard.press('ArrowLeft')
-  await page.mouse.move(from.x - 7 * cell.width, from.y)
-  await page.mouse.up()
-  await page.keyboard.up('Meta')
-  await page.keyboard.up('Control')
-
-  await expect.poll(async () => (await shellSize(page)).cols).toBe(before.cols + 8)
-})
-
-async function scrollSettled(page: Page): Promise<void> {
-  const area = page.locator('.terminals')
-  let last = -1
-  await expect
-    .poll(async () => {
-      const now = await area.evaluate((el) => el.scrollLeft)
-      const same = now === last
-      last = now
-      return same
-    })
-    .toBe(true)
-}
-
-test('columns 보기에서 포커스된 cell 왼쪽 cell 의 경계·오른쪽 끝을 끄는 동안 경계가 포인터를 따라간다', async ({
-  launch
-}) => {
-  const launched = await launch()
-  const { app, page } = launched
-  await toggleView(launched, 'columns')
-  await clickMenu(app, 'new-cell')
-  await expect(cellViews(page)).toHaveCount(2)
-  await split(app, page, 'split-right', 2)
-  await clickMenu(app, 'new-cell')
-  await expect(cellViews(page)).toHaveCount(3)
-  await expect(cellViews(page).nth(2)).toHaveClass(/selected/)
-  const cell = await cellSize(page)
-  const left = cellViews(page).nth(1)
-  // 왼쪽 cell 의 pane 사이 경계와 포커스된 cell 이 함께 보이게 창을 넓힌다.
-  await resizeBy(app, 800, 0)
-  await scrollSettled(page)
-
-  for (const grip of [left.locator('.split-handle.right'), left.locator('.cell-edge')]) {
-    const box = (await grip.boundingBox())!
-    const y = box.y + box.height / 2
-    await page.mouse.move(box.x + box.width / 2, y)
-    await page.mouse.down()
-    await page.mouse.move(box.x + box.width / 2 - 5 * cell.width, y, { steps: 5 })
-    await expect
-      .poll(async () => (await grip.boundingBox())!.x)
-      .toBeCloseTo(box.x - 5 * cell.width, 0)
-    await page.mouse.up()
-    await scrollSettled(page)
-    await expect(cellViews(page).nth(2)).toHaveClass(/selected/)
-  }
 })

@@ -4,7 +4,7 @@ import { copyPng, imagePng } from './copyImage'
 import { WHEEL_SPAN } from './zoom'
 import { anchorScroll, zoomImage } from './zoomBox'
 
-// jsdom 의 canvas 는 그리지 못하므로 PNG 를 만드는 함수는 mock 한다. 만든 PNG 는 e2e(`e2e/canvas.spec.ts`)가 잰다.
+// jsdom 의 canvas 는 그리지 못하므로 PNG 를 만드는 함수는 mock 한다.
 vi.mock('./copyImage', () => ({ imagePng: vi.fn(), copyPng: vi.fn() }))
 
 afterEach(() => {

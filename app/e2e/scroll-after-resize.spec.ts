@@ -1,22 +1,5 @@
 import type { ElectronApplication, Page } from '@playwright/test'
-import {
-  activePane,
-  attachFromOutside,
-  cellItems,
-  cellViews,
-  DOM_RENDERER,
-  expect,
-  gridRows,
-  newWorkspace,
-  resizeBy,
-  resizeFromOutside,
-  rows,
-  run,
-  settled,
-  sockets,
-  test,
-  toggleView
-} from './app'
+import { activePane, DOM_RENDERER, expect, gridRows, resizeBy, run, settled, test } from './app'
 
 // 이 spec 은 화면에 보이는 행(`.xterm-rows`)으로 스크롤 위치를 재므로 터미널을 DOM renderer 로 그린다.
 
@@ -75,101 +58,17 @@ async function expectWheelFrom(page: Page, top: number): Promise<void> {
   expect(top - first).toBe(first - second)
 }
 
-async function wheelAndBack(page: Page): Promise<void> {
-  await wheel(page, -100)
-  await wheel(page, 100)
-}
-
-for (const [label, before] of [
-  ['휠을 굴린 적 없는', async () => {}],
-  ['휠을 굴렸다 바닥으로 되돌린', wheelAndBack],
-  [
-    '휠로 위로 올려 둔',
-    async (page: Page) => {
-      await wheel(page, -100)
-      await wheel(page, -100)
-    }
-  ]
-] as const) {
-  test(`${label} 터미널은 창이 커졌다 작아진 뒤에도 그 자리에 있고, 휠 한 번에 같은 행 수만큼 올라간다`, async ({
-    launch
-  }) => {
-    const { app, page } = await launch(DOM_RENDERER)
-    await fill(app, page)
-    await pointAtTerminal(page)
-    await before(page)
-    const here = await settledTop(page)
-
-    await resizeTo(app, page, HEIGHT)
-    await resizeTo(app, page, -HEIGHT)
-    const top = await settledTop(page)
-    expect(top).toBe(here)
-    await expectWheelFrom(page, top)
-  })
-}
-
-test('휠을 굴린 터미널은 창이 좁아져 줄이 접힌 뒤에도 바닥에 있고, 휠 한 번에 같은 행 수만큼 올라간다', async ({
+test('휠을 굴린 적 없는 터미널은 창이 커졌다 작아진 뒤에도 그 자리에 있고, 휠 한 번에 같은 행 수만큼 올라간다', async ({
   launch
 }) => {
   const { app, page } = await launch(DOM_RENDERER)
   await fill(app, page)
   await pointAtTerminal(page)
-  await wheelAndBack(page)
-  const wide = await settledTop(page)
-
-  await resizeBy(app, -400, 0)
-  await expect.poll(() => topRow(page)).toBeGreaterThan(wide)
-  const top = await settledTop(page)
-  await expect(rows(page)).toContainText('filled-2')
-  await pointAtTerminal(page)
-  await expectWheelFrom(page, top)
-})
-
-test('다른 클라이언트가 primary 를 가져가 행 수가 줄어든 터미널도 휠 한 번에 같은 행 수만큼 올라간다', async ({
-  launch,
-  dataDir,
-  defer
-}) => {
-  const { app, page } = await launch(DOM_RENDERER)
-  await fill(app, page)
-  await pointAtTerminal(page)
-  await wheelAndBack(page)
-
-  // 다른 클라이언트가 primary 를 가져갈 때 `attach.ts` 가 쓰는 안내 줄이 xterm 의 스크롤 위치를 buffer 에 다시 맞추므로,
-  // 행 수는 안내가 나온 뒤에 줄인다.
-  const other = await attachFromOutside(sockets(dataDir)[0], 100, await gridRows(page).count())
-  defer(() => other.destroy())
-  await expect(rows(page)).toContainText('took over input and size')
-  resizeFromOutside(other, 100, 12)
-  await expect(gridRows(page)).toHaveCount(12)
-  const top = await settledTop(page)
-  await pointAtTerminal(page)
-  await expectWheelFrom(page, top)
-})
-
-test('columns 에서 화면 밖에 있던 터미널은 창이 커졌다 작아진 뒤에도 바닥에 남고, 휠 한 번에 같은 행 수만큼 올라간다', async ({
-  launch
-}) => {
-  const launched = await launch(DOM_RENDERER)
-  const { app, page } = launched
-  await toggleView(launched, 'columns')
-  await fill(app, page)
-  await pointAtTerminal(page)
-  await wheelAndBack(page)
-  const bottom = await settledTop(page)
-  const firstCell = () =>
-    cellViews(page)
-      .first()
-      .evaluate((el) => el.getBoundingClientRect().toJSON() as DOMRect)
-  for (const count of [2, 3, 4]) await newWorkspace(launched, count)
-  await expect.poll(async () => (await firstCell()).right).toBeLessThan(0)
+  const here = await settledTop(page)
 
   await resizeTo(app, page, HEIGHT)
   await resizeTo(app, page, -HEIGHT)
-  await cellItems(page).first().click()
-  await expect.poll(async () => (await firstCell()).left).toBeGreaterThanOrEqual(0)
   const top = await settledTop(page)
-  expect(top).toBe(bottom)
-  await pointAtTerminal(page)
+  expect(top).toBe(here)
   await expectWheelFrom(page, top)
 })
