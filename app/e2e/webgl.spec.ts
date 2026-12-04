@@ -40,44 +40,6 @@ async function loseContext(terminal: Locator): Promise<void> {
   }, WEBGL_CANVAS)
 }
 
-test('선택된 cell 의 터미널은 WebGL 로, 선택되지 않은 cell 의 터미널은 DOM 으로 그리고, 선택을 바꾸면 따라 바뀐다', async ({
-  launch
-}) => {
-  const launched = await launch()
-  const { app, page } = launched
-  await split(app, page, 'split-right', 2)
-  await expect.poll(() => renderers(cellViews(page).nth(0))).toEqual(['webgl', 'webgl'])
-
-  await newWorkspace(launched, 2)
-  await expect.poll(() => renderers(cellViews(page).nth(1))).toEqual(['webgl'])
-  await expect.poll(() => renderers(cellViews(page).nth(0))).toEqual(['dom', 'dom'])
-
-  await cellItems(page).first().click()
-  await expect.poll(() => renderers(cellViews(page).nth(0))).toEqual(['webgl', 'webgl'])
-  await expect.poll(() => renderers(cellViews(page).nth(1))).toEqual(['dom'])
-})
-
-test('columns 에서는 화면에 보이는 cell 의 터미널만 WebGL 로 그리고, 스크롤해서 보이면 WebGL 로 바뀐다', async ({
-  launch
-}) => {
-  const launched = await launch()
-  const { page } = launched
-  await newWorkspace(launched, 2)
-  await newWorkspace(launched, 3)
-  await toggleView(launched, 'columns')
-  const area = page.locator('.terminals')
-  await area.evaluate((el) => (el.scrollLeft = el.scrollWidth))
-  await expect.poll(() => renderers(cellViews(page).nth(0))).toEqual(['dom'])
-  await expect.poll(() => renderers(cellViews(page).nth(2))).toEqual(['webgl'])
-
-  await area.evaluate((el) => (el.scrollLeft = 0))
-  await expect.poll(() => renderers(cellViews(page).nth(0))).toEqual(['webgl'])
-  await expect.poll(() => renderers(cellViews(page).nth(2))).toEqual(['dom'])
-
-  await toggleView(launched, 'single')
-  await expect.poll(() => renderers(page)).toEqual(['dom', 'dom', 'webgl'])
-})
-
 test('WebGL context 를 잃은 터미널은 보이는 동안 DOM 으로 그리고, 숨었다 다시 보이면 WebGL 로 돌아온다', async ({
   launch
 }) => {

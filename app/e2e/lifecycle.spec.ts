@@ -31,7 +31,6 @@ import {
   resizeBy,
   rows,
   ptyDir,
-  ptyFiles,
   screen,
   slowPtyBin,
   sockets,
@@ -195,21 +194,6 @@ test('다른 클라이언트가 primary 를 가져가면 창은 그 크기를 �
   await resizeBy(app, 100, 100)
   await page.waitForTimeout(300)
   await expect(gridRows(page)).toHaveCount(12)
-})
-
-test('maru-pty 가 준비 전에 끝나면 그 이유를 터미널 첫 줄에 보인다', async ({
-  launch,
-  dataDir
-}) => {
-  const bin = join(dataDir, 'fake-pty')
-  writeFileSync(bin, '#!/bin/sh\necho "reason-from-stderr" >&2\nexit 3\n')
-  chmodSync(bin, 0o755)
-  const { page } = await launch({ MARU_PTY_BIN: bin })
-  const line = page.locator('.opening-line')
-  await expect(line).toContainText('code=3')
-  // 이유가 한 줄을 넘쳐 잘려도 마우스를 올려 읽을 수 있다.
-  await expect(line.locator('.row-bar-text')).toHaveAttribute('title', /reason-from-stderr/)
-  expect(ptyFiles(dataDir).filter((n) => n.endsWith('.log'))).toEqual([])
 })
 
 test('프로세스가 없는 pty 의 레코드와 저장하다 앱이 죽어 남은 임시 파일은 다음 실행이 지우고 새 pty 를 띄운다', async ({

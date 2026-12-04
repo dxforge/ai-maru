@@ -40,7 +40,7 @@ pty 에 레코드가 여럿(루트·하위) 있을 때 보일 레코드는 `show
 
 - 코드: `shared/program-status.ts` 의 `shownRecord`·`statusText` ↔ `renderer/src/pty/states.ts`, `pane-list.ts`·`pty-list.ts`, `index.ts`(`createDesktopNotifications` 의 `status`)
 - 바꾸면: 한쪽이 다른 규칙으로 고르면 화면과 `pane list` 의 상태가 다르다.
-- 테스트: `pane-list.test.ts` › 「claude 의 루트가 done 이고 하위가 blocked 면 하위의 상태·kind·메시지를 낸다」, `app/e2e/program-status.spec.ts` › 「maru status 로 쓴 하위 레코드가 루트보다 급하면 사이드바·pane 헤더가 그것을 보인다」
+- 테스트: `pane-list.test.ts` › 「claude 의 루트가 done 이고 하위가 blocked 면 하위의 상태·kind·메시지를 낸다」
 
 ## 프로그램 상태 레코드의 주인은 `maru-pty` 다
 
@@ -56,7 +56,7 @@ main 은 보고 있는 pty 의 done 레코드를 idle 로 바꿀 때, 레코드�
 
 - 코드: `main/seen.ts` 의 `idleArgs`·`createSeen` ↔ `main.rs` 의 `status put`(`--pty` 는 `MARU_SOCKET` 디렉토리의 레코드에서 `tty` 를 읽는다) ↔ `maru-pty` 의 `record.rs`(`tty`)
 - 바꾸면: `maru` 의 `--pty` 나 레코드의 `tty` 를 바꾸면 idle 로 바꾼 레코드가 재시작 뒤 done 으로 돌아온다.
-- 테스트: `main/seen.test.ts` › 「루트 레코드는 --id 없이, app·title·message 를 그대로 넘긴다」, `cli.rs` › `status_with_pty_writes_to_that_ptys_terminal_only`, `app/e2e/program-status.spec.ts` › 「idle 로 바꾼 레코드는 재시작한 앱에도 idle 이다」
+- 테스트: `main/seen.test.ts` › 「루트 레코드는 --id 없이, app·title·message 를 그대로 넘긴다」, `cli.rs` › `status_with_pty_writes_to_that_ptys_terminal_only`
 
 ## 보고 있는 pty 는 renderer 가 알린다
 
@@ -64,7 +64,7 @@ renderer 는 입력 focus 를 가진 pane 의 pty 를 `pty:viewed` 로 알린다
 
 - 코드: `App.vue` 의 `viewedPty`·`renderer/src/pty/seen.ts` 의 `createSeenTracker`(`view`) ↔ `index.ts` 의 `pty:viewed` → `pty-state.ts` 의 `viewing`
 - 바꾸면: renderer 가 null 을 알리지 않으면 앱 창 밖에서 일하는 동안 온 알림이 바로 지워진다.
-- 테스트: `renderer/src/pty/seen.test.ts` › 「delay 가 null 이면 보고 있는 pane 이 없는 것으로 알리고 재지 않는다」, `app/e2e/notification.spec.ts` › 「notification.seen-ms = false 면 보고 있는 pane 에 온 알림도 남는다」
+- 테스트: `renderer/src/pty/seen.test.ts` › 「delay 가 null 이면 보고 있는 pane 이 없는 것으로 알리고 재지 않는다」
 
 ## OSC 9·777 알림도 `subscribe` 연결로 온다
 

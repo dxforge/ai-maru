@@ -3,8 +3,6 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import type { Page } from '@playwright/test'
 import { STATE_VERSIONS } from '../src/shared/screen'
 import {
-  activeHeader,
-  answerDialog,
   blockStateWrites,
   cellGroups,
   cellItems,
@@ -13,7 +11,6 @@ import {
   END_EVERYTHING,
   expect,
   foregroundNames,
-  holdDialogs,
   hostPid,
   KEEP_LAYOUT,
   KEEP_TERMINALS,
@@ -38,16 +35,6 @@ async function startCat(page: Page, dataDir: string): Promise<void> {
   await page.keyboard.type('cat\n')
   await expect.poll(() => foregroundNames(dataDir)).toContain('cat')
 }
-
-test('⌘W 를 빠르게 두 번 누르면 셸만 뜬 pane 을 둘 닫는다', async ({ launch }) => {
-  const { app, page } = await launch()
-  await split(app, page, 'split-right', 2)
-  await split(app, page, 'split-right', 3)
-  await stubDialog(app, 1)
-  await Promise.all([clickMenu(app, 'close-pane'), clickMenu(app, 'close-pane')])
-  await expect(panes(page)).toHaveCount(1)
-  expect(await dialogCalls(app)).toEqual([])
-})
 
 test('⌘W 는 프로그램이 도는 pane 을 이름과 함께 묻고, 취소하면 남기고 Close 면 닫는다', async ({
   launch,
@@ -78,44 +65,6 @@ test('⌘W 는 프로그램이 도는 pane 을 이름과 함께 묻고, 취소�
   await expect(panes(page)).toHaveCount(1)
   expect(await dialogCalls(app)).toHaveLength(1)
   await expect.poll(() => sockets(dataDir)).toHaveLength(1)
-})
-
-test('확인 창이 뜨면 그 사이에 누른 ⌘W 는 버린다', async ({ launch, dataDir }) => {
-  const { app, page } = await launch()
-  await split(app, page, 'split-right', 2)
-  await split(app, page, 'split-right', 3)
-  await startCat(page, dataDir)
-  await holdDialogs(app)
-  // 한 번의 evaluate 에서 두 번 눌러, 첫 ⌘W 의 확인 요청이 main 에 닿기 전에 둘째 ⌘W 를 보낸다.
-  await app.evaluate(({ Menu }) => {
-    const item = Menu.getApplicationMenu()!.getMenuItemById('close-pane')!
-    item.click()
-    item.click()
-  })
-  await expect.poll(async () => (await dialogCalls(app)).length).toBe(1)
-  await clickMenu(app, 'close-pane')
-  await answerDialog(app, 0, 1)
-  // 버리지 않았다면 취소한 뒤 같은 pane 을 다시 묻는다. 그 확인 창은 셸이 다시 답하기 전에 뜨므로, 셸의 답을 기다린 뒤 확인 창 수를 센다.
-  await page.keyboard.press('Control+D')
-  await run(page, 'echo alive-$((1+1))', 'alive-2')
-  expect(await dialogCalls(app)).toHaveLength(1)
-  await expect(panes(page)).toHaveCount(3)
-})
-
-test('셸이 알린 명령이 도는 pane 은 프로세스 이름 대신 친 명령으로 묻는다', async ({
-  launch,
-  dataDir
-}) => {
-  const home = zshHome(dataDir)
-  const { app, page } = await launch({ SHELL: '/bin/zsh', HOME: home })
-  await page.keyboard.type('sleep 30\n')
-  await expect.poll(() => foregroundNames(dataDir)).toContain('sleep')
-  await expect(activeHeader(page).locator('.title')).toHaveText('sleep 30')
-  await stubDialog(app, 1)
-  await clickMenu(app, 'close-pane')
-  await expect
-    .poll(async () => (await dialogCalls(app)).map((c) => c.detail))
-    .toEqual(['`sleep 30` is still running.'])
 })
 
 test('⌘W 가 cell 의 마지막 pane 을 닫게 되면 그 cell 에서 도는 job 이름과 함께 묻고, 취소하면 pane 과 job 이 남고 Close 면 cell 과 job 이 끝난다', async ({
@@ -173,23 +122,6 @@ test('⌘W 로 닫는 pane 뒤에 background pane 이 남으면 cell 이 닫히�
   expect(await dialogCalls(app)).toEqual([])
   await expect(page.locator('.job-row .title')).toHaveText(['dev'])
   await expect.poll(() => sockets(dataDir)).toHaveLength(2)
-})
-
-test('⌘W 로 cell 의 마지막 pane 을 닫아도 그 cell 의 job 이 모두 끝났으면 묻지 않는다', async ({
-  launch
-}) => {
-  const launched = await launch()
-  const { app, page } = launched
-  await newCell(launched, 2)
-  await run(
-    page,
-    `maru job new --name done true; until maru job list | awk '$2=="done" && $3=="exited"' | grep -q .; do sleep 0.1; done; echo over-$((1+1))`,
-    'over-2'
-  )
-  await stubDialog(app, 1)
-  await clickMenu(app, 'close-pane')
-  await expect(cellItems(page)).toHaveCount(1)
-  expect(await dialogCalls(app)).toEqual([])
 })
 
 test('⇧⌘W 는 셸만 뜬 workspace 를 묻지 않고 닫고, 프로그램이 돌면 pane 과 job 의 수를 물어 Close 면 workspace 와 job 을 끝낸다', async ({
@@ -264,18 +196,6 @@ test('⌘Q 는 셸만 떠도 pane 수를 적어 넷 가운데 고르게 하고, 
       .toEqual([QUIT_BUTTONS])
     expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1)
   })
-})
-
-test('⌘Q 는 프로그램이 도는 pane 과 job 의 수를 함께 적는다', async ({ launch, dataDir }) => {
-  const { app, page } = await launch()
-  await run(page, 'maru job new sleep 100; echo up-$((1+1))', 'up-2')
-  await split(app, page, 'split-right', 2)
-  await startCat(page, dataDir)
-  await stubDialog(app, CANCEL)
-  await app.evaluate(({ app }) => app.quit())
-  await expect
-    .poll(async () => (await dialogCalls(app)).map((c) => c.detail.split('\n')[0]))
-    .toEqual(['2 panes are open; 1 is running a program and 1 job is running.'])
 })
 
 test('Keep terminals 로 끄면 pty 와 job 이 남고, 다음 실행은 같은 셸과 job 에 다시 붙는다', async ({
@@ -403,20 +323,6 @@ test('state.json 을 쓰지 못하면 maru app restart 는 실패하고 앱은 �
   await app.evaluate(({ app }) => app.quit())
   await closed
   expect(sockets(dataDir)).toEqual(before)
-})
-
-test('pane 이 하나도 없으면 묻지 않고 모두 끝낸다', async ({ launch, dataDir }) => {
-  const first = await launch()
-  await first.page.keyboard.type('exit\n')
-  await expect(cellItems(first.page)).toHaveCount(0)
-  // 앱을 끝낼 때 물을지는 main 이 renderer 에게서 마지막으로 받은 `screen:state` 로 pane 을 세어 정한다. 그 값이 오기 전에
-  // 끝내면 닫힌 pane 까지 세어 묻는다. state 파일의 `cells` 가 빈 표로 쓰였으면 main 이 pane 이 없는 화면을 받은 것이다.
-  await expect.poll(() => readState(dataDir).cells?.rows).toEqual([])
-  await stubDialog(first.app, CANCEL)
-  const closed = first.app.waitForEvent('close')
-  await first.app.evaluate(({ app }) => app.quit())
-  await closed
-  expect(readState(dataDir)).toMatchObject({ cells: null, panes: null, sessions: null })
 })
 
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) {

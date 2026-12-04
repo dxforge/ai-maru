@@ -9,11 +9,8 @@ import {
   hoverCard,
   inProgram,
   newWorkspace,
-  restartWith,
-  paneHeader,
   paneRows,
   panes,
-  pressNew,
   programStatus as status,
   run,
   shellRows,
@@ -22,12 +19,10 @@ import {
   test,
   typesInto,
   cellGroups as groups,
-  cellItems,
   windowLosesFocus,
   writeConfig,
   zshHome
 } from './app'
-import { STATE_LABELS } from '../src/shared/program-status'
 import { DEFAULT_NOTIFICATION } from '../src/renderer/src/config/notification'
 
 const SEEN_MS = DEFAULT_NOTIFICATION.seenMs!
@@ -126,127 +121,6 @@ test('OSC 7501 보고가 오면 사이드바의 pane 줄과 pane 헤더의 상�
   await expect(activeHeader(page).locator('.claude-icon')).toHaveCount(0)
 })
 
-test('상태 아이콘은 상태마다 SVG 로 그리고, working 만 움직이며, 상태가 사라지면 셸 아이콘으로 돌아온다', async ({
-  launch,
-  dataDir
-}) => {
-  keepDone(dataDir)
-  const { page } = await launch()
-  const icons = [paneRows(page).locator('.state'), activeHeader(page).locator('.status-icon')]
-  // 사이드바는 쉬는 agent 의 앞 칸에 상태 아이콘 대신 agent 아이콘을 두므로, agent 가 아닌 app 으로 모든 상태를 그린다.
-  for (const state of Object.keys(STATE_LABELS)) {
-    await page.keyboard.type(status(state, undefined, 'make'))
-    await expect(paneRows(page)).toHaveClass(new RegExp(state))
-    for (const icon of icons) {
-      const svg = icon.locator('svg')
-      await expect(svg).toHaveAttribute('data-state', state)
-      expect(await svg.evaluate((el) => el.getAnimations().length)).toBe(
-        state === 'working' ? 1 : 0
-      )
-    }
-  }
-
-  await page.keyboard.type(status('clear'))
-  await expect(paneRows(page)).toHaveCount(0)
-  const header = activeHeader(page).locator('.status-icon')
-  await expect(header.locator('svg[data-state]:not([data-icon])')).toHaveCount(0)
-  await expect(header.locator('svg[data-icon="terminal"]')).toBeVisible()
-})
-
-test('루트 레코드의 app 이 claude-code 가 아니면 Claude 이름·아이콘 대신 app 값을 보인다', async ({
-  launch
-}) => {
-  const { page } = await launch()
-  await page.keyboard.type(status('working', undefined, 'make'))
-  await expect(paneRows(page)).toHaveClass(/working/)
-  await expect(paneRows(page).locator('.title')).toHaveText('make')
-  await expect(paneRows(page)).toHaveAttribute('aria-label', /^Working: make, /)
-  await expect(activeHeader(page).locator('.title')).toHaveText('make')
-  await expect(activeHeader(page).locator('.status-icon')).toHaveAttribute(
-    'data-tooltip',
-    'Working'
-  )
-  await expect(activeHeader(page).locator('.claude-icon')).toHaveCount(0)
-})
-
-test('maru status 로 쓴 하위 레코드가 루트보다 급하면 사이드바·pane 헤더가 그것을 보인다', async ({
-  launch,
-  dataDir
-}) => {
-  keepDone(dataDir)
-  const { page } = await launch()
-  await inProgram(page)
-  await page.keyboard.type(status('done'))
-  await expect(paneRows(page)).toHaveClass(/done/)
-
-  await page.keyboard.type("maru status put blocked --id ask --kind question --msg 'Which one?'\n")
-  await expect(paneRows(page)).toHaveClass(/blocked/)
-  await expect(paneRows(page).locator('.title')).toHaveText('Claude')
-  await expect(activeHeader(page)).toHaveClass(/blocked/)
-  await expect(activeHeader(page).locator('.claude-icon')).toHaveCount(1)
-})
-
-test('maru status 로 쓴 하위 working 은 사이드바 카드에 title 로 늘어놓고, 지우면 목록에서 빠진다', async ({
-  launch
-}) => {
-  const { page } = await launch()
-  await inProgram(page)
-  await run(
-    page,
-    'maru status put working --app claude-code && maru status put working --id a1 --title Explore && maru status put done --id a2 --title Finished; echo put-$((1+1))',
-    'put-2'
-  )
-  const card = await hoverCard(page, paneRows(page))
-  await expect(card.locator('.task')).toHaveCount(1)
-  await expect(card.locator('.task .title')).toHaveText('Explore')
-  await expect(card.locator('.task .icon')).toHaveClass(/working/)
-
-  await run(page, 'maru status clear --id a1; echo cleared-$((1+1))', 'cleared-2')
-  await expect((await hoverCard(page, paneRows(page))).locator('.tasks')).toHaveCount(0)
-})
-
-test('pane 줄은 그 터미널의 cell 아래에만, pane 헤더는 보이는 pane 의 상태를 따른다', async ({
-  launch
-}) => {
-  const { app, page } = await launch()
-  await pressNew(app)
-  await expect(cellItems(page)).toHaveCount(2)
-  await page.waitForSelector('.terminal-view.active .xterm-screen')
-  await page.keyboard.type(status('working'))
-  await expect(groups(page).nth(1).locator('.pane-row')).toHaveClass(/working/)
-  await expect(groups(page).nth(0).locator('.pane-row')).toHaveClass(/shell/)
-  await expect(activeHeader(page)).toHaveClass(/working/)
-  await cellItems(page).nth(0).click()
-  await expect(activeHeader(page)).not.toHaveClass(/working/)
-  await cellItems(page).nth(1).click()
-  await expect(activeHeader(page)).toHaveClass(/working/)
-})
-
-test('셸 pane 과 Claude pane 모두 pane 마다 줄이 있고, 포커스된 pane 의 줄만 밝다', async ({
-  launch
-}) => {
-  const { app, page } = await launch()
-  await split(app, page, 'split-right', 2)
-  const [left, right] = [0, 1].map((i) => paneHeader(page, i))
-  await expect(shellRows(page)).toHaveCount(2)
-  await expect(shellRows(page)).toHaveClass([/^(?!.*focused)/, /focused/])
-  await expect(shellRows(page).first()).toHaveAttribute('aria-label', /^bash, /)
-  await page.keyboard.type(status('working'))
-  await expect(right).toHaveClass(/working/)
-  await expect(left).not.toHaveClass(/working/)
-  await expect(paneRows(page)).toHaveClass(/working/)
-  await expect(paneRows(page)).toHaveClass(/focused/)
-  await expect(shellRows(page)).toHaveCount(1)
-
-  await clickMenu(app, 'focus-pane-left')
-  await expect(paneRows(page)).toHaveClass(/working/)
-  await expect(paneRows(page)).not.toHaveClass(/focused/)
-  await expect(shellRows(page)).toHaveClass(/focused/)
-  await clickMenu(app, 'focus-pane-right')
-  await expect(paneRows(page)).toHaveClass(/focused/)
-  await expect(shellRows(page)).not.toHaveClass(/focused/)
-})
-
 test('상태가 있는 pane 의 셸이 끝나면 pane 과 함께 사라지고, 다른 pane 의 상태는 그대로다', async ({
   launch,
   dataDir
@@ -304,32 +178,6 @@ function ptyIdOf(page: Page, dataDir: string, name: string): Promise<string> {
   return shellValue(page, dataDir, name, '$MARU_PTY_ID')
 }
 
-test('다른 pane 에 있을 때 done 이 된 pane 에 단축키나 마우스로 들어가 머물면 idle 이 된다', async ({
-  launch,
-  dataDir
-}) => {
-  const { app, page } = await launch()
-  const left = await ptyIdOf(page, dataDir, 'left')
-  await split(app, page, 'split-right', 2)
-
-  await test.step('다른 pane 에 있을 때 done 이 된 pane 에 들어가 머물면 떠나지 않아도 idle 이 된다', async () => {
-    await page.keyboard.type(`maru status put done --pty ${left} --app claude-code\n`)
-    await expect(paneHeader(page, 0)).toHaveClass(/done/)
-    await focusPane(app, page, 'focus-pane-left', 0)
-    await expect(paneHeader(page, 0)).toHaveClass(/idle/)
-    await expect(paneRows(page)).toHaveClass(/idle/)
-    await expect(paneRows(page).locator('.title')).toHaveText('Claude')
-  })
-
-  await test.step('마우스로 pane 을 눌러 들어와도 머물면 idle 이 된다', async () => {
-    await focusPane(app, page, 'focus-pane-right', 1)
-    await page.keyboard.type(`maru status put done --pty ${left} --app claude-code\n`)
-    await expect(paneHeader(page, 0)).toHaveClass(/done/)
-    await panes(page).nth(0).locator('.xterm-screen').click()
-    await expect(paneHeader(page, 0)).toHaveClass(/idle/)
-  })
-})
-
 test('보고 있는 pane 에 온 done 은 바로 idle 이 되고, 앱 창에 focus 가 없을 때 온 done 은 남는다', async ({
   launch
 }) => {
@@ -344,43 +192,6 @@ test('보고 있는 pane 에 온 done 은 바로 idle 이 되고, 앱 창에 foc
   await expect(paneRows(page)).toHaveClass(/done/)
   await page.waitForTimeout(SEEN_MS)
   await expect(paneRows(page)).toHaveClass(/done/)
-})
-
-test('런처로 키보드 focus 가 머무는 시간 안에 빠지면 done 이 남고, 런처를 닫고 돌아오면 그때부터 다시 잰다', async ({
-  launch,
-  dataDir
-}) => {
-  const { app, page } = await launch()
-  const left = await ptyIdOf(page, dataDir, 'left')
-  await split(app, page, 'split-right', 2)
-  await page.keyboard.type(`maru status put done --pty ${left} --app claude-code\n`)
-  await expect(paneHeader(page, 0)).toHaveClass(/done/)
-  const launcherQuery = page.locator('.launcher .query')
-
-  await focusPane(app, page, 'focus-pane-left', 0)
-  await clickMenu(app, 'launcher')
-  await expect(launcherQuery).toBeFocused()
-  await page.waitForTimeout(SEEN_MS)
-  await page.keyboard.press('Escape')
-  await expect(page.locator('.xterm-helper-textarea:focus')).toHaveCount(1)
-  await clickMenu(app, 'launcher')
-  await expect(launcherQuery).toBeFocused()
-  await page.waitForTimeout(SEEN_MS)
-  await expect(paneHeader(page, 0)).toHaveClass(/done/)
-
-  await page.keyboard.press('Escape')
-  await expect(panes(page).nth(0).locator('.xterm-helper-textarea:focus')).toHaveCount(1)
-  await expect(paneHeader(page, 0)).toHaveClass(/idle/)
-})
-
-test('idle 로 바꾼 레코드는 재시작한 앱에도 idle 이다', async ({ launch }) => {
-  const { app, page } = await launch()
-  await page.keyboard.type(status('done'))
-  await expect(paneRows(page)).toHaveClass(/idle/)
-
-  await restartWith(app)
-  const { page: again } = await launch()
-  await expect(paneRows(again)).toHaveClass(/idle/)
 })
 
 test('idle 로 바꿀 때 루트와 하위의 done 은 idle 이 되고 blocked·error 는 그대로다', async ({

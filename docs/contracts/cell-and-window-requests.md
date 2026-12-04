@@ -90,7 +90,7 @@ main 은 job 표가 바뀔 때마다 전체 `JobView` 를 `jobs:changed` 로 보
 
 - 코드: `index.ts` 의 `sendJobs`·`jobs:list`, `shared/job.ts` 의 `JobView` ↔ preload 의 `onJobs`·`jobs` ↔ 사이드바
 - 바꾸면: renderer 가 표를 따로 고치면 main 의 표와 어긋난다. preload 와 사이드바는 `JobView` 의 모양에 기댄다.
-- 테스트: `app/e2e/sidebar.spec.ts` › 「maru job 으로 띄운 job 은 그 cell 의 pane 줄 아래에 이름·듣는 포트·돈 시간으로 보이고, kill 하거나 cell 을 닫으면 사라진다」
+- 테스트: `app/e2e/close-confirm.spec.ts` › 「⌘W 가 cell 의 마지막 pane 을 닫게 되면 그 cell 에서 도는 job 이름과 함께 묻고, 취소하면 pane 과 job 이 남고 Close 면 cell 과 job 이 끝난다」
 
 ## 닫기 확인은 main 이 묻는다
 
@@ -98,4 +98,4 @@ pane 이나 workspace 를 닫을 때 renderer 는 main 에 묻고(`pane:confirm-
 
 - 코드: `App.vue` 의 `closePane`·`closeWorkspace` ↔ preload ↔ `index.ts` 의 `checkClose`·`closePaneCheck`·`closeWorkspaceCheck` ↔ `close-confirm.ts` 의 `runningProgram` ↔ `pty.ts` 의 `foreground`, `closePaneCheck` ↔ `pty-cells.ts` 의 `closes`·`job.ts` 의 `runningNames`, `pty-cells.ts` 의 `close` ↔ `index.ts` 의 `sendKill` ↔ `job.ts` 의 `closeCell`
 - 바꾸면: renderer 가 답을 기다리지 않고 닫으면 확인 창이 뜬 동안 pane 이 사라진다. `closes` 와 `close` 가 cell 이 닫히는지 다르게 가르면, ⌘W 가 묻지 않고 job 을 끄거나 끄지 않을 job 을 적는다.
-- 테스트: `app/e2e/close-confirm.spec.ts` › 「확인 창이 뜨면 그 사이에 누른 ⌘W 는 버린다」, 「⌘W 가 cell 의 마지막 pane 을 닫게 되면 그 cell 에서 도는 job 이름과 함께 묻고, 취소하면 pane 과 job 이 남고 Close 면 cell 과 job 이 끝난다」, 「⌘W 로 닫는 pane 뒤에 background pane 이 남으면 cell 이 닫히지 않으므로 job 때문에 묻지 않는다」, 「⌘W 로 cell 의 마지막 pane 을 닫아도 그 cell 의 job 이 모두 끝났으면 묻지 않는다」, `pty-cells.test.ts` › 「closes 는 그 pty 를 끄면 닫힐 cell 이고, cell 에 다른 pty 가 남거나 모르는 pty 면 없다」
+- 테스트: `app/e2e/close-confirm.spec.ts` › 「⌘W 가 cell 의 마지막 pane 을 닫게 되면 그 cell 에서 도는 job 이름과 함께 묻고, 취소하면 pane 과 job 이 남고 Close 면 cell 과 job 이 끝난다」, 「⌘W 로 닫는 pane 뒤에 background pane 이 남으면 cell 이 닫히지 않으므로 job 때문에 묻지 않는다」, `pty-cells.test.ts` › 「closes 는 그 pty 를 끄면 닫힐 cell 이고, cell 에 다른 pty 가 남거나 모르는 pty 면 없다」

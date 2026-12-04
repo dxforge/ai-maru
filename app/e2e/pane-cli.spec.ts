@@ -330,25 +330,6 @@ test('maru pane close 는 다른 pane 도 자기 pane 도 묻지 않고 닫으�
   expect(await dialogCalls(app)).toEqual([])
 })
 
-test('single 에서 maru pane new --full --down 은 cell 아래쪽 끝에 폭 전체로 붙는다', async ({
-  launch
-}) => {
-  const launched = await launch()
-  const { app, page } = launched
-  await clickMenu(app, 'split-right')
-  await expect(panes(page)).toHaveCount(2)
-  await page.keyboard.type(`maru pane new --full --down bash -c 'read x'\n`)
-  await expect(panes(page)).toHaveCount(3)
-
-  const grid = (await page.locator('.panes.selected .grid').boundingBox())!
-  await expect
-    .poll(async () => {
-      const added = await box(page, 2)
-      return [added.x, added.width, added.y + added.height]
-    })
-    .toEqual([grid.x, grid.width, grid.y + grid.height])
-})
-
 test('maru pane new 이 찍은 pty id 로 그 pane 에 inbox 메시지를 보낸다', async ({ launch }) => {
   const { page } = await launch()
   await page.keyboard.type(

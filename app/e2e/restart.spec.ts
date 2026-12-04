@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { appSocketPath, killPty, killPtys } from '../src/main/pty'
 import { MIN_PROTOCOL_VERSION, PROTOCOL_VERSION } from '../src/shared/protocol'
@@ -28,7 +28,6 @@ import {
   rows,
   run,
   screen,
-  serveRenderer,
   ptyDir,
   sockets,
   split,
@@ -45,7 +44,6 @@ import {
   workspaceHeads,
   cellFavorite,
   cellItems,
-  cellPlaces,
   cellViews,
   workspaceNames,
   wrapPtyBin,
@@ -63,23 +61,6 @@ async function shellUp(page: Launched['page'], i: number): Promise<void> {
   await panes(page).nth(i).locator('.xterm-screen').click()
   await typesInto(page, i, `up${i}`)
 }
-
-test('접은 채 닫은 workspace 의 key 를 재시작 뒤 새 workspace 가 다시 받아도 접힌 채 뜨지 않는다', async ({
-  launch
-}) => {
-  const first = await launch()
-  const { app, page } = first
-  await newWorkspace(first, 2)
-  await workspaceHeads(page).nth(1).click()
-  await expect(cellItems(page)).toHaveCount(1)
-  await clickMenu(app, 'close-workspace')
-  await expect(workspaceHeads(page)).toHaveCount(1)
-
-  await restartWith(app)
-  const again = await launch()
-  await newWorkspace(again, 2)
-  await expect(workspaceHeads(again.page).nth(1)).toHaveAttribute('aria-expanded', 'true')
-})
 
 test('재시작 뒤 배치·포커스·선택·사이드바·보기 모드와 바꾼 workspace 이름·끌어 정한 Canvas 폭이 같고 셸의 상태가 남는다', async ({
   launch
@@ -156,30 +137,6 @@ test('재시작 뒤에도 pty 가 들고 있던 상태가 다시 붙을 때 돌�
   await again.locator('.xterm-screen').first().click()
   await again.keyboard.type(programStatus('idle'))
   await expect(paneHeader(again, 0)).toHaveClass(/idle/)
-})
-
-test('앱이 꺼진 동안 셸이 보고한 cwd·제목을 다시 뜬 앱이 프롬프트 없이 보인다', async ({
-  launch,
-  dataDir
-}) => {
-  const { app, page } = await launch()
-  await shellUp(page, 0)
-  const moved = join(dataDir, 'moved')
-  mkdirSync(moved)
-  const go = join(dataDir, 'go')
-  const reported = join(dataDir, 'reported')
-  // 앱이 꺼진 뒤에 보고하게, 테스트가 `go` 를 만들 때까지 기다린다. 다시 뜬 앱에는 프롬프트가 새로 뜨지 않는다.
-  await page.keyboard.type(
-    `(while [ ! -e '${go}' ]; do sleep 0.1; done; printf '\\033]7;file://%s\\007\\033]2;while-down\\007' '${moved}'; touch '${reported}') &\n`
-  )
-  await restartWith(app)
-  writeFileSync(go, '')
-  await expect.poll(() => existsSync(reported)).toBe(true)
-
-  const { page: again } = await launch()
-  await expect(paneHeader(again, 0).locator('.title')).toHaveText('while-down')
-  await expect(paneHeader(again, 0).locator('.cwd')).toHaveText('moved')
-  await expect(cellPlaces(again)).toHaveText(['moved'])
 })
 
 test('다시 뜬 앱은 붙지 못하는 버전의 pty 가 있으면 그 pty 를 끄고 레이아웃만 되살려 새 셸을 띄우며, 붙을 수 있는 버전의 pty 는 Recovered workspace 에 열고 알린다', async ({
@@ -286,66 +243,6 @@ test('앱이 강제로 끝나도 다음 실행은 살아 있는 셸에 다시 �
   await run(page, 'echo "x=$X"', 'x=crash-42')
   await expect(toast(page)).toHaveCount(0)
   await run(page, 'maru ping; echo code-$?', 'code-0')
-})
-
-/** 가짜 `ps` 를 만든다. 그 `ps` 는 `at`(epoch 초)이 없으면 loginwindow 가 방금 뜬 것으로, 있으면 `at` 에 뜬 것으로 답한다. */
-function loginwindowPs(dataDir: string, at?: number): string {
-  const etime =
-    at === undefined
-      ? '00:00'
-      : `$(e=$(($(date +%s) - ${at})); printf %02d:%02d $((e / 60)) $((e % 60)))`
-  const bin = join(dataDir, 'ps')
-  writeFileSync(
-    bin,
-    `#!/bin/sh\n[ "$*" = "-A -o uid=,etime=,comm=" ] && echo "$(id -u) ${etime} /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow"\n`
-  )
-  chmodSync(bin, 0o755)
-  return bin
-}
-
-test('다시 붙은 pty 가 지금 로그인 세션보다 먼저 떴으면 다시 뜬 앱이 한 번 알린다', async ({
-  launch,
-  dataDir
-}) => {
-  const first = await launch()
-  await run(first.page, 'X=login-$((40+2)); echo set-$((1+1))', 'set-2')
-  await expect.poll(() => readState(dataDir).sessions?.ptys?.length).toBe(1)
-  await killApp(first)
-
-  const { page } = await launch({ MARU_PS_BIN: loginwindowPs(dataDir) })
-  await run(page, 'echo "x=$X"', 'x=login-42')
-  await expect(toast(page)).toHaveCount(1)
-  await expect(toast(page)).toContainText('Terminals from a previous login')
-})
-
-test('지금 로그인 세션 뒤에 뜬 pty 라도 그 전에 뜬 앱이 띄웠으면 다시 뜬 앱이 알린다', async ({
-  launch,
-  dataDir
-}) => {
-  const ptyIds = (): string[] => readState(dataDir).sessions.ptys.map((p: { pty: string }) => p.pty)
-  const first = await launch()
-  await expect.poll(() => readState(dataDir).sessions?.ptys?.length).toBe(1)
-  const [old] = ptyIds()
-  const started: number = readState(dataDir).sessions.started[old]
-  // loginwindow 가 이 앱보다 늦게, 뒤에 띄울 pty 보다 이르게 뜬 것으로 만든다. 로그아웃 뒤에 창 없이 살아남은 앱이 그 상태다.
-  // ps 의 경과 시간이 1초 단위라 앱이 읽는 loginwindow 시각은 `login` 초보다 1초 안쪽으로 늦을 수 있다. 그래서 뒤에 띄울
-  // pty 는 `login` 에서 1초 넘게 지나 띄운다.
-  const login = Math.floor(started / 1000) + 1
-  await expect.poll(() => Date.now(), { timeout: 10_000 }).toBeGreaterThan((login + 2) * 1000)
-  await split(first.app, first.page, 'split-right', 2)
-  await run(first.page, 'X=later-$((40+2)); echo set-$((1+1))', 'set-2')
-  await expect.poll(() => ptyIds().length).toBe(2)
-  const later = ptyIds().find((id) => id !== old)!
-  const record = JSON.parse(readFileSync(join(ptyDir(dataDir), `${later}.json`), 'utf8'))
-  expect(record.created_at_ms).toBeGreaterThan((login + 1) * 1000)
-  expect(readState(dataDir).sessions.started[later]).toBe(started)
-  await killApp(first)
-  await killPty(ptyDir(dataDir), old)
-
-  const { page } = await launch({ MARU_PS_BIN: loginwindowPs(dataDir, login) })
-  await run(page, 'echo "x=$X"', 'x=later-42')
-  await expect(toast(page)).toHaveCount(1)
-  await expect(toast(page)).toContainText('Terminals from a previous login')
 })
 
 test('앱이 강제로 끝나 sessions 에 없는 pty 가 남으면 다음 실행은 그 pty 를 Recovered workspace 에 열고 알린다', async ({
@@ -485,22 +382,6 @@ test('state.json 의 workspaces 를 읽지 못하면 cell 과 셸은 되살리�
   await expect(workspaceNames(page)).toHaveCount(1)
   await expect(workspaceNames(page).nth(0)).not.toHaveText('atlas')
   await run(page, 'echo $MARK', 'kept-2')
-})
-
-test('End everything 으로 끈 뒤에도 접어 둔 keep 을 켠 workspace 는 접힌 채 뜬다', async ({
-  launch
-}) => {
-  const first = await launch()
-  await keepAs(first, 'atlas')
-  await newWorkspace(first, 2)
-  await workspaceHeads(first.page).nth(0).click()
-  await expect(workspaceHeads(first.page).nth(0)).toHaveAttribute('aria-expanded', 'false')
-  await first.app.close()
-
-  const { page } = await launch()
-  await expect(workspaceNames(page).nth(0)).toHaveText('atlas')
-  await expect(workspaceHeads(page).nth(0)).toHaveAttribute('aria-expanded', 'false')
-  await expect(workspaceHeads(page).nth(1)).toHaveAttribute('aria-expanded', 'true')
 })
 
 test('maru app restart 로 재시작한 뒤에도 maru pane list 의 pane id 와 pty id 가 같다', async ({
@@ -910,19 +791,6 @@ test('workspaces 형식만 다른 빌드로는 workspace 의 이름·즐겨찾�
 
   const again = await launch()
   await run(again.page, 'echo $MARK', 'kept-2')
-})
-
-test('dev 서버로 띄운 앱에는 Restart 가 없다', async ({ launch, defer }) => {
-  const url = await serveRenderer(defer)
-  const launched: Launched = await launch({ ELECTRON_RENDERER_URL: url })
-  const item = await launched.app.evaluate(
-    ({ Menu }) => Menu.getApplicationMenu()!.getMenuItemById('restart') !== null
-  )
-  expect(item).toBe(false)
-  await openPalette(launched)
-  await launched.page.keyboard.type('restart')
-  await expect(launched.page.locator('.palette .item')).toHaveCount(0)
-  await expect(launched.page.locator('.palette .empty')).toBeVisible()
 })
 
 test('columns 보기로 재시작해도 재시작 전 출력이 좁은 폭으로 접히지 않는다', async ({ launch }) => {

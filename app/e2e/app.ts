@@ -2,7 +2,6 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import {
   chmodSync,
   closeSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -14,10 +13,9 @@ import {
   writeFileSync
 } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { createServer } from 'node:http'
-import { createConnection, type AddressInfo, type Socket } from 'node:net'
+import { createConnection, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
-import { basename, extname, join, normalize } from 'node:path'
+import { basename, join } from 'node:path'
 import { promisify } from 'node:util'
 import {
   test as base,
@@ -34,8 +32,7 @@ import { gitEnv } from '../src/main/test-repo-env'
 import type { CanvasCode, CanvasMarkdown } from '../src/shared/canvas'
 import { PROTOCOL_VERSION, TAG_TEXT } from '../src/shared/protocol'
 import type { PtyOpen } from '../src/shared/pty'
-import { clampSidebarWidth, STATE_VERSIONS } from '../src/shared/screen'
-import { GHOSTTY } from '../src/shared/theme'
+import { STATE_VERSIONS } from '../src/shared/screen'
 
 export { git } from '../src/main/test-repo-env'
 
@@ -335,7 +332,6 @@ const SCALE_SWITCH = '--force-device-scale-factor'
 
 // `launch` 에 넘기는 인자로 macOS 의 "스크롤 막대 보기" 설정을 바꾼다. Cocoa 가 `-키 값` 인자를 설정으로 읽기 때문이다.
 export const CLASSIC_SCROLLBARS = ['-AppleShowScrollBars', 'Always']
-export const OVERLAY_SCROLLBARS = ['-AppleShowScrollBars', 'WhenScrolling']
 
 /** 끄기 확인 창의 버튼 순서(`quitDialog`). */
 export const KEEP_TERMINALS = 0
@@ -430,7 +426,7 @@ export async function closeWindow(app: ElectronApplication): Promise<void> {
   await closed
 }
 
-export function configFile(dataDir: string): string {
+function configFile(dataDir: string): string {
   return join(dataDir, 'config', 'config.toml')
 }
 
@@ -577,23 +573,8 @@ export function attachFromOutside(sockPath: string, cols: number, rows: number):
   })
 }
 
-export function resizeFromOutside(sock: Socket, cols: number, rows: number): void {
-  sock.write(request({ type: 'resize', cols, rows }))
-}
-
 // xterm 이 그리는 canvas 가운데 render layer 가 아닌 것이 WebGL renderer 의 것이다.
 export const WEBGL_CANVAS = '.xterm-screen > canvas:not([class*="-layer"])'
-
-const GROUND = [1, 3, 5].map((i) => parseInt(GHOSTTY.background.slice(i, i + 2), 16))
-
-export function isInk(data: number[], i: number): boolean {
-  return (
-    Math.abs(data[i] - GROUND[0]) +
-      Math.abs(data[i + 1] - GROUND[1]) +
-      Math.abs(data[i + 2] - GROUND[2]) >
-    96
-  )
-}
 
 export async function cellSize(page: Page): Promise<{ width: number; height: number }> {
   return page.locator('.panes.selected').evaluate((el) => {
@@ -603,26 +584,6 @@ export async function cellSize(page: Page): Promise<{ width: number; height: num
       height: parseFloat(s.getPropertyValue('--row'))
     }
   })
-}
-
-export type Box = { x: number; y: number; width: number; height: number }
-
-export type Pixels = { width: number; height: number; data: number[] }
-
-export async function screenshotPixels(
-  page: Page,
-  clip: Box,
-  scale: 'css' | 'device' = 'device'
-): Promise<Pixels> {
-  const png = await page.screenshot({ clip, scale })
-  return page.evaluate(async (b64) => {
-    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
-    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
-    const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!
-    context.drawImage(image, 0, 0)
-    const { data } = context.getImageData(0, 0, image.width, image.height)
-    return { width: image.width, height: image.height, data: [...data] }
-  }, png.toString('base64'))
 }
 
 export function panes(page: Page) {
@@ -988,9 +949,6 @@ export async function sidebarWidth(page: Page): Promise<number> {
   return (await page.locator('.side').boundingBox())!.width
 }
 
-export const SIDEBAR_MIN_WIDTH = clampSidebarWidth(0)
-export const SIDEBAR_MAX_WIDTH = clampSidebarWidth(Infinity)
-
 /** 사이드바를 접고, `.side` 의 width transition 이 끝나 그린 폭이 접은 폭(inline style 의 width)과 같아질 때까지 기다린다. */
 export async function collapseSidebar(app: ElectronApplication, page: Page): Promise<void> {
   const open = await sidebarWidth(page)
@@ -1028,7 +986,7 @@ export function toast(page: Page): Locator {
   return page.locator('.toast')
 }
 
-export function canvasResizer(page: Page): Locator {
+function canvasResizer(page: Page): Locator {
   return page.locator('.resizer:has(+ .canvas)')
 }
 
@@ -1062,12 +1020,7 @@ export async function grabHandle(
   await page.mouse.move(x + dx, y, { steps: 4 })
 }
 
-export async function dragHandle(
-  page: Page,
-  handle: Locator,
-  dx: number,
-  grab: Grab = {}
-): Promise<void> {
+async function dragHandle(page: Page, handle: Locator, dx: number, grab: Grab = {}): Promise<void> {
   await grabHandle(page, handle, dx, grab)
   await page.mouse.up({ button: grab.button ?? 'left' })
 }
@@ -1091,48 +1044,6 @@ export async function watchTerminalWidths(page: Page): Promise<() => Promise<num
     page.evaluate(() => (window as unknown as { widths: number[] }).widths)
   await expect.poll(widths).toHaveLength(1)
   return widths
-}
-
-const MIME: Record<string, string> = {
-  '.html': 'text/html',
-  '.js': 'text/javascript',
-  '.css': 'text/css',
-  '.ttf': 'font/ttf',
-  '.woff2': 'font/woff2'
-}
-
-/** 이 주소를 `ELECTRON_RENDERER_URL` 로 주면 앱이 dev 서버에서 뜬 것처럼 동작한다. */
-export async function serveRenderer(defer: (fn: () => void) => void): Promise<string> {
-  const root = join(__dirname, '../out/renderer')
-  const server = createServer((req, res) => {
-    const path = normalize(new URL(req.url!, 'http://x').pathname)
-    const file = join(root, path === '/' ? 'index.html' : path)
-    if (!file.startsWith(root) || !existsSync(file)) return void res.writeHead(404).end()
-    res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream' })
-    res.end(readFileSync(file))
-  })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
-  defer(() => server.close())
-  return `http://127.0.0.1:${(server.address() as AddressInfo).port}/`
-}
-
-/**
- * Playwright 의 입력은 OS 의 창 끌기를 거치지 않는다. 그래서 테스트는 main 이 hit test 에 쓰는 drag
- * 영역을 Electron 의 디버그 로그에서 읽는다. 이 env 로 띄운 앱에 `dragRegion` 을 쓴다.
- */
-export const DRAG_LOG_ENV = {
-  ELECTRON_ENABLE_LOGGING: '1',
-  ELECTRON_DEBUG_DRAGGABLE_REGIONS: '1'
-}
-
-/** 이 함수를 부른 뒤로 main 이 받은 마지막 drag 영역의 경계 상자(`x,y wxh`, 비었으면 `0,0 0x0`)를 준다. */
-export function dragRegion(app: ElectronApplication): () => string | undefined {
-  let last: string | undefined
-  app.process().stderr!.on('data', (chunk: Buffer) => {
-    for (const m of chunk.toString().matchAll(/\[draggable-regions\].*update #.*bounds (\S+ \S+)/g))
-      last = m[1]
-  })
-  return () => last
 }
 
 /**

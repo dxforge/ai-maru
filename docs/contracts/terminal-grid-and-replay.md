@@ -8,7 +8,7 @@ renderer 는 pane 을 터미널 글자 칸의 격자에 맞춰 놓고 열·행 �
 
 - 코드: `App.vue` 의 `gridVars` ↔ `TerminalView.vue` 의 CSS(`padding-left: var(--pad)`)·xterm 옵션(`scrollbar.width`) ↔ `columns.ts` 의 `fitCols`·`paneCells` ↔ `style.css` 의 `.row-bar`
 - 바꾸면: 한쪽만 바꾸면 터미널의 마지막 열이 잘리거나 오른쪽에 빈 칸이 남는다.
-- 테스트: `app/e2e/terminal-fit.spec.ts` › 「터미널 스크롤바는 열 수 계산이 빼는 SCROLLBAR_WIDTH 만큼의 폭으로 그린다」, 「터미널 영역이 720px 일 때 위아래로 나눈 두 pane 은 같은 열 수이고, 여백과 스크롤바를 뺀 폭에 들어가는 수다」
+- 테스트: `columns.test.ts` 의 `fitCols` 테스트는 JS 셈만 잰다. CSS 가 그리는 여백·스크롤바 폭이 이 셈과 같은지 재는 테스트는 없다.
 
 ## pane 헤더는 터미널 한 행이다
 
@@ -16,7 +16,7 @@ pane 헤더의 높이는 `--row` 이고 터미널과 같은 글꼴·크기로 �
 
 - 코드: `style.css` 의 `.row-bar`·`PaneHeader.vue` ↔ `App.vue` 의 `terminalSize` ↔ `grid.ts` 의 `paneMin`, `shared/layout.ts` 의 `PANE_MIN`
 - 바꾸면: 헤더 높이를 한 행이 아니게 바꾸면 터미널이 pane 아래로 넘치거나 빈 줄이 남는다.
-- 테스트: `grid.test.ts` › 「터미널 20열과 여백·스크롤바가 들어가는 글자 칸 폭, 헤더를 더한 6행 높이다」, `terminal-fit.spec.ts` › 「창을 열면 터미널이 창의 높이를 줄 단위로 채운다」
+- 테스트: `grid.test.ts` › 「터미널 20열과 여백·스크롤바가 들어가는 글자 칸 폭, 헤더를 더한 6행 높이다」, `terminal-fit.spec.ts` › 「창을 줄이면 터미널이 같은 만큼 따라간다」
 
 ## 붙을 때의 크기로 재생하고, 그 뒤에는 primary 만 크기를 바꾼다
 

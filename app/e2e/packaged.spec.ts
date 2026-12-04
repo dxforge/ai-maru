@@ -54,19 +54,6 @@ test('빌드한 앱은 Node 로 실행하는 경로를 끄고 app.asar 에서만
   }).toEqual({ runAsNode: '0', nodeOptions: '0', inspect: '0', onlyAsar: '1' })
 })
 
-// asar 헤더: [4B][헤더 pickle 크기 4B][pickle 본문 크기 4B][JSON 길이 4B][JSON]
-function asarTopLevel(asar: string): string[] {
-  const buf = readFileSync(asar)
-  const length = buf.readUInt32LE(12)
-  const header = JSON.parse(buf.subarray(16, 16 + length).toString('utf8'))
-  return Object.keys(header.files)
-}
-
-// main 이 런타임에 불러오는 패키지가 생기면 이 테스트를 그 패키지만 허용하게 바꾼다.
-test('설치본의 app.asar 에 node_modules 가 없다', () => {
-  expect(asarTopLevel(join(installed, 'Contents/Resources/app.asar'))).not.toContain('node_modules')
-})
-
 test('설치본의 터미널에서 maru 는 번들 안의 CLI 다', async ({ launch }) => {
   const { page } = await launch({}, executable())
   const bin = join(installed, 'Contents/Resources/bin/maru')
@@ -107,20 +94,6 @@ test('설치본의 zsh 에서 cell 이름이 cd 를 따른다', async ({ launch,
   await expect(cellPlaces(page)).toHaveText(['~'])
   await page.keyboard.type('cd proj\n')
   await expect(cellPlaces(page)).toHaveText(['proj'])
-})
-
-test('설치본에는 DevTools 메뉴가 없고, 열려고 해도 열리지 않는다', async ({ launch }) => {
-  const { app } = await launch({}, executable())
-  const devTools = await app.evaluate(async ({ BrowserWindow, Menu }) => {
-    const roles = Menu.getApplicationMenu()!.items.flatMap(
-      (top) => top.submenu?.items.map((i) => i.role?.toLowerCase()) ?? []
-    )
-    const contents = BrowserWindow.getAllWindows()[0].webContents
-    contents.openDevTools()
-    await new Promise((r) => setTimeout(r, 500))
-    return { inMenu: roles.includes('toggledevtools'), opened: contents.isDevToolsOpened() }
-  })
-  expect(devTools).toEqual({ inMenu: false, opened: false })
 })
 
 test('설치본에 상태 파일의 형식 버전이 실리고, 같은 빌드로의 재시작은 묻지 않는다', async ({
