@@ -338,8 +338,68 @@ const long = (tag: string) => Array.from({ length: 200 }, (_, i) => `${tag} line
 const settle = (page: Page) =>
   expect.poll(() => panel(page).evaluate((el) => el.getAnimations().length)).toBe(0)
 
+// 같은 채널의 IPC 는 보낸 순서대로 오고 한 메시지의 listener 는 붙인 순서대로 불리므로, 앱보다 뒤에 붙인 이 listener
+// 가 센 수만큼 앱이 문서를 받았다.
+async function countPuts(page: Page): Promise<() => Promise<number>> {
+  await page.evaluate(() => {
+    const w = window as unknown as { puts?: number; maru: { onCanvasPut(cb: () => void): void } }
+    if (w.puts === undefined) w.maru.onCanvasPut(() => w.puts!++)
+    w.puts = 0
+  })
+  return () => page.evaluate(() => (window as unknown as { puts: number }).puts)
+}
+
+const held = (page: Page) => page.locator('.canvas .held')
+
 // Canvas 는 창 오른쪽에 있으므로 왼쪽 위 끝은 패널 밖이다.
 const leavePanel = (page: Page) => page.mouse.move(1, 1)
+
+test('커서가 패널 안에 있는 동안 온 문서는 쌓이고 커서가 나가면 받은 순서대로 끼우며, ✕ 위에서 다른 ✕ 로 옮겨도 그 사이에 끼지 않는다', async ({
+  launch
+}) => {
+  const { app, page } = await launch()
+  await test.step('커서가 패널 안에 있는 동안 온 문서는 끼우지 않고 수만 보이며, 커서가 나가면 받은 순서대로 끼운다', async () => {
+    await putCanvas(app, { id: 'a', kind: 'markdown', text: 'first', title: 'A' })
+    await putCanvas(app, { id: 'b', kind: 'markdown', text: 'second', title: 'B' })
+    await expect(markdown(page)).toHaveText(['second', 'first'])
+    await settle(page)
+    const puts = await countPuts(page)
+
+    await card(page, 'a').locator('.markdown').hover()
+    await putCanvas(app, { id: 'c', kind: 'markdown', text: 'third', title: 'C' })
+    await putCanvas(app, { id: 'a', kind: 'markdown', text: 'first2', title: 'A' })
+    await putCanvas(app, { id: 'd', kind: 'markdown', text: 'fourth', title: 'D' })
+    await expect.poll(puts).toBe(3)
+    await expect(titles(page)).toHaveText(['B', 'A'])
+    await expect(markdown(page)).toHaveText(['second', 'first'])
+    await expect(held(page)).toHaveText(/3 new/)
+
+    await leavePanel(page)
+    await expect(titles(page)).toHaveText(['D', 'C', 'B', 'A'])
+    await expect(markdown(page)).toHaveText(['fourth', 'third', 'second', 'first2'])
+    await expect(held(page)).toHaveCount(0)
+  })
+
+  await test.step('✕ 위에서 다른 ✕ 로 옮겨도 그 사이에 문서가 끼지 않아, 누르면 커서 아래의 그 문서가 지워진다', async () => {
+    await clearCanvas(page)
+    await putCanvas(app, { id: 'a', kind: 'markdown', text: 'first', title: 'A' })
+    await putCanvas(app, { id: 'b', kind: 'markdown', text: 'second', title: 'B' })
+    await expect(markdown(page)).toHaveText(['second', 'first'])
+    await settle(page)
+    const puts = await countPuts(page)
+
+    await (await removeButton(card(page, 'b'))).hover()
+    await putCanvas(app, { id: 'd', kind: 'markdown', text: 'new', title: 'D' })
+    await expect.poll(puts).toBe(1)
+    await (await removeButton(card(page, 'a'))).hover()
+    await page.mouse.down()
+    await page.mouse.up()
+    await expect(titles(page)).toHaveText(['B'])
+
+    await leavePanel(page)
+    await expect(titles(page)).toHaveText(['D', 'B'])
+  })
+})
 
 test('고전 스크롤바 설정에서도 Canvas 의 스크롤바는 자리를 차지하지 않고, 트랙을 누르면 숨은 뒤에도 한 페이지 넘어가며 터미널이 포커스를 지킨다', async ({
   launch

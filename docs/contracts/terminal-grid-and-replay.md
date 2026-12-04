@@ -8,7 +8,7 @@ renderer 는 pane 을 터미널 글자 칸의 격자에 맞춰 놓고 열·행 �
 
 - 코드: `App.vue` 의 `gridVars` ↔ `TerminalView.vue` 의 CSS(`padding-left: var(--pad)`)·xterm 옵션(`scrollbar.width`) ↔ `columns.ts` 의 `fitCols`·`paneCells` ↔ `style.css` 의 `.row-bar`
 - 바꾸면: 한쪽만 바꾸면 터미널의 마지막 열이 잘리거나 오른쪽에 빈 칸이 남는다.
-- 테스트: `columns.test.ts` 의 `fitCols` 테스트는 JS 셈만 잰다. CSS 가 그리는 여백·스크롤바 폭이 이 셈과 같은지 재는 테스트는 없다.
+- 테스트: `app/e2e/terminal-fit.spec.ts` › 「터미널 스크롤바의 폭은 SCROLLBAR_WIDTH 이고, single 과 columns 에서 터미널은 TERMINAL_PADDING 만큼 pane 왼쪽 끝에서 떨어져 시작한다」
 
 ## pane 헤더는 터미널 한 행이다
 

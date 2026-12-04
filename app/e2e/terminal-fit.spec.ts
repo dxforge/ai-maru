@@ -1,5 +1,18 @@
 import type { ElectronApplication, Page } from '@playwright/test'
-import { cellSize, expect, focusPane, panes, resizeBy, split, test, typesInto } from './app'
+import { SCROLLBAR_WIDTH, TERMINAL_PADDING } from '../src/renderer/src/workspace/columns'
+import {
+  cellSize,
+  expect,
+  expectCols,
+  focusPane,
+  panes,
+  resizeBy,
+  shellSize,
+  split,
+  test,
+  toggleView,
+  typesInto
+} from './app'
 
 async function measure(app: ElectronApplication) {
   return (await app.firstWindow()).evaluate(() => {
@@ -42,6 +55,36 @@ test('창을 줄이면 터미널이 같은 만큼 따라간다', async ({ launch
   expectFilled(after)
   // 터미널 폭의 증감은 창 너비의 증감과 한 글자 칸 안쪽으로 맞아야 한다. 글자 칸 너비는 글자 칸 높이보다 작으므로 높이를 상한으로 쓴다.
   expect(Math.abs(after.width - before.width - dw)).toBeLessThan(after.cellHeight)
+})
+
+test('터미널 스크롤바의 폭은 SCROLLBAR_WIDTH 이고, single 과 columns 에서 터미널은 TERMINAL_PADDING 만큼 pane 왼쪽 끝에서 떨어져 시작한다', async ({
+  launch
+}) => {
+  const launched = await launch()
+  const { page } = launched
+  await test.step('터미널 스크롤바는 열 수 계산이 빼는 SCROLLBAR_WIDTH 만큼의 폭으로 그린다', async () => {
+    await shellSize(page)
+    const width = await page
+      .locator('.terminal-view.active .xterm-scrollbar.xterm-vertical')
+      .evaluate((bar) => bar.getBoundingClientRect().width)
+    expect(width).toBe(SCROLLBAR_WIDTH)
+  })
+
+  for (const mode of ['single', 'columns'] as const)
+    await test.step(`${mode} 에서 터미널은 열 수 계산이 빼는 TERMINAL_PADDING 만큼 pane 왼쪽 끝에서 떨어져 시작한다`, async () => {
+      if (mode === 'columns') {
+        await toggleView(launched, 'columns')
+        await expectCols(page, 80)
+      }
+      const gap = await panes(page)
+        .first()
+        .evaluate(
+          (pane) =>
+            pane.querySelector('.xterm-screen')!.getBoundingClientRect().left -
+            pane.getBoundingClientRect().left
+        )
+      expect(gap).toBeCloseTo(TERMINAL_PADDING, 1)
+    })
 })
 
 function blankSpots(page: Page, i: number) {
