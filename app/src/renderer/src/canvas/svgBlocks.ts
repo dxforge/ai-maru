@@ -32,11 +32,14 @@ export const THEME_VARS = [
   '--cyan'
 ] as const
 
+// `SVG_BASE` 는 이 class 를 단 루트 `svg` 에만 기본 `fill` 을 건다. 안에 둔 `svg` 에도 걸면 그 `svg` 가 바깥 `<g>` 의 `fill` 을 상속하지 못하기 때문이다.
+const ROOT = 'svg-block-root'
+
 // `fill` 을 적지 않은 도형과 글자는 기본값 검정 대신 글자색으로 칠한다. 검정은 어두운 테마에서 보이지 않기 때문이다.
-// `:where` 로 specificity 를 `svg` 와 같게 두어, 블록 안 `<style>` 의 `svg { fill: … }` 이 이 규칙을 이긴다.
+// `:where` 로 specificity 를 0 으로 두어, 블록 안 `<style>` 의 `svg { fill: … }` 이 이 규칙을 이긴다.
 const SVG_BASE = `:host { --bg: var(--ground); --surface: var(--raised); }
-svg { display: block; flex: none; margin: auto; max-width: 100%; height: auto; color: var(--fg); }
-svg:where(:not([fill])) { fill: currentColor; }`
+:where(svg.${ROOT}) { display: block; flex: none; margin: auto; max-width: 100%; height: auto; color: var(--fg); }
+:where(svg.${ROOT}:not([fill])) { fill: currentColor; }`
 
 // SVG 요소·속성과 `<style>` 만 남긴다. 스크립트, `foreignObject` 와 그 안의 HTML, 앱 창 맨 위(top layer)에 뜨는 `dialog`·
 // popover, 이벤트 속성(`on*`), `javascript:` 주소는 이 profile 에 없어 지워진다.
@@ -77,8 +80,20 @@ export function drawSvgBlocks(el: Element): void {
 }
 
 function svgBlock(source: string): HTMLElement {
-  const svg = sanitizeSvg(source).querySelector('svg')
+  const clean = sanitizeSvg(source)
+  const svg = clean.querySelector('svg')
   if (!svg) return diagramError('No <svg> element in the svg block')
+  // `<svg>` 밖에 둔 `<style>` 은 SVG 의 `<style>` 로 바꿔 루트 `svg` 맨 앞에 넣는다. shadow root 에는 `svg` 만 넣고, 복사할 PNG 도
+  // `svg` 만 직렬화하므로 밖에 두면 화면과 PNG 모두에서 빠지기 때문이다.
+  const outside = [...clean.querySelectorAll('style')].filter((s) => !s.closest('svg'))
+  svg.prepend(
+    ...outside.map((s) => {
+      const style = document.createElementNS('http://www.w3.org/2000/svg', 'style')
+      style.textContent = s.textContent
+      return style
+    })
+  )
+  svg.classList.add(ROOT)
   const size = naturalSize(svg)
   if (!size) return diagramError('The <svg> element needs a viewBox or a numeric width and height')
   // 맞춤에서 줄이면 viewBox 비율대로 줄게 한다. 크기는 `naturalSize` 가 읽은 값을 숫자로 다시 적는다. `100%` 같은 값은

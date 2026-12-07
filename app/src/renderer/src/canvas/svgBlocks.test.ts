@@ -112,6 +112,26 @@ describe('drawSvgBlocks', () => {
     expect(document.head.querySelectorAll('style')).toHaveLength(0)
   })
 
+  it('<svg> 밖에 둔 <style> 은 루트 svg 맨 앞의 SVG <style> 로 옮겨 블록과 복사할 PNG 에 남긴다', () => {
+    const el = doc(
+      fence(
+        'svg',
+        '<style>.a { fill: red }</style><svg viewBox="0 0 10 10"><style>.b { fill: blue }</style>' +
+          '<rect class="a"/></svg><style>.c { fill: green }</style>'
+      )
+    )
+    drawSvgBlocks(el)
+    const svg = roots(el)[0].querySelector('svg')!
+    const styles = [...svg.children].filter((e) => e.localName === 'style')
+    expect(styles.map((s) => s.textContent)).toEqual([
+      '.a { fill: red }',
+      '.c { fill: green }',
+      '.b { fill: blue }'
+    ])
+    expect(svg.firstElementChild).toBe(styles[0])
+    for (const s of styles) expect(s.namespaceURI).toBe('http://www.w3.org/2000/svg')
+  })
+
   it('다시 불러도 이미 그린 블록은 다시 그리지 않고, 새로 붙은 블록만 그린다', () => {
     const block = fence('svg', '<svg viewBox="0 0 10 10"></svg>')
     const el = doc(block)

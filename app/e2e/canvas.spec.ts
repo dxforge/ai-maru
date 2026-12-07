@@ -316,27 +316,31 @@ test('svg 블록은 블록마다 가둬 그려 블록 안 스타일이 앱에 �
     '<svg viewBox="0 0 10 10"><style>svg { position: fixed; inset: 0 }</style><rect width="10" height="10"/></svg>'
   const own =
     '<svg viewBox="0 0 10 10"><style>svg { fill: rgb(0, 128, 0) }</style><rect width="10" height="10"/></svg>'
+  const nested =
+    '<svg viewBox="0 0 10 10"><g fill="red"><svg width="10" height="10"><rect width="10" height="10"/></svg></g></svg>'
   await putCanvas(app, { id: 'b', kind: 'markdown', text: '# Other\n\nplain', title: 'B' })
   await putCanvas(app, {
     id: 'a',
     kind: 'markdown',
-    text: ['# Rich', ...[source, fixed, own].map((s) => '```svg\n' + s + '\n```'), 'after'].join(
-      '\n\n'
-    ),
+    text: [
+      '# Rich',
+      ...[source, fixed, own, nested].map((s) => '```svg\n' + s + '\n```'),
+      'after'
+    ].join('\n\n'),
     title: 'A'
   })
   const doc = card(page, 'a').locator('.markdown')
   const box = doc.locator('.svg-block').first()
   const rect = box.locator('rect.box')
   await expect(rect).toBeVisible()
-  await expect(doc.locator('pre')).toHaveCount(3)
+  await expect(doc.locator('pre')).toHaveCount(4)
   for (const pre of await doc.locator('pre').all()) await expect(pre).toBeHidden()
 
   await test.step('블록마다 shadow root 에 담겨 블록 안 스타일이 앱의 제목·글·다른 문서에 걸리지 않는다', async () => {
     const hosts = await doc.evaluate((el) =>
       [...el.querySelectorAll('.svg-block .zoom-view > div')].map((h) => Boolean(h.shadowRoot))
     )
-    expect(hosts).toEqual([true, true, true])
+    expect(hosts).toEqual([true, true, true, true])
     for (const el of [
       doc.locator('h1'),
       doc.locator('p', { hasText: 'after' }),
@@ -416,7 +420,7 @@ test('svg 블록은 블록마다 가둬 그려 블록 안 스타일이 앱에 �
           .slice(1)
           .map((root) => getComputedStyle(root.querySelector('rect')!).fill)
       )
-    expect(await fills()).toEqual([await color('--fg'), 'rgb(0, 128, 0)'])
+    expect(await fills()).toEqual([await color('--fg'), 'rgb(0, 128, 0)', RED])
     const dark = await accent()
     expect(await fill()).toBe(dark)
     writeConfig(dataDir, '[terminal]\ntheme = "Catppuccin Latte"\n')
