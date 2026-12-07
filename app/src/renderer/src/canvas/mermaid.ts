@@ -33,7 +33,10 @@ export function loadMermaid(): Promise<RenderDiagram> {
             suppressErrorRendering: true,
             // 앱 색 대신 mermaid 내장 테마 `default`·`dark` 가운데 배경 밝기에 맞는 것을 쓴다. 앱 색은 터미널 테마에서
             // 따와, 그 색으로 노드를 칠하면 대비가 떨어질 수 있기 때문이다.
-            theme: dark ? 'dark' : 'default'
+            theme: dark ? 'dark' : 'default',
+            // `treeView-beta` 는 테마와 상관없이 글자와 선을 검정으로 칠해, `dark` 테마에서 보이지 않는다. `dark` 테마의
+            // 글자색 `#ccc` 로 칠한다.
+            ...(dark && { themeVariables: { treeView: { labelColor: '#ccc', lineColor: '#ccc' } } })
           })
         }
         return (await mermaid.render(`maru-mermaid-${++n}`, source)).svg

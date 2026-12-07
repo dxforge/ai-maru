@@ -20,4 +20,18 @@ describe('loadMermaid', () => {
     const render = await loadMermaid()
     expect(await render('graph A', false)).toBe('<svg></svg>')
   })
+
+  it('어두운 테마에서만 treeView 의 글자·선 색을 정한다', async () => {
+    const { default: mermaid } = await import('mermaid')
+    const { loadMermaid } = await import('./mermaid')
+    const render = await loadMermaid()
+    const initialize = vi.mocked(mermaid.initialize)
+    initialize.mockClear()
+    await render('graph A', true)
+    await render('graph A', false)
+    expect(initialize.mock.calls.map(([c]) => c.themeVariables)).toEqual([
+      { treeView: { labelColor: expect.any(String), lineColor: expect.any(String) } },
+      undefined
+    ])
+  })
 })

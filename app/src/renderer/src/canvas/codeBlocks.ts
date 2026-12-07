@@ -5,14 +5,16 @@ export type Highlight = (code: string, lang: string) => Promise<string | null>
 /** 블록 순서마다 강조한 결과. 문서 하나의 본문에 하나씩 두어, 카드를 접었다 펴도 worker 에 다시 보내지 않는다. */
 export type HighlightCache = Map<number, Promise<string | null>>
 
-// mermaid 블록은 `drawDiagrams`(`diagrams.ts`)가 다이어그램으로 바꾸므로 강조하지 않는다.
-const BLOCKS = 'pre > code[class^="language-"]:not(.language-mermaid)'
+// mermaid 블록은 `drawDiagrams`(`diagrams.ts`)가, `svg` 블록은 `drawSvgBlocks`(`svgBlocks.ts`)가 그림으로 바꾸므로 강조하지
+// 않는다.
+const DRAWN = ['mermaid', 'svg']
+const BLOCKS = `pre > code[class^="language-"]:not(${DRAWN.map((l) => `.language-${l}`).join(', ')})`
 // `marked` 가 fence 의 언어를 `<code class="language-*">` 로 내고, sanitize 의 `uponSanitizeAttribute`
 // hook(`markdown.ts`)이 이 `class` 만 남긴다. 마크다운에 직접 쓴 `<code>` 는 `class` 앞에 다른 속성이 올 수 있다.
-const BLOCK = /<code\b[^>]*\bclass="language-(?!mermaid")/
+const BLOCK = new RegExp(`<code\\b[^>]*\\bclass="language-(?!(?:${DRAWN.join('|')})")`)
 
 /**
- * `renderPart` 가 낸 HTML 에 mermaid 가 아니면서 언어를 적은 코드 블록이 있는지 본다. false 면 호출하는 쪽은
+ * `renderPart` 가 낸 HTML 에 그림으로 바꾸지 않으면서 언어를 적은 코드 블록이 있는지 본다. false 면 호출하는 쪽은
  * `BlockHighlighter.scan` 을 부르지 않아도 된다.
  */
 export function hasCodeBlock(html: string): boolean {
@@ -21,7 +23,7 @@ export function hasCodeBlock(html: string): boolean {
 
 /**
  * 본문 요소 하나의 코드 블록을 화면에 들어올 때 fence 에 적은 언어로 강조한다. 강조를 받기 전에는 블록의 글자가 그대로
- * 보이고, 받으면 블록 안을 강조한 HTML 로 바꾼다. `run` 이 null 을 낸 블록, mermaid 블록, 안에 태그가 있는 블록은
+ * 보이고, 받으면 블록 안을 강조한 HTML 로 바꾼다. `run` 이 null 을 낸 블록, 그림으로 바꾸는 블록, 안에 태그가 있는 블록은
  * 그대로 둔다.
  *
  * 화면에 들어온 블록만 worker 에 맡긴다. 모든 블록을 맡기면 코드 블록이 많은 큰 문서에서 강조한 HTML 을 블록마다

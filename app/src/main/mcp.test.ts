@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
 import { describe, expect, it } from 'vitest'
 import { canvasPut } from './canvas'
@@ -101,6 +103,15 @@ describe('mcp.message', () => {
       message: { jsonrpc: '2.0', id: 4, result: { tools: [CANVAS_PUT_TOOL] } }
     })
     expect(CANVAS_PUT_TOOL.name).toBe('canvas_put')
+  })
+
+  it('canvas_put 설명이 가리키는 skill 이 앱 plugin 에 있다', () => {
+    const name = /the maru:([\w-]+) skill/.exec(CANVAS_PUT_TOOL.description)![1]
+    const skill = readFileSync(
+      join(__dirname, '../../resources/claude-plugin/skills', name, 'SKILL.md'),
+      'utf8'
+    )
+    expect(skill).toMatch(new RegExp(`^---\\nname: ${name}\\n`))
   })
 
   it('initialize 를 받지 않은 앱도 tools/list·tools/call 에 답한다', async () => {

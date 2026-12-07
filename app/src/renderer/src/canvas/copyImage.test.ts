@@ -24,6 +24,21 @@ describe('standaloneSvg', () => {
     expect(svg.style.width).toBe('500px')
     expect(svg.getAttribute('width')).toBe('100%')
   })
+
+  it('넘긴 스타일을 루트 SVG 에 더 적고, 빈 값은 적지 않는다', () => {
+    const host = document.body.appendChild(document.createElement('div'))
+    host.innerHTML =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 10" style="color: red"></svg>'
+    const out = new DOMParser().parseFromString(
+      standaloneSvg(
+        host.querySelector('svg')!,
+        { width: 20, height: 10 },
+        { '--accent': '#89b4fa', color: 'blue', 'font-family': '' }
+      ),
+      'image/svg+xml'
+    ).documentElement
+    expect(out.getAttribute('style')).toBe('color: blue; --accent: #89b4fa;')
+  })
 })
 
 describe('backgroundOf', () => {

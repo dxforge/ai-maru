@@ -41,9 +41,9 @@ export async function drawDiagrams(
       const claim = { dark, out: was?.out }
       drawn.set(pre, claim)
       const key = `${dark ? 'dark' : 'light'}:${i}`
+      const source = code.textContent ?? ''
       let diagram = cache.get(key)
       if (!diagram) {
-        const source = code.textContent ?? ''
         diagram = load()
           .then((render) => render(source, dark))
           .then(
@@ -57,12 +57,8 @@ export async function drawDiagrams(
       if (drawn.get(pre) !== claim || !el.isConnected) return
       let out: HTMLElement
       if ('svg' in d) {
-        out = diagramBox(d.svg, (claim.out && zooms.get(claim.out)) ?? { scale: 1 })
-      } else {
-        out = document.createElement('div')
-        out.className = 'diagram-error'
-        out.textContent = d.error
-      }
+        out = diagramBox(d.svg, source, (claim.out && zooms.get(claim.out)) ?? { scale: 1 })
+      } else out = diagramError(d.error)
       pre.hidden = 'svg' in d
       if (claim.out) claim.out.replaceWith(out)
       else pre.after(out)
@@ -71,30 +67,45 @@ export async function drawDiagrams(
   )
 }
 
-type Zoom = { scale: number; height?: number }
+export function zoomFrame(): { out: HTMLElement; view: HTMLElement } {
+  const out = document.createElement('div')
+  out.className = 'diagram zoom'
+  const view = document.createElement('div')
+  view.className = 'zoom-view'
+  out.append(view)
+  return { out, view }
+}
 
-// 다이어그램(`.diagram`)마다 지금 배율과 블록 높이다. 밝기가 바뀌어 다시 그린 다이어그램이 앞 배율과 블록 높이를 잇는 데 쓴다.
+export function diagramError(message: string): HTMLElement {
+  const out = document.createElement('div')
+  out.className = 'diagram-error'
+  out.textContent = message
+  return out
+}
+
+type Zoom = { scale: number; height?: number; showSource?: boolean }
+
+// 다이어그램(`.diagram`)마다 지금 배율과 블록 높이, 원문을 보이는지다. 밝기가 바뀌어 다시 그린 다이어그램이 이것을 잇는 데
+// 쓴다.
 const zooms = new WeakMap<Element, Zoom>()
 
 /**
  * SVG 를 mermaid 가 정한 크기로 담고 확대·축소(`attachZoom`)를 붙인 블록을 만든다. 블록 높이는 100% 일 때의 다이어그램
  * 높이로 고정한다. fit 을 눌렀으면 맞춘 다이어그램의 높이다.
  */
-function diagramBox(svg: string, { scale, height }: Zoom): HTMLElement {
-  const out = document.createElement('div')
-  out.className = 'diagram zoom'
-  const view = document.createElement('div')
-  view.className = 'zoom-view'
+function diagramBox(svg: string, source: string, { scale, height, showSource }: Zoom): HTMLElement {
+  const { out, view } = zoomFrame()
   view.innerHTML = svg
   dropTopLayer(view)
-  out.append(view)
   const graphic = view.querySelector('svg')
   const size = graphic && naturalSize(graphic)
   if (!graphic || !size) return out
   attachZoom(out, view, graphic, size, {
     scale,
     height,
-    changed: (s, h) => zooms.set(out, { scale: s ?? 1, height: h }),
+    source,
+    showSource,
+    changed: (s, h, showSource) => zooms.set(out, { scale: s ?? 1, height: h, showSource }),
     png: () => diagramPng(graphic, size, backgroundOf(out), devicePixelRatio)
   })
   return out

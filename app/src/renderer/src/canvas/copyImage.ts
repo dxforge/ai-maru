@@ -17,10 +17,11 @@ export async function diagramPng(
   svg: SVGSVGElement,
   size: { width: number; height: number },
   background: string,
-  dpr: number
+  dpr: number,
+  style: Record<string, string> = {}
 ): Promise<Blob> {
   const img = new Image()
-  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(standaloneSvg(svg, size))}`
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(standaloneSvg(svg, size, style))}`
   await img.decode()
   return canvasPng(Math.round(size.width * dpr), Math.round(size.height * dpr), (ctx) => {
     ctx.scale(dpr, dpr)
@@ -30,9 +31,14 @@ export async function diagramPng(
   })
 }
 
-export function standaloneSvg(svg: SVGSVGElement, size: { width: number; height: number }): string {
+export function standaloneSvg(
+  svg: SVGSVGElement,
+  size: { width: number; height: number },
+  style: Record<string, string> = {}
+): string {
   const copy = svg.cloneNode(true) as SVGSVGElement
   for (const p of ['width', 'height', 'max-width']) copy.style.removeProperty(p)
+  for (const [name, value] of Object.entries(style)) if (value) copy.style.setProperty(name, value)
   copy.setAttribute('width', String(size.width))
   copy.setAttribute('height', String(size.height))
   return new XMLSerializer().serializeToString(copy)

@@ -57,6 +57,20 @@ describe('uiColors', () => {
     expect(uiColors({ ...GHOSTTY, ansi }).error).toBe(ansi[9])
   })
 
+  it('차트 색 여섯도 상태 색과 같은 대비 기준으로 ANSI 1~6 번에서 고른다', () => {
+    const ansi = [...GHOSTTY.ansi]
+    ansi[2] = '#7a7a7a'
+    const ui = uiColors({ ...GHOSTTY, ansi })
+    expect([ui.red, ui.green, ui.yellow, ui.blue, ui.magenta, ui.cyan]).toEqual([
+      ansi[1],
+      ansi[10],
+      ansi[3],
+      ansi[4],
+      ansi[5],
+      ansi[6]
+    ])
+  })
+
   it('한 면 위에서만 3:1 이 안 되어도 bright 색을 쓴다', () => {
     const ui = uiColors(GHOSTTY)
     const ansi = [...GHOSTTY.ansi]

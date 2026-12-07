@@ -64,6 +64,7 @@ describe('hasCodeBlock', () => {
       true
     )
     expect(hasCodeBlock(html(fence('mermaid', 'flowchart LR')))).toBe(false)
+    expect(hasCodeBlock(html(fence('svg', '<svg></svg>')))).toBe(false)
     expect(hasCodeBlock(html(fence('', 'plain')))).toBe(false)
     expect(hasCodeBlock(html('inline `code` only'))).toBe(false)
   })
@@ -76,12 +77,13 @@ describe('hasCodeBlock', () => {
 })
 
 describe('BlockHighlighter', () => {
-  it('언어를 적은 블록을 화면에 들어올 때 그 언어로 강조하고, 언어가 없거나 모르는 블록과 mermaid 블록은 그대로 둔다', async () => {
+  it('언어를 적은 블록을 화면에 들어올 때 그 언어로 강조하고, 언어가 없거나 모르는 블록과 그림으로 바꾸는 블록은 그대로 둔다', async () => {
     const el = doc(
       [
         fence('js', 'const a = 1'),
         fence('', 'no language'),
         fence('mermaid', 'flowchart LR'),
+        fence('svg', '<svg></svg>'),
         fence('plain', 'unknown'),
         fence('rust', 'fn main() {}')
       ].join('\n\n')
@@ -95,7 +97,7 @@ describe('BlockHighlighter', () => {
     ])
     expect(run).not.toHaveBeenCalled()
     await show(...watched())
-    expect(langs(el)).toEqual(['js', null, null, null, 'rust'])
+    expect(langs(el)).toEqual(['js', null, null, null, null, 'rust'])
     expect(run.mock.calls).toEqual([
       ['const a = 1\n', 'js'],
       ['unknown\n', 'plain'],

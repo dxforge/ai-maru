@@ -181,7 +181,7 @@ describe('다이어그램 확대·축소', () => {
     await drawDiagrams(el, cache, false, load)
     const box = el.querySelector<HTMLElement>('.diagram')!
     const svg = box.querySelector<SVGElement>('svg')!
-    const [out, reset, into, fit, copy] = [
+    const [out, reset, into, fit, copy, source] = [
       ...box.querySelectorAll<HTMLButtonElement>('.zoom-bar button')
     ]
     const size = () => [svg.style.width, svg.style.height, reset!.textContent]
@@ -196,6 +196,7 @@ describe('다이어그램 확대·축소', () => {
       into: into!,
       fit: fit!,
       copy: copy!,
+      source: source!,
       size
     }
   }
@@ -205,17 +206,56 @@ describe('다이어그램 확대·축소', () => {
     return e
   }
 
-  it('mermaid 가 정한 크기로 넣고, 축소·배율·확대·fit·복사 버튼을 둔다', async () => {
-    const { svg, out, reset, into, fit, copy, size } = await drawn()
+  it('mermaid 가 정한 크기로 넣고, 축소·배율·확대·fit·복사·원문 버튼을 둔다', async () => {
+    const { svg, out, reset, into, fit, copy, source, size } = await drawn()
     expect(size()).toEqual(['200px', '100px', '100%'])
     expect(svg.style.maxWidth).toBe('none')
-    expect([out, reset, into, fit, copy].map((b) => b.getAttribute('aria-label'))).toEqual([
+    expect([out, reset, into, fit, copy, source].map((b) => b.getAttribute('aria-label'))).toEqual([
       'Zoom out',
       'Reset zoom',
       'Zoom in',
       'Fit',
-      'Copy image'
+      'Copy image',
+      'Show source'
     ])
+  })
+
+  it('원문 버튼을 누르면 그림 대신 mermaid 원문을 보이고, 그동안 ⌘+휠은 확대·축소하지 않으며, 다시 누르면 그림으로 돌아간다', async () => {
+    const { box, svg, source, size } = await drawn(block('graph A-->B'))
+    source.click()
+    expect(box.classList.contains('source')).toBe(true)
+    expect(source.getAttribute('aria-pressed')).toBe('true')
+    expect(box.querySelector('.zoom-view + pre.zoom-source > code')!.textContent).toBe(
+      'graph A-->B\n'
+    )
+    const meta = wheel(box.querySelector('pre.zoom-source')!, { deltaY: -100, metaKey: true })
+    expect(meta.defaultPrevented).toBe(false)
+    expect(size()).toEqual(['200px', '100px', '100%'])
+    source.click()
+    expect(box.classList.contains('source')).toBe(false)
+    expect(source.getAttribute('aria-pressed')).toBe('false')
+    expect(box.querySelector('pre')).toBeNull()
+    wheel(svg, { deltaY: -WHEEL_SPAN * Math.log(2), metaKey: true })
+    expect(size()).toEqual(['400px', '200px', '200%'])
+  })
+
+  it('원문 블록은 다시 그릴 mermaid 블록으로 세지 않는다', async () => {
+    const { el, cache, load, source } = await drawn()
+    source.click()
+    await drawDiagrams(el, cache, true, load)
+    expect(el.querySelectorAll('.diagram')).toHaveLength(1)
+    expect(load).toHaveBeenCalledTimes(2)
+  })
+
+  it('밝기가 바뀌어 다시 그려도 원문을 보이던 다이어그램은 원문을 잇고, 다시 누르면 그 밝기의 그림이다', async () => {
+    const { el, cache, load, source } = await drawn()
+    source.click()
+    await drawDiagrams(el, cache, true, load)
+    const box = el.querySelector<HTMLElement>('.diagram')!
+    expect(box.classList.contains('source')).toBe(true)
+    expect(box.querySelector('pre.zoom-source')).not.toBeNull()
+    box.querySelector<HTMLButtonElement>('[aria-label="Show source"]')!.click()
+    expect(box.querySelector('.zoom-view > svg')!.getAttribute('data-dark')).toBe('true')
   })
 
   it('버튼으로 한 단계씩 확대·축소하고, 배율 버튼은 100% 로 되돌린다', async () => {
