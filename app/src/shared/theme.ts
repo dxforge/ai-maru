@@ -179,7 +179,14 @@ export function uiColors(theme: TerminalTheme) {
     working: status(4),
     waiting: status(3),
     error: status(1),
-    accent: ansi[4]
+    accent: ansi[4],
+    // Canvas 의 `svg` 블록이 차트·도형을 칠하는 색이다(`svgBlocks.ts` 의 `THEME_VARS`).
+    red: status(1),
+    green: status(2),
+    yellow: status(3),
+    blue: status(4),
+    magenta: status(5),
+    cyan: status(6)
   }
 }
 

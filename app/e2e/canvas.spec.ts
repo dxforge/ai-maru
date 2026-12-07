@@ -289,6 +289,182 @@ test('앱 테마의 밝기가 바뀌면 떠 있는 다이어그램을 그 밝기
   })
 })
 
+test('svg 블록은 블록마다 가둬 그려 블록 안 스타일이 앱에 새지 않고 테마 색 변수를 따르며, 카드 너비에 맞춰 확대·축소 상자에 보이고, 원문 버튼으로 원문과 그림을 오간다', async ({
+  launch,
+  dataDir
+}) => {
+  const { app, page } = await launch()
+  const csp: string[] = []
+  // 이벤트 속성은 sanitize 가 지우기 전, `DOMPurify` 가 문서의 CSP 를 물려받은 `DOMParser` 로 읽을 때 막혔다는 보고를 남긴다.
+  // 실행되지 않으므로 그 보고는 빼고, 블록의 스타일·이미지가 막힌 보고가 없는지만 본다.
+  page.on('console', (m) => {
+    const text = m.text()
+    if (
+      text.includes('Content Security Policy') &&
+      !text.startsWith('Executing inline event handler')
+    )
+      csp.push(text)
+  })
+  const RED = 'rgb(255, 0, 0)'
+  const source =
+    '<svg viewBox="0 0 3000 300"><style>h1, p, .title { color: red !important }</style>' +
+    '<rect class="box" width="3000" height="300" style="fill: var(--accent)"/>' +
+    '<image href="x" onerror="window.leaked = 1"/><script>window.leaked = 1</script>' +
+    '<a class="out" href="https://example.com/rich"><text x="10" y="150">out</text></a>' +
+    '<marker id="head"/><rect id="body"/></svg>'
+  const fixed =
+    '<svg viewBox="0 0 10 10"><style>svg { position: fixed; inset: 0 }</style><rect width="10" height="10"/></svg>'
+  const own =
+    '<svg viewBox="0 0 10 10"><style>svg { fill: rgb(0, 128, 0) }</style><rect width="10" height="10"/></svg>'
+  const nested =
+    '<svg viewBox="0 0 10 10"><g fill="red"><svg width="10" height="10"><rect width="10" height="10"/></svg></g></svg>'
+  await putCanvas(app, { id: 'b', kind: 'markdown', text: '# Other\n\nplain', title: 'B' })
+  await putCanvas(app, {
+    id: 'a',
+    kind: 'markdown',
+    text: [
+      '# Rich',
+      ...[source, fixed, own, nested].map((s) => '```svg\n' + s + '\n```'),
+      'after'
+    ].join('\n\n'),
+    title: 'A'
+  })
+  const doc = card(page, 'a').locator('.markdown')
+  const box = doc.locator('.svg-block').first()
+  const rect = box.locator('rect.box')
+  await expect(rect).toBeVisible()
+  await expect(doc.locator('pre')).toHaveCount(4)
+  for (const pre of await doc.locator('pre').all()) await expect(pre).toBeHidden()
+
+  await test.step('블록마다 shadow root 에 담겨 블록 안 스타일이 앱의 제목·글·다른 문서에 걸리지 않는다', async () => {
+    const hosts = await doc.evaluate((el) =>
+      [...el.querySelectorAll('.svg-block .zoom-view > div')].map((h) => Boolean(h.shadowRoot))
+    )
+    expect(hosts).toEqual([true, true, true, true])
+    for (const el of [
+      doc.locator('h1'),
+      doc.locator('p', { hasText: 'after' }),
+      card(page, 'b').locator('h1')
+    ])
+      expect(await el.evaluate((e) => getComputedStyle(e).color)).not.toBe(RED)
+    expect(
+      await titles(page)
+        .first()
+        .evaluate((e) => getComputedStyle(e).color)
+    ).not.toBe(RED)
+  })
+
+  await test.step('스크립트와 이벤트 속성은 돌지 않고, position: fixed 는 블록 밖을 덮지 않는다', async () => {
+    expect(await page.evaluate(() => (window as { leaked?: number }).leaked)).toBeUndefined()
+    // 블록 안 `id` 는 shadow tree 에 있어 `document` 의 속성을 덮지 않는다.
+    expect(
+      await page.evaluate(() => [document.head.nodeName, document.body.nodeName, 'body' in window])
+    ).toEqual(['HEAD', 'BODY', false])
+    // `inset: 0` 인 고정 크기 그림은 담는 상자의 가운데에 놓인다. 블록이 가두지 못하면 창 가운데에 놓인다.
+    // 카드 너비가 바뀌는 중일 수 있어 두 상자를 한 번에 잰다.
+    const centers = await doc
+      .locator('.svg-block .zoom-view')
+      .nth(1)
+      .evaluate((el) =>
+        [el, el.firstElementChild!.shadowRoot!.querySelector('svg')!].map((e) => {
+          const r = e.getBoundingClientRect()
+          return [r.x + r.width / 2, r.y + r.height / 2]
+        })
+      )
+    expect(centers[1][0]).toBeCloseTo(centers[0][0], 0)
+    expect(centers[1][1]).toBeCloseTo(centers[0][1], 0)
+    expect(csp).toEqual([])
+  })
+
+  await test.step('viewBox 비율대로 카드 너비에 맞춰 줄고, 포인터를 올리면 확대·축소 버튼이 보인다', async () => {
+    // 문서가 그려지는 동안 카드 너비가 바뀌므로, 두 너비를 한 번에 재어 같아질 때까지 기다린다.
+    const widths = () =>
+      box.evaluate((el) => {
+        const host = el.querySelector('.zoom-view > div')!
+        const shown = host.shadowRoot!.querySelector('rect')!.getBoundingClientRect()
+        return [
+          el.querySelector('.zoom-view')!.clientWidth,
+          shown.width,
+          shown.width / shown.height
+        ]
+      })
+    await expect
+      .poll(async () => {
+        const [view, width] = await widths()
+        return Math.abs(view - width) < 1
+      })
+      .toBe(true)
+    expect((await widths())[2]).toBeCloseTo(10, 1)
+    await box.hover()
+    await expect(box.locator('.zoom-bar')).toBeVisible()
+  })
+
+  await test.step('블록 안 색 변수는 앱 테마를 따라, 테마를 바꾸면 그 색으로 바뀐다', async () => {
+    const color = (name: string) =>
+      page.evaluate((name) => {
+        const probe = document.createElement('i')
+        probe.style.color = getComputedStyle(document.documentElement).getPropertyValue(name)
+        document.body.append(probe)
+        const c = getComputedStyle(probe).color
+        probe.remove()
+        return c
+      }, name)
+    const accent = () => color('--accent')
+    const fill = () => rect.evaluate((e) => getComputedStyle(e).fill)
+    // `fill` 을 적지 않은 도형은 글자색으로 칠하고, 블록 안 `<style>` 이 루트 `svg` 에 준 `fill` 은 그 기본값을 이긴다.
+    const fills = () =>
+      doc.evaluate((el) =>
+        // 포인터를 올린 블록의 `.zoom-view` 에는 스크롤바 요소도 붙는다.
+        [...el.querySelectorAll('.svg-block .zoom-view > div')]
+          .flatMap((h) => h.shadowRoot ?? [])
+          .slice(1)
+          .map((root) => getComputedStyle(root.querySelector('rect')!).fill)
+      )
+    expect(await fills()).toEqual([await color('--fg'), 'rgb(0, 128, 0)', RED])
+    const dark = await accent()
+    expect(await fill()).toBe(dark)
+    writeConfig(dataDir, '[terminal]\ntheme = "Catppuccin Latte"\n')
+    await expect.poll(accent).not.toBe(dark)
+    expect(await fill()).toBe(await accent())
+  })
+
+  await test.step('원문 버튼을 누르면 그림 대신 원문이 보이고 확대·축소 버튼은 숨으며, 다시 누르면 그림으로 돌아간다', async () => {
+    const toggle = box.getByRole('button', { name: 'Show source' })
+    const code = box.locator('pre.zoom-source')
+    await box.hover()
+    await toggle.click()
+    await expect(code).toBeVisible()
+    await expect(code).toHaveText(source)
+    await expect(rect).toBeHidden()
+    await expect(box.getByRole('button', { name: 'Zoom in' })).toBeHidden()
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    await toggle.click()
+    await expect(rect).toBeVisible()
+    await expect(code).toHaveCount(0)
+    await expect(box.getByRole('button', { name: 'Zoom in' })).toBeVisible()
+  })
+
+  await test.step('블록 안 링크를 누르면 창은 그대로이고 그 주소를 바깥에서 연다', async () => {
+    await app.evaluate(({ shell }) => {
+      const opened: string[] = []
+      ;(globalThis as { opened?: string[] }).opened = opened
+      shell.openExternal = async (url: string) => void opened.push(url)
+    })
+    const url = page.url()
+    // `will-navigate` 가 navigation 을 막은 뒤에는 playwright 의 locator 가 멈추므로, 클릭은 페이지 안에서 보낸다.
+    await page.evaluate(() =>
+      document
+        .querySelector('.svg-block .zoom-view > div')!
+        .shadowRoot!.querySelector('a.out')!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    )
+    await expect
+      .poll(() => app.evaluate(() => (globalThis as { opened?: string[] }).opened))
+      .toEqual(['https://example.com/rich'])
+    expect(page.url()).toBe(url)
+  })
+})
+
 test('문서가 들어오거나 패널의 버튼을 눌러도 키 입력은 터미널로 간다', async ({ launch }) => {
   const { app, page } = await launch()
   let n = 0

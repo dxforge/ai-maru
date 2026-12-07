@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, useTemplateRef, watch } from 'vue'
 import { BlockHighlighter, hasCodeBlock } from '../canvas/codeBlocks'
 import { drawDiagrams, hasDiagram } from '../canvas/diagrams'
 import { fillBody } from '../canvas/fill'
+import { drawSvgBlocks, hasSvgBlock } from '../canvas/svgBlocks'
 import { isFootnoteId } from '../canvas/footnotes'
 import { zoomImage } from '../canvas/zoomBox'
 import { loadMermaid } from '../canvas/mermaid'
@@ -55,6 +56,7 @@ watch(
 
 function added(html: string): void {
   if (hasDiagram(html)) draw()
+  if (hasSvgBlock(html) && root.value) drawSvgBlocks(root.value)
   if (hasCodeBlock(html)) blocks?.scan()
   if (waiting) jumpTo(waiting)
 }
@@ -339,6 +341,20 @@ onBeforeUnmount(reset)
   background: var(--hover);
 }
 
+.zoomable :deep(.zoom-controls) {
+  display: contents;
+}
+
+/* 원문을 보이는 동안(`attachZoom` 의 원문 버튼)은 그림과 확대·축소 버튼을 숨긴다. */
+.zoomable :deep(.zoom.source > .zoom-view),
+.zoomable :deep(.zoom.source .zoom-controls) {
+  display: none;
+}
+
+.zoomable :deep(.zoom-bar button[aria-pressed='true']) {
+  color: var(--accent);
+}
+
 .zoomable :deep(.zoom-sep) {
   width: 1px;
   background: var(--line);
@@ -348,6 +364,13 @@ onBeforeUnmount(reset)
   width: auto;
   min-width: 36px;
   padding: 0 var(--space-2);
+}
+
+/* `svg` 블록(`svgBlocks.ts`) 안 `<style>` 이 루트 `svg` 에 `position: fixed` 를 주어도 블록 밖 앱 화면을 덮지 않게 한다.
+   `contain: layout paint` 로 이 요소가 containing block 이 되고, 밖으로 나간 부분은 그리지 않는다. 블록 안 스타일은 shadow
+   root 밖인 이 요소를 바꾸지 못한다. */
+.markdown :deep(.svg-block .zoom-view) {
+  contain: layout paint;
 }
 
 .markdown :deep(.diagram-error) {

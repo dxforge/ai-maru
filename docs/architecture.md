@@ -69,7 +69,7 @@ flowchart LR
 | [`cell-and-window-requests.md`](contracts/cell-and-window-requests.md) | pty 의 cell, 창에 보내는 pane·cell 요청, job 표, 닫기 확인 |
 | [`pty-state.md`](contracts/pty-state.md) | pty 상태와 알림의 구독, `pane list`·`pty list`, 프로그램 상태 레코드 |
 | [`versions-and-persistence.md`](contracts/versions-and-persistence.md) | 프로토콜 버전, `state.json` 의 표와 형식, 재시작 |
-| [`claude-integration.md`](contracts/claude-integration.md) | claude shim, `maru mcp` 중계 |
+| [`claude-integration.md`](contracts/claude-integration.md) | claude shim, `maru mcp` 중계, Canvas 마크다운의 그림 블록을 알려 주는 skill |
 | [`terminal-grid-and-replay.md`](contracts/terminal-grid-and-replay.md) | 글자 칸 격자, 글자 폭, attach 크기와 재동기화 |
 | [`room.md`](contracts/room.md) | `maru room` 의 방 파일, 스키마 버전, 참여자와 주소, 새 기록의 알림, 쓰기 규칙과 exit code, 출력 형식 |
 

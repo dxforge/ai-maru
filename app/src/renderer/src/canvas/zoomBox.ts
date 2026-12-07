@@ -1,4 +1,4 @@
-import { Check, Copy, Maximize } from '@lucide/vue'
+import { Check, CodeXml, Copy, Maximize } from '@lucide/vue'
 import { h, render, type Component } from 'vue'
 import { listenWindowPointer } from '../windowPointer'
 import { copyPng, imagePng } from './copyImage'
@@ -11,7 +11,10 @@ export type ZoomOptions = {
   scale: Scale
   /** 맞춤이 아닌 배율에서 고정할 블록 높이. 없으면 100% 일 때 높이다. */
   height?: number
-  changed?: (scale: Scale, height: number | undefined) => void
+  /** 그림의 원문. 있으면 그림 대신 원문을 코드로 보이는 버튼을 붙인다. */
+  source?: string
+  showSource?: boolean
+  changed?: (scale: Scale, height: number | undefined, showSource: boolean) => void
   /** 클립보드에 실을 그림의 PNG 를 만든다. 복사 버튼이 부른다. */
   png: () => Promise<Blob>
 }
@@ -22,24 +25,31 @@ export const COPIED_MS = 1500
  * `out` 블록에 확대·축소·fit·복사 버튼과 ⌘+휠·핀치 확대·축소를 붙인다. `view` 는 `content` 를 담고 넘치면 스크롤하는
  * 요소다. `size` 는 100% 일 때 `content` 의 크기다. 배율 표시는 이 크기에 대한 비율이다. 배율 버튼은 100% 로 간다. 맞춤이
  * 아닌 배율에서는 `view` 의 높이를 고정하므로 확대·축소해도 아래 글이 밀리지 않는다. 고정하는 높이는 맞춤에서 벗어났으면
- * 벗어나기 직전 높이, fit 을 눌렀으면 맞춘 그림의 높이, 그 밖에는 `height` 다.
+ * 벗어나기 직전 높이, fit 을 눌렀으면 맞춘 그림의 높이, 그 밖에는 `height` 다. `source` 를 주면 원문 버튼이 그림과 원문을
+ * 번갈아 보인다. 원문을 보이는 동안 `out` 에 `source` class 를 붙이고, 호출하는 쪽 CSS 가 이 class 로 그림과 확대·축소
+ * 버튼을 숨긴다. 그동안 ⌘+휠·핀치로는 확대하지 않는다.
  */
 export function attachZoom(
   out: HTMLElement,
   view: HTMLElement,
   content: HTMLElement | SVGElement,
   size: { width: number; height: number },
-  { scale, height, changed, png }: ZoomOptions
+  { scale, height, source, showSource = false, changed, png }: ZoomOptions
 ): void {
   const bar = document.createElement('div')
   bar.className = 'zoom-bar'
   // Canvas 의 다른 버튼처럼 눌러도 터미널 등 포커스를 가진 요소를 blur 하지 않는다.
   bar.addEventListener('mousedown', (e) => e.preventDefault())
+  // 원문을 보이는 동안 `CanvasDoc.vue` 의 CSS 가 숨기는 버튼들이다.
+  const controls = document.createElement('span')
+  controls.className = 'zoom-controls'
+  bar.append(controls)
   const button = (
     label: string,
     click: () => void,
     face: string | Component,
-    className = 'icon-button'
+    className = 'icon-button',
+    parent: HTMLElement = controls
   ): HTMLButtonElement => {
     const b = document.createElement('button')
     b.type = 'button'
@@ -48,16 +58,51 @@ export function attachZoom(
     else render(h(face), b)
     b.setAttribute('aria-label', label)
     b.addEventListener('click', click)
-    bar.append(b)
+    parent.append(b)
     return b
   }
   button('Zoom out', () => zoomTo(stepZoom(current(), -1)), '−')
   const reset = button('Reset zoom', () => zoomTo(1), '', 'icon-button zoom-reset')
   button('Zoom in', () => zoomTo(stepZoom(current(), 1)), '+')
-  bar.append(Object.assign(document.createElement('span'), { className: 'zoom-sep' }))
+  const sep = (): HTMLSpanElement =>
+    Object.assign(document.createElement('span'), { className: 'zoom-sep' })
+  controls.append(sep())
   button('Fit', () => fit(), Maximize)
   const copyButton = button('Copy image', () => void copied(), Copy)
   out.append(bar)
+
+  if (source !== undefined) {
+    controls.append(sep())
+    // 원문을 보이는 동안에도 누를 수 있게 `controls` 밖에 둔다.
+    const toggle = button(
+      'Show source',
+      () => {
+        showCode(!showSource)
+        relabel()
+      },
+      CodeXml,
+      'icon-button',
+      bar
+    )
+    let code: HTMLPreElement | undefined
+    const showCode = (on: boolean): void => {
+      showSource = on
+      out.classList.toggle('source', on)
+      toggle.setAttribute('aria-pressed', String(on))
+      code?.remove()
+      code = undefined
+      if (on) {
+        code = document.createElement('pre')
+        code.className = 'zoom-source'
+        // 원문 `code` 에는 언어 class 를 달지 않는다. `drawDiagrams`·`drawSvgBlocks`·`BlockHighlighter` 가 이 블록을 다시
+        // 그림·강조 대상으로 잡지 않게 하기 위해서다.
+        code.append(Object.assign(document.createElement('code'), { textContent: source }))
+        view.after(code)
+      }
+      changed?.(scale, height, on)
+    }
+    showCode(showSource)
+  }
 
   let shown: ReturnType<typeof setTimeout> | undefined
   const copied = async (): Promise<void> => {
@@ -103,7 +148,7 @@ export function attachZoom(
       view.style.height = `${height}px`
     }
     reset.textContent = zoomLabel(current())
-    changed?.(scale, height)
+    changed?.(scale, height, showSource)
   }
   // `at` 에 있던 그림의 점을 그 자리에 둔다. 버튼은 블록에 보이는 영역의 가운데를 쓴다.
   const zoomTo = (next: Scale, at?: { x: number; y: number }): void => {
@@ -122,14 +167,16 @@ export function attachZoom(
     view.scrollTop += by.y
     markPannable(view, content)
   }
-  // 카드 너비가 바뀌면 맞춤의 배율도 바뀌므로, 포인터가 블록에 들어올 때 배율 표시를 다시 쓴다.
-  out.addEventListener('pointerenter', () => {
-    if (scale === null) reset.textContent = zoomLabel(current())
-  })
+  // 카드 너비가 바뀌면 맞춤의 배율도 바뀌므로, 포인터가 블록에 들어올 때와 원문에서 그림으로 돌아올 때 배율 표시를 다시
+  // 쓴다. 원문을 보이는 동안은 그림이 숨어 너비가 0 이므로 쓰지 않는다.
+  const relabel = (): void => {
+    if (scale === null && !showSource) reset.textContent = zoomLabel(current())
+  }
+  out.addEventListener('pointerenter', relabel)
   out.addEventListener(
     'wheel',
     (e) => {
-      if (!e.ctrlKey && !e.metaKey) return
+      if ((!e.ctrlKey && !e.metaKey) || showSource) return
       e.preventDefault()
       // 핀치는 `ctrlKey` 만 켜진 wheel 로 온다.
       const span = e.metaKey ? WHEEL_SPAN : PINCH_SPAN

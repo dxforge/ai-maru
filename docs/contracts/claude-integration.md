@@ -51,3 +51,11 @@ claude 는 `maru mcp` 를 띄울 때 한 번만 `initialize` 를 보낸다. 앱�
 - 코드: `mcp.ts` 의 `mcpHandlers` ↔ `main.rs` 의 `relay`·`connect_waiting`
 - 바꾸면: 앱이 `initialize` 를 받은 세션만 받게 하면 앱을 재시작한 뒤 claude 의 도구 호출이 모두 실패한다.
 - 테스트: `mcp.rs` › `waits_for_a_stale_socket_to_be_replaced_by_a_new_app`, `mcp.test.ts` › 「initialize 를 받지 않은 앱도 tools/list·tools/call 에 답한다」
+
+## Canvas 마크다운의 그림 블록은 plugin 의 `canvas-markdown` skill 이 알려 준다
+
+Canvas 마크다운은 펜스 블록 `mermaid`·`svg` 를 코드 대신 그림으로 그린다. `canvas_put` 의 도구 설명은 이 두 블록과 skill 이름 `maru:canvas-markdown` 만 적고, 쓰는 법은 plugin 의 skill 이 적는다. 도구 설명은 도구를 불러올 때마다 함께 읽히기 때문이다. skill 은 블록마다 쓰는 곳과 크기, `svg` 블록 안에서 쓰는 테마 색 변수, 지우는 태그·속성, 그려지는 mermaid 종류와 문법 주의를 적는다. 테마 색 변수의 이름은 `svgBlocks.ts` 의 `THEME_VARS` 다. `svg` 블록 안에서는 앱 루트의 `uiColors` 변수가 상속된다. `--bg`·`--surface` 는 블록의 기본 스타일(`SVG_BASE`)이 `--ground`·`--raised` 로 정한다.
+
+- 코드: `app/resources/claude-plugin/skills/canvas-markdown/SKILL.md` ↔ `mcp.ts` 의 `CANVAS_PUT_TOOL` ↔ `svgBlocks.ts` 의 `THEME_VARS`·`CONFIG` ↔ `theme.ts` 의 `uiColors`
+- 바꾸면: 변수 이름이나 지우는 태그를 바꾸면 skill 도 함께 고친다. skill 이 적은 변수가 블록에 없으면 claude 가 칠한 색이 빠진다. skill 디렉토리 이름을 바꾸면 도구 설명도 고친다.
+- 테스트: `mcp.test.ts` › 「canvas_put 설명이 가리키는 skill 이 앱 plugin 에 있다」, `svgBlocks.test.ts` › 「블록에 주는 테마 색 변수를 모두 적는다」, 「블록 안에 테마 색 변수를 준다」
