@@ -22,9 +22,9 @@ renderer 는 pane 을 지울 때마다 kill 을 보낸다. pty 가 스스로 끝
 
 ## 창이 준비되기 전에 온 요청은 쌓는다
 
-CLI 서버는 앱이 뜨자마자 요청을 받는다. renderer 가 리스너(`onPaneNew`·`onCanvasPut` 등)를 달기 전에 보낸 IPC 는 버려지므로, main 은 renderer 가 `pane:ready` 를 보낼 때까지 pane 요청과 Canvas 문서를 쌓았다가 온 순서대로 넘긴다. 창이 새 문서로 바뀌거나(`did-navigate`) renderer 가 죽으면(`render-process-gone`) 다시 쌓는다.
+CLI 서버는 앱이 뜨자마자 요청을 받는다. renderer 가 리스너(`onPaneNew`·`onCanvasPut` 등)를 달기 전에 보낸 IPC 는 버려지므로, main 은 renderer 가 `pane:ready` 를 보낼 때까지 pane 요청과 Canvas 요청(문서와 list·get)을 쌓았다가 온 순서대로 넘긴다. 창이 새 문서로 바뀌거나(`did-navigate`) renderer 가 죽으면(`render-process-gone`) 다시 쌓는다.
 
-- 코드: `window-ready.ts` 의 `createWindowReady`, `pane.ts` 의 `request`, `canvas.ts` 의 `putCanvas`, `index.ts` 의 `pane:ready`·`forgetDocument` ↔ `App.vue` 의 리스너 등록·`paneReady`
+- 코드: `window-ready.ts` 의 `createWindowReady`, `pane.ts` 의 `request`, `canvas.ts` 의 `putCanvas`·`createCanvasRequests`, `index.ts` 의 `pane:ready`·`forgetDocument` ↔ `App.vue` 의 리스너 등록·`paneReady`
 - 바꾸면: main 이 준비를 기다리지 않으면 재시작 직후 남은 pty 가 부른 `maru pane new` 가 사라진다.
 - 테스트: `window-ready.test.ts` › 「준비되기 전에 온 것은 쌓았다가 준비되면 온 순서대로 한 번씩 부른다」, `pane.test.ts` › 「새 문서로 바뀌면 다시 준비될 때까지 쌓는다」, `app/e2e/restart.spec.ts` › 「재시작 직후 남은 pty 가 곧바로 부른 maru pane new 는 그 pane 을 나눈다」, `app/e2e/renderer-gone.spec.ts` › 「renderer 가 죽어 대화창을 기다리는 동안 온 maru canvas put 은 죽은 창에 넘기지 않고 실패로 답한다」
 
@@ -40,17 +40,17 @@ renderer 는 화면을 되살린 다음 tick 에 `pane:ready` 를 보낸다. 그
 
 `cell.new` 는 부른 pty 의 cell 과 `after`·`before` 의 cell 을, Canvas 문서는 보낸 pty 의 cell(`ownerOf`)을 창에 넘길 때 찾는다. 쌓인 동안에는 아직 `pty:open` 이 닿지 않았을 수 있기 때문이다.
 
-- 코드: `pane.ts` 의 `request`(인자를 함수로 받아 넘길 때 부름)·`cell.new`, `canvas.ts` 의 `ownerOf`·`putCanvas` ↔ `index.ts` 의 `cellOf` → `job.ts` 의 `cellOf`(`pty-cells.ts` 의 `cellOf`, 없으면 job 표의 cell)
+- 코드: `pane.ts` 의 `request`(인자를 함수로 받아 넘길 때 부름)·`cell.new`, `canvas.ts` 의 `ownerOf`·`putCanvas`·`createCanvasRequests`(list·get 의 기본 cell 도 넘길 때 찾는다) ↔ `index.ts` 의 `cellOf` → `job.ts` 의 `cellOf`(`pty-cells.ts` 의 `cellOf`, 없으면 job 표의 cell)
 - 바꾸면: 받을 때 찾으면 main 이 cell 을 모른다. `--before`·`--after` 없는 `maru cell new` 는 새 cell 을 새 workspace 로 목록 끝에 놓는다(`store.ts` 의 `openCellFrom`). `--before`·`--after` 가 있으면 main 이 가리킨 pty 의 cell 을 몰라 창에 넘기지 않고 `invalid_params` 로 거절한다. 터미널이 mount 때 pty 를 열지 않게 바뀌어도 같다.
 - 테스트: `pane.test.ts` › 「cell 은 쌓을 때가 아니라 넘길 때 정한다」, 「가리킨 cell 도 쌓을 때가 아니라 넘길 때 정한다」, `canvas.test.ts` › 「보낸 pty 의 cell 은 창이 준비된 뒤에 찾는다」, `app/e2e/restart.spec.ts` › 「재시작 직후 남은 pty 가 곧바로 부른 maru cell new --before 는 가리킨 cell 앞에 띄운다」
 
 ## 창과 pty 를 기다리는 상한은 `maru` 의 상한보다 짧다
 
-main 은 창에 넘길 pane 요청을 쌓인 시간까지 넣어 `WINDOW_WAIT_MS` 안에 답하지 못하면, Canvas 문서는 그 안에 넘기지 못하면 실패로 답한다. `maru job read`·`maru job send`·`maru pty read`·`maru pty send` 가 pty 를 기다리는 상한(`JOB_REPLY_MS`, `index.ts` 의 `capturePtyText`·`pastePtyText`)도 같다. `maru job new` 는 시작 폴더를 확인한 뒤, job 을 띄우는 시간 제한(`JOB_SPAWN_TIMEOUT_MS`)과 그 뒤 SIGKILL 까지 기다리는 시간(`JOB_KILL_TIMEOUT_MS`)을 더한 시간 안에 답한다. 시작 폴더 확인(`startDir`)에는 시간 제한이 없다. `maru` 가 `TIMEOUT` 이 지나면 시간 초과로 끝나므로, main 의 오류가 그 안에 닿아야 한다.
+main 은 창에 넘길 pane 요청을 쌓인 시간까지 넣어 `WINDOW_WAIT_MS` 안에 답하지 못하면 실패로 답한다. Canvas 요청도 쌓인 시간까지 넣어 그 안에 창에 넘기지 못하면 실패로 답한다. 넘긴 뒤 그 안에 답이 없으면 `canvas.put` 은 블록 검사가 끝나지 않았다는 답(`unchecked`)으로, `canvas.list`·`canvas.get` 은 실패로 답한다. 링크와 붙여넣기로 넣는 문서(`putCanvas`)는 넘기기만 하고 답을 기다리지 않는다. `maru job read`·`maru job send`·`maru pty read`·`maru pty send` 가 pty 를 기다리는 상한(`JOB_REPLY_MS`, `index.ts` 의 `capturePtyText`·`pastePtyText`)도 같다. `maru job new` 는 시작 폴더를 확인한 뒤, job 을 띄우는 시간 제한(`JOB_SPAWN_TIMEOUT_MS`)과 그 뒤 SIGKILL 까지 기다리는 시간(`JOB_KILL_TIMEOUT_MS`)을 더한 시간 안에 답한다. 시작 폴더 확인(`startDir`)에는 시간 제한이 없다. `maru` 가 `TIMEOUT` 이 지나면 시간 초과로 끝나므로, main 의 오류가 그 안에 닿아야 한다.
 
 - 코드: `window-ready.ts` 의 `WINDOW_WAIT_MS`, `job.ts` 의 `JOB_REPLY_MS`, `pty.ts` 의 `JOB_SPAWN_TIMEOUT_MS`·`JOB_KILL_TIMEOUT_MS` ↔ `core/crates/maru/src/main.rs` 의 `TIMEOUT`
 - 바꾸면: main 의 상한이 `TIMEOUT` 보다 길면, `maru` 는 이유 없는 시간 초과로 끝나고 main 은 그 뒤에 요청을 처리한다.
-- 테스트: `pane.test.ts` › 「기다리는 시간도 시간 초과에 들고, 시간 초과한 요청은 준비돼도 넘기지 않으며 취소도 보내지 않는다」, `canvas.test.ts` › 「기다리는 시간을 넘기면 실패하고, 그 뒤 준비돼도 보내지 않는다」, `timeouts.test.ts` › 「maru 의 TIMEOUT 보다 짧아 main 의 오류가 maru 에 닿는다」(`core/crates/maru/src/main.rs` 를 읽는다)
+- 테스트: `pane.test.ts` › 「기다리는 시간도 시간 초과에 들고, 시간 초과한 요청은 준비돼도 넘기지 않으며 취소도 보내지 않는다」, `canvas.test.ts` › 「기다리는 시간을 넘기면 실패하고, 그 뒤 준비돼도 보내지 않는다」, 「마감은 요청 시작부터 하나다 — 창을 기다린 시간도 든다」, `timeouts.test.ts` › 「maru 의 TIMEOUT 보다 짧아 main 의 오류가 maru 에 닿는다」(`core/crates/maru/src/main.rs` 를 읽는다)
 
 ## 시간 초과한 pane 요청은 창이 취소한다
 
@@ -83,6 +83,14 @@ main 은 Canvas 문서에 보낸 pty 와 그 cell id(`CanvasOwner`)만 붙이고
 - 코드: `canvas.ts` 의 `ownerOf` ↔ `shared/canvas.ts` 의 `CanvasOwner` ↔ `renderer/src/canvas/store.ts` 의 `CellName`
 - 바꾸면: main 이 workspace 를 붙이면 cell 을 옮긴 뒤의 문서 이름이 옛 workspace 를 따른다.
 - 테스트: `canvas.test.ts` › 「pty 의 cell 을 찾지 못하면 pty 만 붙인다」, `canvas/store.test.ts` › 「문서에 보낸 pty 와 cell 을 붙이고, 소속이 없으면 붙이지 않는다」
+
+## Canvas 문서는 renderer 가 갖고, list·get 은 다른 cell 의 문서도 읽는다
+
+main 에는 Canvas 문서 목록이 없다. `canvas.list`·`canvas.get` 은 창에 넘겨 renderer 가 답한다. 문서의 키는 넣을 때처럼 `[cell, id]` 이고, list·get 은 부른 pty 의 cell 밖의 문서도 `cell` 인자로 읽는다. 인자가 없으면 부른 pty 의 cell 을 넘길 때 찾고, 못 찾으면 list 는 모든 cell, get 은 모든 cell 에서 id 를 찾는다. get 이 여러 cell 에서 찾으면 고르지 않고 그 cell id 들로 거절한다. cell 이 없는 문서(넣을 때 main 이 cell 을 찾지 못한 문서)는 `cell` 인자 `-` 로 고른다. renderer 는 hold 중이라 목록에 아직 넣지 않은 문서와 강조를 기다리는 코드 문서도 넣을 때와 같은 규칙으로 겹쳐 답한다. 닫힌 cell 의 문서도 renderer 가 들고 있는 동안은 든다. 모르는 cell 은 `no_cell`, 없는 문서는 `no_doc`, 여러 cell 에 있는 id 는 `ambiguous` 로 답하고 main 은 이것을 `invalid_params` 로 돌려준다.
+
+- 코드: `canvas.ts` 의 `createCanvasRequests`(`list`·`get`·`readReply`) ↔ preload 의 `onCanvasList`·`onCanvasGet`·`canvasReply` ↔ `App.vue` → `renderer/src/canvas/read.ts` 의 `listRows`·`getDoc` ↔ `store.ts` 의 `entries`·`knows` ↔ `shared/canvas.ts` 의 `CanvasListQuery`·`CanvasGetQuery`·`CanvasReadError`
+- 바꾸면: renderer 가 `docs` 만 읽으면 hold 중에 넣은 문서를 넣은 claude 가 바로 읽지 못한다. main 이 문서 사본을 두면 renderer 의 목록과 어긋난다.
+- 테스트: `read.test.ts` › 「cell 없이 찾으면 하나뿐일 때 그것을, 여러 cell 에 있으면 그 cell 들을 알린다」, 「아는 cell 이면 문서가 없어도 빈 목록이고, 문서만 남은 닫힌 cell 도 아는 cell 이다」, `store.test.ts` › 「붙잡혀 아직 넣지 않은 문서를 넣을 때와 같은 자리·같은 key 한 번으로 든다」, `canvas.test.ts` › 「list·get 은 마감까지 답이 없으면 실패한다」
 
 ## job 표는 main 이 갖고 renderer 는 사본만 받는다
 

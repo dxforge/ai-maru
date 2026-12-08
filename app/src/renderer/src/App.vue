@@ -19,7 +19,11 @@ import type { PaneReply, PaneTarget } from '../../shared/pane'
 import { clampCanvasWidth, clampSidebarWidth, type ScreenState } from '../../shared/screen'
 import { chords, commandKeys, matchesKeys, secondaryCommand } from '../../shared/shortcuts'
 import { uiColors, xtermTheme } from '../../shared/theme'
+import { putAndCheck } from './canvas/blockCheck'
+import { parseMermaid } from './canvas/mermaid'
+import { getDoc, listRows } from './canvas/read'
 import { createCanvas, openCells } from './canvas/store'
+import { svgError } from './canvas/svgBlocks'
 import { createSeenTracker } from './pty/seen'
 import { createPtyStates, syncPtyStates } from './pty/states'
 import { syncJobs } from './workspace/jobs'
@@ -101,7 +105,18 @@ import {
 } from './workspace/store'
 
 const canvas = createCanvas()
-window.maru.onCanvasPut(canvas.put)
+window.maru.onCanvasPut(
+  (item, request) =>
+    void putAndCheck(item, request, canvas.put, { parse: parseMermaid, svgError }, (id, reply) =>
+      window.maru.canvasReply(id, reply)
+    )
+)
+window.maru.onCanvasList((query, request) =>
+  window.maru.canvasReply(request, listRows(canvas.entries(), canvas.knows, query))
+)
+window.maru.onCanvasGet((query, request) =>
+  window.maru.canvasReply(request, getDoc(canvas.entries(), canvas.knows, query))
+)
 
 const barPanels = computed((): Panel[] => [
   {

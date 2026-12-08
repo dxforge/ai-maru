@@ -79,10 +79,30 @@ export function drawSvgBlocks(el: Element): void {
   }
 }
 
-function svgBlock(source: string): HTMLElement {
+const NO_SVG = 'No <svg> element in the svg block'
+const NO_SIZE = 'The <svg> element needs a viewBox or a numeric width and height'
+
+type Prepared =
+  | { clean: DocumentFragment; svg: SVGSVGElement; size: { width: number; height: number } }
+  | { error: string }
+
+function prepareSvg(source: string): Prepared {
   const clean = sanitizeSvg(source)
   const svg = clean.querySelector('svg')
-  if (!svg) return diagramError('No <svg> element in the svg block')
+  if (!svg) return { error: NO_SVG }
+  const size = naturalSize(svg)
+  return size ? { clean, svg, size } : { error: NO_SIZE }
+}
+
+export function svgError(source: string): string | undefined {
+  const prepared = prepareSvg(source)
+  return 'error' in prepared ? prepared.error : undefined
+}
+
+function svgBlock(source: string): HTMLElement {
+  const prepared = prepareSvg(source)
+  if ('error' in prepared) return diagramError(prepared.error)
+  const { clean, svg, size } = prepared
   // `<svg>` 밖에 둔 `<style>` 은 SVG 의 `<style>` 로 바꿔 루트 `svg` 맨 앞에 넣는다. shadow root 에는 `svg` 만 넣고, 복사할 PNG 도
   // `svg` 만 직렬화하므로 밖에 두면 화면과 PNG 모두에서 빠지기 때문이다.
   const outside = [...clean.querySelectorAll('style')].filter((s) => !s.closest('svg'))
@@ -94,8 +114,6 @@ function svgBlock(source: string): HTMLElement {
     })
   )
   svg.classList.add(ROOT)
-  const size = naturalSize(svg)
-  if (!size) return diagramError('The <svg> element needs a viewBox or a numeric width and height')
   // 맞춤에서 줄이면 viewBox 비율대로 줄게 한다. 크기는 `naturalSize` 가 읽은 값을 숫자로 다시 적는다. `100%` 같은 값은
   // 블록 너비를 따라가 100% 배율의 크기가 정해지지 않기 때문이다.
   if (!svg.hasAttribute('viewBox')) svg.setAttribute('viewBox', `0 0 ${size.width} ${size.height}`)

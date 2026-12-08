@@ -34,15 +34,15 @@ plugin 의 `.mcp.json` 이 `${MARU_CLI} mcp` 를 MCP 서버로 띄운다.
 
 - 코드: `main.rs` 의 `mcp_reply`·`relay` ↔ `mcp.ts` 의 `mcpHandlers`
 - 바꾸면: `maru mcp` 가 도구를 알게 하면 도구를 더할 때 앱과 `maru` 를 함께 바꿔야 한다.
-- 테스트: `core/crates/maru/tests/mcp.rs` › `relays_each_message_as_an_mcp_message_request_and_writes_the_reply`, `lines_that_are_not_messages_get_json_rpc_errors_without_reaching_the_app`, `mcp.test.ts` › 「tools/list 는 canvas_put 하나를 돌려준다」
+- 테스트: `core/crates/maru/tests/mcp.rs` › `relays_each_message_as_an_mcp_message_request_and_writes_the_reply`, `lines_that_are_not_messages_get_json_rpc_errors_without_reaching_the_app`, `mcp.test.ts` › 「tools/list 는 canvas_put·canvas_list·canvas_get 을 돌려준다」
 
 ## 예외: `canvas_put` 의 `file` 은 `maru mcp` 가 절대경로로 바꾼다
 
 `maru mcp` 는 `canvas_put` 의 `file` 을 자기 cwd 기준의 절대경로로 바꿔 `path` 로 보낸다. 상대 경로의 기준인 claude 의 cwd 를 `maru mcp` 만 알기 때문이다. 파일은 앱이 읽는다. 앱은 `file` 이 온 호출을 거절하고 `path` 가 절대경로가 아니면 거절한다.
 
-- 코드: `main.rs` 의 `read_file_argument`·`file_path` ↔ `mcp.ts` 의 `callTool` → `canvas.ts` 의 `canvasPut`
+- 코드: `main.rs` 의 `read_file_argument`·`file_path` ↔ `mcp.ts` 의 `callTool` → `canvas.ts` 의 `createCanvasRequests`(`put`)
 - 바꾸면: 앱이 `file` 을 받게 하면 앱의 cwd 기준으로 풀려 다른 파일을 연다.
-- 테스트: `mcp.rs` › `sends_a_relative_file_as_its_absolute_path_without_reading_it`, `mcp.test.ts` › 「maru mcp 가 file 을 바꾼 path 를 canvas.put 처리로 넘긴다」
+- 테스트: `mcp.rs` › `sends_a_relative_file_as_its_absolute_path_without_reading_it`, `relays_canvas_list_and_canvas_get_unchanged`, `mcp.test.ts` › 「maru mcp 가 file 을 바꾼 path 를 canvas.put 처리로 넘긴다」
 
 ## 앱은 MCP 세션의 상태를 두지 않는다
 
@@ -59,3 +59,19 @@ Canvas 마크다운은 펜스 블록 `mermaid`·`svg` 를 코드 대신 그림�
 - 코드: `app/resources/claude-plugin/skills/canvas-markdown/SKILL.md` ↔ `mcp.ts` 의 `CANVAS_PUT_TOOL` ↔ `svgBlocks.ts` 의 `THEME_VARS`·`CONFIG` ↔ `theme.ts` 의 `uiColors`
 - 바꾸면: 변수 이름이나 지우는 태그를 바꾸면 skill 도 함께 고친다. skill 이 적은 변수가 블록에 없으면 claude 가 칠한 색이 빠진다. skill 디렉토리 이름을 바꾸면 도구 설명도 고친다.
 - 테스트: `mcp.test.ts` › 「canvas_put 설명이 가리키는 skill 이 앱 plugin 에 있다」, `svgBlocks.test.ts` › 「블록에 주는 테마 색 변수를 모두 적는다」, 「블록 안에 테마 색 변수를 준다」
+
+## `canvas_put` 은 그리지 못한 그림 블록을 알려 주고, claude 는 고쳐 다시 넣는다
+
+renderer 는 claude 가 넣은 마크다운의 `mermaid`·`svg` 블록을 화면 표시와 따로 검사해 main 에 답한다. 다른 cell 을 보는 중이거나 카드가 접혔거나 hold 중이어도 검사한다. mermaid 는 그릴 때와 같은 설정으로 `parse` 하고, `svg` 는 그릴 때와 같이 sanitize 한 뒤 `<svg>` 와 크기가 있는지 본다. `canvas_put` 은 id 다음 줄에 그리지 못한 블록마다 순번(문서의 그림 블록 가운데 몇 번째인지)·종류·시작 줄·오류 원문을 싣고 `isError` 를 달지 않는다. 문서는 들어갔기 때문이다. mermaid 파일(`.mmd`·`.mermaid`)은 문서 줄을 싣지 않는다. 마감(`WINDOW_WAIT_MS`)까지 검사가 끝나지 않거나 검사가 던지면 `블록 검사가 끝나지 않았다` 를 싣는다. 참조되지 않은 각주 정의 안의 블록은 화면이 그리지 않으므로 검사하지 않는다. 도구 설명과 `canvas-markdown` skill 은 오류가 오면 그 블록을 고쳐 같은 id 로 다시 넣으라고 적는다. 터미널의 경로 링크와 붙여넣기로 들어온 문서는 검사하지 않는다.
+
+- 코드: `mcp.ts` 의 `blockReport`·`CANVAS_PUT_TOOL` ↔ `canvas.ts` 의 `createCanvasRequests` ↔ `App.vue` 의 `onCanvasPut` → `canvas/blockCheck.ts` 의 `putAndCheck`·`checkBlocks`·`diagramBlocks` ↔ `mermaid.ts` 의 `parseMermaid`, `svgBlocks.ts` 의 `svgError`, `main.rs` 의 `block_report`
+- 바꾸면: 그리는 쪽(`markdown.ts`·`mermaid.ts`·`svgBlocks.ts`)이 블록을 고르는 규칙이나 설정을 바꾸면 검사도 함께 바꾼다. 어긋나면 화면에 오류가 보이는데 claude 는 모르거나, 그려진 블록을 틀렸다고 받는다. `maru canvas put` 은 같은 줄을 stderr 에 낸다.
+- 테스트: `blockCheck.test.ts` › 「화면의 mermaid·svg 블록과 종류·원문·순서가 같다」, 「그리지 못한 블록만 순번·종류·줄과 줄이지 않은 오류 원문으로 낸다」, 「검사가 던지면 unchecked 로 답한다」, `mcp.test.ts` › 「그리지 못한 블록을 id 다음 줄부터 블록마다 머리 줄과 두 칸 들여 쓴 오류로 적는다」, `canvas.test.ts` › 「put 은 창이 받은 뒤 마감까지 답하지 않으면 id 와 unchecked 를 돌려주고, 늦게 온 답은 버린다」, `cli.rs` › `canvas_put_prints_blocks_that_failed_to_draw_on_stderr_and_still_succeeds`
+
+## `canvas_list`·`canvas_get` 은 `maru canvas list`·`get` 과 같은 것을 읽는다
+
+`canvas_list` 는 `maru canvas list` 와 같은 헤더와 탭 구분 줄을, 문서가 없으면 `no docs` 를 돌려준다. `canvas_get` 은 content 둘을 돌려준다. 첫째는 메타(`id`·`cell`·`title`·`kind`·`path`·`name`·`line` 가운데 있는 것, 한 줄에 `key: value` 하나)이고, 둘째는 넣은 원문 그대로다. 이미지는 메타만 돌려준다. cell 이 없는 문서의 cell 은 `-` 로 보이고, 인자 `cell` 에 `-` 를 주면 그 문서를 고른다. 없는 id·모르는 cell·여러 cell 에 있는 id 는 `isError` 다.
+
+- 코드: `mcp.ts` 의 `CANVAS_LIST_TOOL`·`CANVAS_GET_TOOL`·`listText`·`docContent` ↔ `main.rs` 의 `canvas_list`·`canvas_row`·`canvas_get` ↔ `shared/canvas.ts` 의 `NO_CELL`
+- 바꾸면: 칸이나 메타를 바꾸면 CLI 와 MCP 를 함께 바꾼다.
+- 테스트: `mcp.test.ts` › 「cell·all 과 pty 를 canvas.list 처리로 넘기고 CLI 와 같은 헤더의 탭 구분 줄로 돌려준다」, 「id·cell 과 pty 를 canvas.get 처리로 넘기고 메타와 원문을 두 content 로 돌려준다」, `cli.rs` › `canvas_list_prints_tab_separated_columns_with_a_header`, `canvas_get_prints_the_source_as_it_was_put`

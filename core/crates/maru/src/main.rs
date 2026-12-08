@@ -43,7 +43,9 @@
 //! | 메서드 | `params`(공통 외) | `result` |
 //! |---|---|---|
 //! | `ping` | 없음 | `{"pty":<받은 pty id>}` |
-//! | `canvas.put` | `text`(문자열)·`path`(절대경로 문자열) 가운데 하나, `id`(빈 문자열이 아닌 문자열, 선택), `title`(문자열, 선택) | `{"id":<문서 id>}` |
+//! | `canvas.put` | `text`(문자열)·`path`(절대경로 문자열) 가운데 하나, `id`(빈 문자열이 아닌 문자열, 선택), `title`(문자열, 선택) | `{"id":<문서 id>,"blocks":[{"index","kind","line","error"}…](그리지 못한 블록이 있을 때),"unchecked":true(검사가 끝나지 않았을 때)}` |
+//! | `canvas.list` | `cell`(cell id 나 `"-"`, 선택)·`all`(bool, 선택) 가운데 하나 | `{"docs":[{"cell","id","title","kind","path","pty","at"}…]}` |
+//! | `canvas.get` | `id`(빈 문자열이 아닌 문자열), `cell`(cell id 나 `"-"`, 선택) | `{"cell","id","title","kind","path","pty","at","text","name","line"}` |
 //! | `inbox.push` | `to`(pty id), `text`(빈 문자열이 아닌 문자열) | `null` |
 //! | `inbox.read` | 없음 | `{"messages":[{"from":<보낸 pty id>,"text":<본문>}…]}` |
 //! | `monitor.subscribe` | `ancestors`(양의 정수 배열) | `null` |
@@ -102,6 +104,19 @@
 //! 있으면 그 문서를 바꾼다. `id` 가 없으면 `path` 로 온 문서는 정리한 경로가 id 이고, `text` 로 온 문서는 앱이 새
 //! id 를 만든다. 다른 cell 이 보낸 같은 `id` 의 문서는 바꾸지 않는다. id 는 형식 없는 문자열이다. `title` 이 없으면
 //! 목록 제목은 마크다운의 첫 제목, 첫 제목이 없는 마크다운 파일·다이어그램과 이미지·코드는 파일 이름이다.
+//!
+//! `canvas.put` 은 마크다운의 `mermaid`·`svg` 블록을 앱이 화면과 같은 규칙으로 검사한 뒤 답한다. 그리지 못한 블록이 있으면 `blocks` 에
+//! 블록마다 `index`(문서의 그림 블록 가운데 몇 번째인지, 1부터)·`kind`(`"mermaid"`·`"svg"`)·`line`(여는 펜스의 문서 줄,
+//! 1부터. mermaid 파일에는 없다)·`error`(오류 원문)를 싣는다. 요청을 받은 때부터 앱이 기다리는 시간 안에 검사가 끝나지 않거나
+//! 검사가 던지면 `unchecked` 가 `true` 다. 어느 쪽이든 문서는 들어갔다. 다만 답하기 전에 창이 꺼지거나 다시 불렸으면 문서는 없다.
+//!
+//! `canvas.list` 는 Canvas 문서를 목록 순서(새 문서가 위)로 돌려준다. `cell` 이 `"-"` 면 cell 이 없는 문서(넣을 때 앱이
+//! 보낸 pty 의 cell 을 찾지 못한 문서)를, `all` 이 `true` 면 모든 cell 의 문서를 고른다. 둘 다 없으면 부른 pty 의 cell
+//! 이고, 앱이 그 cell 을 모르면 모든 cell 이다. 문서의 `cell` 은 cell 이 없으면 null 이고, `path`·`pty` 는 없으면 빠진다.
+//! `at` 은 앱이 문서를 받은 시각(ISO 8601)이다. `canvas.get` 은 문서 하나를 `canvas.list` 의 필드에 `text`·`name`·`line` 을 더해 돌려준다. `text` 는 넣은
+//! 원문(mermaid 파일은 그 파일 내용)이고 이미지에는 없다. `name` 은 이미지의 이름, `line` 은 링크로 연 코드 문서의
+//! 줄이다. `cell` 이 없으면 부른 pty 의 cell 에서, 앱이 그 cell 을 모르면 모든 cell 에서 `id` 를 찾는다. 없는 문서·
+//! 모르는 cell·여러 cell 에서 찾은 `id` 는 이유를 담은 `invalid_params` 다.
 //!
 //! `inbox.push` 는 `to` pty 에 메시지를 보낸다. `to` 가 `p-` 와 hex 8자리가 아니거나 그 pty 가 끝났으면
 //! `invalid_params` 다. `to` 를 구독하는 연결이 있으면 알림을 보내고, 본문이 알림에 다 실렸으면 읽은
@@ -702,6 +717,26 @@ enum CanvasCommand {
         /// File to show.
         file: Option<PathBuf>,
     },
+    /// List the Canvas documents of this cell, newest first. Outside an app cell, lists every
+    /// cell's documents.
+    List {
+        /// List the documents of this cell instead. `-` lists documents that have no cell.
+        #[arg(long, conflicts_with = "all")]
+        cell: Option<String>,
+        /// List the documents of every cell.
+        #[arg(long)]
+        all: bool,
+    },
+    /// Print a Canvas document's source as it was put. Prints nothing for an image; its name
+    /// and path go to stderr, as does the line a code document was opened at.
+    Get {
+        /// The document's id, as `maru canvas list` shows it.
+        id: String,
+        /// Read the document from this cell instead of this one. `-` reads a document that has
+        /// no cell. Outside an app cell, without --cell, finds the id in every cell.
+        #[arg(long)]
+        cell: Option<String>,
+    },
 }
 
 /// exit code 를 1 이 아닌 값으로 정한 거절이다. `main` 이 `code` 로 끝낸다.
@@ -750,12 +785,11 @@ fn run(command: Command) -> Result<()> {
             let pty = field(&call(&target()?, "ping", Map::new())?, "pty")?;
             writeln!(std::io::stdout(), "pong (pty {pty})")?;
         }
-        Command::Canvas {
-            command: CanvasCommand::Put { id, title, file },
-        } => {
-            let id = canvas_put(id, title, file)?;
-            writeln!(std::io::stdout(), "{id}")?;
-        }
+        Command::Canvas { command } => match command {
+            CanvasCommand::Put { id, title, file } => canvas_put(id, title, file)?,
+            CanvasCommand::List { cell, all } => canvas_list(cell, all)?,
+            CanvasCommand::Get { id, cell } => canvas_get(id, cell)?,
+        },
         Command::Inbox { command } => match command {
             InboxCommand::Push { pty, message } => inbox_push(pty, message)?,
             InboxCommand::Read => inbox_read()?,
@@ -1450,7 +1484,7 @@ fn tool_error(id: &Value, text: &str) -> Value {
     })
 }
 
-fn canvas_put(id: Option<String>, title: Option<String>, file: Option<PathBuf>) -> Result<String> {
+fn canvas_put(id: Option<String>, title: Option<String>, file: Option<PathBuf>) -> Result<()> {
     if id.as_deref() == Some("") {
         bail!("--id must not be empty");
     }
@@ -1472,10 +1506,113 @@ fn canvas_put(id: Option<String>, title: Option<String>, file: Option<PathBuf>) 
         params.insert("title".into(), title.into());
     }
     let result = call(&target, "canvas.put", params)?;
-    match result["id"].as_str() {
-        Some(id) => Ok(id.to_owned()),
-        None => bail!("the app answered without a document id: {result}"),
+    let Some(id) = result["id"].as_str() else {
+        bail!("the app answered without a document id: {result}");
+    };
+    writeln!(std::io::stdout(), "{id}")?;
+    let report = block_report(&result)?;
+    if !report.is_empty() {
+        writeln!(std::io::stderr(), "{}", report.join("\n"))?;
     }
+    Ok(())
+}
+
+/// `canvas.put` 의 답에 실린 블록 오류를 MCP 도구 `canvas_put` 이 id 다음에 싣는 줄과 같게 만든다.
+fn block_report(result: &Value) -> Result<Vec<String>> {
+    if result["unchecked"] == Value::Bool(true) {
+        return Ok(vec!["블록 검사가 끝나지 않았다".into()]);
+    }
+    let Some(blocks) = result.get("blocks") else {
+        return Ok(Vec::new());
+    };
+    let fail = || anyhow!("the app answered with blocks it cannot print: {result}");
+    let blocks = blocks.as_array().ok_or_else(fail)?;
+    if blocks.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut lines = vec![format!("그리지 못한 블록 {}개:", blocks.len())];
+    for block in blocks {
+        let index = block["index"].as_u64().ok_or_else(fail)?;
+        let kind = block["kind"].as_str().ok_or_else(fail)?;
+        let error = block["error"].as_str().ok_or_else(fail)?;
+        let line = match block.get("line") {
+            None => String::new(),
+            Some(line) => format!(", 문서 {}번째 줄부터", line.as_u64().ok_or_else(fail)?),
+        };
+        lines.push(format!("- {index}번째 그림 블록({kind}{line}):"));
+        lines.extend(error.split('\n').map(|l| format!("  {l}")));
+    }
+    Ok(lines)
+}
+
+fn canvas_list(cell: Option<String>, all: bool) -> Result<()> {
+    let mut params = Map::new();
+    if let Some(cell) = cell {
+        params.insert("cell".into(), cell.into());
+    }
+    if all {
+        params.insert("all".into(), true.into());
+    }
+    let Some(rows) = list_rows("canvas.list", "docs", params, canvas_row)? else {
+        return Ok(());
+    };
+    print_tsv("CELL\tID\tTITLE\tKIND\tPATH\tPTY\tPUT", rows)
+}
+
+fn canvas_row(doc: &Value) -> Result<[String; 7]> {
+    let fail = || anyhow!("the app answered with a document it cannot print: {doc}");
+    let text = |key: &str| doc[key].as_str().ok_or_else(fail).map(str::to_owned);
+    let optional = |key: &str| match &doc[key] {
+        Value::Null => Ok(String::new()),
+        v => v.as_str().ok_or_else(fail).map(str::to_owned),
+    };
+    let cell = match &doc["cell"] {
+        Value::Null => "-".to_owned(),
+        _ => text("cell")?,
+    };
+    let row = [
+        cell,
+        text("id")?,
+        text("title")?,
+        text("kind")?,
+        optional("path")?,
+        optional("pty")?,
+        text("at")?,
+    ];
+    Ok(row.map(|v| tsv_field(&v)))
+}
+
+fn canvas_get(id: String, cell: Option<String>) -> Result<()> {
+    let mut params = Map::new();
+    params.insert("id".into(), id.into());
+    if let Some(cell) = cell {
+        params.insert("cell".into(), cell.into());
+    }
+    let result = call(&target()?, "canvas.get", params)?;
+    let fail = || anyhow!("the app answered with a document it cannot print: {result}");
+    let keys: &[&str] = match result["kind"].as_str() {
+        Some("image") => &["name", "path"],
+        Some("code") => &["line"],
+        _ => &[],
+    };
+    let mut meta = Vec::new();
+    for &key in keys {
+        match &result[key] {
+            Value::Null => {}
+            Value::String(v) => meta.push(format!("{key}: {}", tsv_field(v))),
+            Value::Number(v) => meta.push(format!("{key}: {v}")),
+            _ => return Err(fail()),
+        }
+    }
+    match &result["text"] {
+        Value::String(text) => write_stdout(text)?,
+        Value::Null if result["kind"] == "image" => {}
+        _ => return Err(fail()),
+    }
+    if !meta.is_empty() {
+        writeln!(std::io::stderr(), "{}", meta.join("\n"))?;
+    }
+    Ok(())
 }
 
 /// Canvas 에 보일 파일의 절대경로. `maru canvas put FILE` 과 MCP 도구 `canvas_put` 의 `file` 이 함께 쓴다. 파일은 앱이
@@ -1687,9 +1824,10 @@ fn send_text(
 fn list_rows<const N: usize>(
     method: &str,
     key: &str,
+    params: Map<String, Value>,
     row: impl FnMut(&Value) -> Result<[String; N]>,
 ) -> Result<Option<Vec<[String; N]>>> {
-    let result = call(&target()?, method, Map::new())?;
+    let result = call(&target()?, method, params)?;
     let rows = result[key]
         .as_array()
         .ok_or_else(|| anyhow!("the app answered without {key}: {result}"))?
@@ -1704,7 +1842,7 @@ fn list_rows<const N: usize>(
 }
 
 fn job_list() -> Result<()> {
-    let Some(rows) = list_rows("job.list", "jobs", job_row)? else {
+    let Some(rows) = list_rows("job.list", "jobs", Map::new(), job_row)? else {
         return Ok(());
     };
     let header = ["PTY", "NAME", "STATE", "COMMAND"].map(String::from);
@@ -1756,7 +1894,10 @@ fn job_row(job: &Value) -> Result<[String; 4]> {
 
 fn pane_list() -> Result<()> {
     let home = env_var("HOME");
-    let Some(rows) = list_rows("pane.list", "panes", |p| pane_row(p, home.as_deref()))? else {
+    let Some(rows) = list_rows("pane.list", "panes", Map::new(), |p| {
+        pane_row(p, home.as_deref())
+    })?
+    else {
         return Ok(());
     };
     print_tsv(
@@ -1767,7 +1908,10 @@ fn pane_list() -> Result<()> {
 
 fn pty_list() -> Result<()> {
     let home = env_var("HOME");
-    let Some(rows) = list_rows("pty.list", "ptys", |p| pty_row(p, home.as_deref()))? else {
+    let Some(rows) = list_rows("pty.list", "ptys", Map::new(), |p| {
+        pty_row(p, home.as_deref())
+    })?
+    else {
         return Ok(());
     };
     print_tsv("PTY\tKIND\tWORKSPACE\tCELL\tSTATE\tEXIT\tNAME\tDIR", rows)

@@ -12,7 +12,7 @@ import {
   fileDoc,
   canvasPaste,
   CODE_MAX_BYTES,
-  canvasPut,
+  createCanvasRequests,
   putCanvas,
   type CellOf,
   type ClipboardEntry
@@ -39,6 +39,37 @@ function fakeWindow(destroyed = false) {
   const win = {
     isDestroyed: () => destroyed,
     webContents: { send: (ch: string, v: unknown) => sent.push([ch, v]) }
+  }
+  return { win: win as unknown as BrowserWindow, sent }
+}
+
+function canvasPut(
+  window: () => BrowserWindow | undefined,
+  windowReady: ReturnType<typeof createWindowReady>,
+  cellOf: CellOf,
+  answer: unknown = { blocks: [] }
+) {
+  const requests = createCanvasRequests(
+    () => {
+      const win = window()
+      if (!win || win.isDestroyed()) return win
+      const send = (ch: string, v: unknown, id: number): void => {
+        win.webContents.send(ch, v)
+        setTimeout(() => requests.reply(id, answer))
+      }
+      return { isDestroyed: () => false, webContents: { send } } as unknown as BrowserWindow
+    },
+    windowReady,
+    cellOf
+  )
+  return requests.put
+}
+
+function silentWindow() {
+  const sent: [string, unknown, number][] = []
+  const win = {
+    isDestroyed: () => false,
+    webContents: { send: (ch: string, v: unknown, id: number) => sent.push([ch, v, id]) }
   }
   return { win: win as unknown as BrowserWindow, sent }
 }
@@ -450,6 +481,152 @@ describe('canvasPut', () => {
     }
     expect(gone.sent).toEqual([])
   })
+})
+
+describe('createCanvasRequests', () => {
+  const MS = 8000
+
+  it('put 은 창의 답에 그리지 못한 블록이 있으면 함께 돌려주고, 없으면 id 만 돌려준다', async () => {
+    const blocks = [{ index: 2, kind: 'mermaid', line: 14, error: 'Parse error on line 2:\nx' }]
+    const res = await canvasPut(() => fakeWindow().win, readyWindow(), noCell, { blocks })(
+      { text: 'a', id: 'd' },
+      'p-1'
+    )
+    expect(res).toEqual({ id: 'd', blocks })
+  })
+
+  it('put 은 창이 받은 뒤 마감까지 답하지 않으면 id 와 unchecked 를 돌려주고, 늦게 온 답은 버린다', async () => {
+    vi.useFakeTimers()
+    const { win, sent } = silentWindow()
+    const requests = createCanvasRequests(() => win, readyWindow(), noCell)
+    const res = requests.put({ text: 'a', id: 'd' }, 'p-1')
+    await vi.advanceTimersByTimeAsync(MS - 1)
+    expect(sent).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(1)
+    await expect(res).resolves.toEqual({ id: 'd', unchecked: true })
+    expect(() => requests.reply(sent[0]![2], { blocks: [] })).not.toThrow()
+  })
+
+  it('put 은 창이 unchecked 로 답하면 마감을 기다리지 않고 unchecked 를 돌려준다', async () => {
+    const { win } = fakeWindow()
+    const put = canvasPut(() => win, readyWindow(), noCell, { unchecked: true })
+    await expect(put({ text: 'a', id: 'd' }, 'p-1')).resolves.toEqual({ id: 'd', unchecked: true })
+  })
+
+  it('마감은 요청 시작부터 하나다 — 창을 기다린 시간도 든다', async () => {
+    vi.useFakeTimers()
+    const { win, sent } = silentWindow()
+    const windowReady = createWindowReady()
+    const requests = createCanvasRequests(() => win, windowReady, noCell)
+    const res = requests.put({ text: 'a', id: 'd' }, 'p-1')
+    await vi.advanceTimersByTimeAsync(MS - 10)
+    windowReady.ready()
+    expect(sent).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(10)
+    await expect(res).resolves.toEqual({ id: 'd', unchecked: true })
+  })
+
+  it('마감 직전에 온 답은 그대로 돌려준다', async () => {
+    vi.useFakeTimers()
+    const { win, sent } = silentWindow()
+    const requests = createCanvasRequests(() => win, readyWindow(), noCell)
+    const res = requests.put({ text: 'a', id: 'd' }, 'p-1')
+    await vi.advanceTimersByTimeAsync(MS - 1)
+    requests.reply(sent[0]![2], { blocks: [] })
+    await vi.advanceTimersByTimeAsync(1)
+    await expect(res).resolves.toEqual({ id: 'd' })
+  })
+
+  it('list·get 은 마감까지 답이 없으면 실패한다', async () => {
+    vi.useFakeTimers()
+    const { win } = silentWindow()
+    const requests = createCanvasRequests(() => win, readyWindow(), noCell)
+    const list = requests.list({}, 'p-1').catch((e: unknown) => e)
+    const get = requests.get({ id: 'd' }, 'p-1').catch((e: unknown) => e)
+    await vi.advanceTimersByTimeAsync(MS)
+    for (const err of [await list, await get]) {
+      expect(err).toBeInstanceOf(Error)
+      expect(err).not.toBeInstanceOf(InvalidParams)
+      expect((err as Error).message).toBe('the window did not answer within 8s')
+    }
+  })
+
+  it.each([
+    [{}, 'c-1', { cell: 'c-1' }],
+    [{}, undefined, { all: true }],
+    [{ all: true }, 'c-1', { all: true }],
+    [{ cell: 'c-2b3c4d5e' }, 'c-1', { cell: 'c-2b3c4d5e' }],
+    [{ cell: '-' }, 'c-1', { cell: null }]
+  ])('list %j 를 부른 pty 의 cell 이 %s 이면 창에 %j 를 묻는다', async (params, caller, query) => {
+    const { win, sent } = silentWindow()
+    const requests = createCanvasRequests(
+      () => win,
+      readyWindow(),
+      () => caller
+    )
+    const res = requests.list(params, 'p-1')
+    await new Promise((r) => setTimeout(r))
+    expect(sent).toEqual([['canvas:list', query, expect.any(Number)]])
+    requests.reply(sent[0]![2], { docs: [] })
+    await expect(res).resolves.toEqual({ docs: [] })
+  })
+
+  it.each([
+    [{ id: 'd' }, 'c-1', { id: 'd', cell: 'c-1' }],
+    [{ id: 'd' }, undefined, { id: 'd' }],
+    [{ id: 'd', cell: 'c-2b3c4d5e' }, 'c-1', { id: 'd', cell: 'c-2b3c4d5e' }],
+    [{ id: 'd', cell: '-' }, undefined, { id: 'd', cell: null }]
+  ])('get %j 를 부른 pty 의 cell 이 %s 이면 창에 %j 를 묻는다', async (params, caller, query) => {
+    const { win, sent } = silentWindow()
+    const requests = createCanvasRequests(
+      () => win,
+      readyWindow(),
+      () => caller
+    )
+    const res = requests.get(params, 'p-1')
+    await new Promise((r) => setTimeout(r))
+    expect(sent).toEqual([['canvas:get', query, expect.any(Number)]])
+    const doc = { cell: null, id: 'd', title: 'D', kind: 'markdown', at: 'x', text: '# D' }
+    requests.reply(sent[0]![2], { doc })
+    await expect(res).resolves.toEqual(doc)
+  })
+
+  it('창이 찾지 못했다고 답하면 그 이유로 InvalidParams 다', async () => {
+    const { win, sent } = silentWindow()
+    const requests = createCanvasRequests(() => win, readyWindow(), noCell)
+    const res = requests.get({ id: 'd' }, 'p-1').catch((e: unknown) => e)
+    await new Promise((r) => setTimeout(r))
+    requests.reply(sent[0]![2], { error: 'no_doc', message: 'no document d' })
+    const err = await res
+    expect(err).toBeInstanceOf(InvalidParams)
+    expect((err as Error).message).toBe('no document d')
+  })
+
+  it.each([
+    [{ all: true, cell: '-' }, 'params.all cannot be used when params.cell is given'],
+    [{ all: 'yes' }, 'params.all must be a boolean'],
+    [{ cell: 'x' }, 'params.cell must be a cell id, e.g. c-1a2b3c4d, or "-"']
+  ])('list %j 는 창에 묻지 않고 InvalidParams(%s)다', async (params, message) => {
+    const { win, sent } = silentWindow()
+    const err = await createCanvasRequests(() => win, readyWindow(), noCell)
+      .list(params, 'p-1')
+      .catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(InvalidParams)
+    expect((err as Error).message).toBe(message)
+    expect(sent).toEqual([])
+  })
+
+  it.each([[{}], [{ id: '' }], [{ id: 3 }], [{ id: 'd', cell: 3 }]])(
+    'get %j 는 창에 묻지 않고 InvalidParams 다',
+    async (params) => {
+      const { win, sent } = silentWindow()
+      const err = await createCanvasRequests(() => win, readyWindow(), noCell)
+        .get(params, 'p-1')
+        .catch((e: unknown) => e)
+      expect(err).toBeInstanceOf(InvalidParams)
+      expect(sent).toEqual([])
+    }
+  )
 })
 
 describe('canvasPaste', () => {

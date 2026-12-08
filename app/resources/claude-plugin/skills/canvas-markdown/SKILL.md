@@ -75,3 +75,7 @@ Syntax notes:
 - Put non-ASCII text in double quotes in `xychart-beta` (x-axis items), `requirementDiagram` (`text`) and `wardley-beta` (component names); unquoted it fails to parse.
 - `sankey-beta` names accept ASCII only, even in quotes.
 - A syntax error shows the code with an error line under it. Fix the source and put the document again with the same `id`.
+
+## When a block fails to draw
+
+The `canvas_put` reply lists every mermaid or svg block that failed to draw: its number among the document's diagram blocks, its kind, the document line its fence starts on, and the error. Fix those blocks and put the document again with the same `id`. A reply that says the block check did not finish (`블록 검사가 끝나지 않았다`) means the document is shown but its blocks were not checked.
