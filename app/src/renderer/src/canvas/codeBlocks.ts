@@ -7,7 +7,7 @@ export type HighlightCache = Map<number, Promise<string | null>>
 
 // mermaid 블록은 `drawDiagrams`(`diagrams.ts`)가, `svg` 블록은 `drawSvgBlocks`(`svgBlocks.ts`)가 그림으로 바꾸므로 강조하지
 // 않는다.
-const DRAWN = ['mermaid', 'svg']
+export const DRAWN = ['mermaid', 'svg'] as const
 const BLOCKS = `pre > code[class^="language-"]:not(${DRAWN.map((l) => `.language-${l}`).join(', ')})`
 // `marked` 가 fence 의 언어를 `<code class="language-*">` 로 내고, sanitize 의 `uponSanitizeAttribute`
 // hook(`markdown.ts`)이 이 `class` 만 남긴다. 마크다운에 직접 쓴 `<code>` 는 `class` 앞에 다른 속성이 올 수 있다.

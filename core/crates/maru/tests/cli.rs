@@ -2492,3 +2492,180 @@ fn status_with_pty_needs_the_app_socket() {
     assert_fails_with(&out, "--pty needs MARU_SOCKET");
     assert!(got.is_empty());
 }
+
+fn canvas_call(args: &[&str], answer: Value) -> (Output, Value) {
+    let tmp = tmpdir();
+    let sock = sock_in(&tmp);
+    let server = serve_once(&sock, move |req| result(req, answer));
+    let out = maru_input(Some(&sock), args, b"x");
+    (out, server.join().unwrap())
+}
+
+#[test]
+fn canvas_put_prints_blocks_that_failed_to_draw_on_stderr_and_still_succeeds() {
+    let answer = json!({ "id": "plan", "blocks": [
+        { "index": 1, "kind": "mermaid", "line": 3, "error": "Parse error on line 2:\n...A[한글] --> B\n---^" },
+        { "index": 3, "kind": "svg", "error": "no <svg> element in the block" },
+    ] });
+    let (out, req) = canvas_call(&["canvas", "put", "--id", "plan"], answer);
+
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(req["method"], "canvas.put");
+    assert_eq!(stdout(&out), "plan\n");
+    assert_eq!(
+        stderr(&out),
+        "그리지 못한 블록 2개:\n\
+         - 1번째 그림 블록(mermaid, 문서 3번째 줄부터):\n\
+         \x20 Parse error on line 2:\n\
+         \x20 ...A[한글] --> B\n\
+         \x20 ---^\n\
+         - 3번째 그림 블록(svg):\n\
+         \x20 no <svg> element in the block\n"
+    );
+}
+
+#[test]
+fn canvas_put_says_when_the_block_check_did_not_finish() {
+    let (out, _) = canvas_call(&["canvas", "put"], json!({ "id": "d", "unchecked": true }));
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(stdout(&out), "d\n");
+    assert_eq!(stderr(&out), "블록 검사가 끝나지 않았다\n");
+
+    let (out, _) = canvas_call(&["canvas", "put"], json!({ "id": "d", "blocks": [] }));
+    assert_eq!((stdout(&out).as_str(), stderr(&out).as_str()), ("d\n", ""));
+}
+
+#[test]
+fn canvas_put_rejects_blocks_it_cannot_print() {
+    let (out, _) = canvas_call(
+        &["canvas", "put"],
+        json!({ "id": "d", "blocks": [{ "index": 1 }] }),
+    );
+    assert_fails_with(&out, "blocks it cannot print");
+}
+
+#[test]
+fn canvas_list_prints_tab_separated_columns_with_a_header() {
+    let docs = json!({ "docs": [
+        { "cell": "c-1a2b3c4d", "id": "/r/a.ts", "title": "a.ts", "kind": "code", "path": "/r/a.ts",
+          "pty": "p-1a2b3c4d", "at": "2026-12-08T01:02:03.000Z" },
+        { "cell": null, "id": "plan", "title": "설계\t초안\n", "kind": "markdown", "at": "2026-12-08T01:02:04.000Z" },
+    ] });
+    let (out, req) = canvas_call(&["canvas", "list"], docs);
+
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(req["method"], "canvas.list");
+    assert!(
+        req["params"].get("cell").is_none() && req["params"].get("all").is_none(),
+        "{req}"
+    );
+    assert_eq!(
+        stdout(&out),
+        "CELL\tID\tTITLE\tKIND\tPATH\tPTY\tPUT\n\
+         c-1a2b3c4d\t/r/a.ts\ta.ts\tcode\t/r/a.ts\tp-1a2b3c4d\t2026-12-08T01:02:03.000Z\n\
+         -\tplan\t설계 초안 \tmarkdown\t\t\t2026-12-08T01:02:04.000Z\n"
+    );
+}
+
+#[test]
+fn canvas_list_passes_cell_or_all_and_says_when_there_are_none() {
+    let (out, req) = canvas_call(&["canvas", "list", "--cell", "-"], json!({ "docs": [] }));
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(req["params"]["cell"], "-");
+    assert_eq!(
+        (stdout(&out).as_str(), stderr(&out).as_str()),
+        ("", "no docs\n")
+    );
+
+    let (_, req) = canvas_call(&["canvas", "list", "--all"], json!({ "docs": [] }));
+    assert_eq!(req["params"]["all"], true);
+    assert!(req["params"].get("cell").is_none(), "{req}");
+}
+
+#[test]
+fn canvas_list_cannot_take_both_cell_and_all() {
+    let out = maru(None, &["canvas", "list", "--all", "--cell", "c-1a2b3c4d"]);
+    assert!(!out.status.success());
+    assert!(
+        stderr(&out).contains("cannot be used with"),
+        "{}",
+        stderr(&out)
+    );
+}
+
+#[test]
+fn canvas_get_prints_the_source_as_it_was_put() {
+    let text = "# 제목\r\n\nbody without a final newline";
+    let doc = json!({ "cell": "c-1a2b3c4d", "id": "plan", "title": "제목", "kind": "markdown",
+                      "path": "/r/plan.md", "at": "2026-12-08T01:02:03.000Z", "text": text });
+    let (out, req) = canvas_call(&["canvas", "get", "plan", "--cell", "c-1a2b3c4d"], doc);
+
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(req["method"], "canvas.get");
+    assert_eq!(req["params"]["id"], "plan");
+    assert_eq!(req["params"]["cell"], "c-1a2b3c4d");
+    assert_eq!(out.stdout, text.as_bytes());
+    assert_eq!(stderr(&out), "");
+}
+
+#[test]
+fn canvas_get_puts_a_code_line_and_an_images_name_and_path_on_stderr() {
+    let code = json!({ "cell": null, "id": "/r/a.ts", "title": "a.ts", "kind": "code", "path": "/r/a.ts",
+                       "at": "2026-12-08T01:02:03.000Z", "text": "a\n", "line": 7 });
+    let (out, req) = canvas_call(&["canvas", "get", "/r/a.ts"], code);
+    assert!(req["params"].get("cell").is_none(), "{req}");
+    assert_eq!(
+        (stdout(&out).as_str(), stderr(&out).as_str()),
+        ("a\n", "line: 7\n")
+    );
+
+    let image = json!({ "cell": "c-1a2b3c4d", "id": "shot", "title": "shot.png", "kind": "image",
+                        "path": "/r/shot.png", "at": "2026-12-08T01:02:03.000Z", "name": "shot.png" });
+    let (out, _) = canvas_call(&["canvas", "get", "shot"], image);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(
+        (stdout(&out).as_str(), stderr(&out).as_str()),
+        ("", "name: shot.png\npath: /r/shot.png\n")
+    );
+}
+
+#[test]
+fn canvas_get_turns_a_line_break_in_an_images_path_into_a_space() {
+    let image = json!({ "cell": "c-1a2b3c4d", "id": "shot", "title": "shot.png", "kind": "image",
+                        "path": "/r/a\nname: b.png", "at": "2026-12-08T01:02:03.000Z", "name": "shot.png" });
+    let (out, _) = canvas_call(&["canvas", "get", "shot"], image);
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(stderr(&out), "name: shot.png\npath: /r/a name: b.png\n");
+}
+
+#[test]
+fn canvas_get_shows_the_apps_reason_for_a_missing_document() {
+    let tmp = tmpdir();
+    let sock = sock_in(&tmp);
+    let server = serve_once(&sock, |req| {
+        error(
+            req,
+            -32602,
+            "document plan is in more than one cell (c-2b3c4d5e, c-1a2b3c4d); give the cell",
+            json!({ "code": "invalid_params" }),
+        )
+    });
+    let out = maru(Some(&sock), &["canvas", "get", "plan"]);
+    server.join().unwrap();
+    assert_fails_with(&out, "more than one cell (c-2b3c4d5e, c-1a2b3c4d)");
+}
+
+#[test]
+fn canvas_get_prints_a_large_document_whole() {
+    let text = "0123456789abcde\n".repeat(6 * 1024 * 1024 / 16);
+    let doc = json!({ "cell": null, "id": "big", "title": "big", "kind": "code", "at": "x", "text": text.clone() });
+    let tmp = tmpdir();
+    let sock = sock_in(&tmp);
+    let server = serve_once(&sock, move |req| result(req, doc));
+    // `wait_within` 은 끝날 때까지 stdout 을 읽지 않아 파이프가 차면 CLI 가 멈춘다. `maru` 는 읽으며 기다린다.
+    let out = maru(Some(&sock), &["canvas", "get", "big"]);
+    server.join().unwrap();
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(out.stdout.len(), text.len());
+    assert!(out.stdout == text.as_bytes());
+}

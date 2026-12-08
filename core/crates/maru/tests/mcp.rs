@@ -245,6 +245,39 @@ fn sends_text_and_file_together_unchanged_for_the_app_to_refuse() {
 }
 
 #[test]
+fn relays_canvas_list_and_canvas_get_unchanged() {
+    let tmp = tmpdir();
+    let sock = sock_in(&tmp);
+    let app = serve(&sock, 2, echo());
+    let mut mcp = Mcp::spawn(Some(&sock), tmp.path());
+    // `file` 을 경로로 바꾸는 것은 `canvas_put` 뿐이다.
+    let calls = [
+        request(
+            4,
+            "tools/call",
+            json!({ "name": "canvas_list", "arguments": { "all": true, "file": "a.md" } }),
+        ),
+        request(
+            5,
+            "tools/call",
+            json!({ "name": "canvas_get", "arguments": { "id": "plan", "cell": "-", "file": "a.md" } }),
+        ),
+    ];
+    for call in &calls {
+        mcp.send(call);
+    }
+
+    let (status, out) = mcp.close();
+    let reqs = app.join().unwrap();
+
+    assert!(status.success());
+    assert_eq!(out.len(), 2, "{out:?}");
+    for (req, call) in reqs.iter().zip(&calls) {
+        assert_eq!(&req["params"]["message"], call);
+    }
+}
+
+#[test]
 fn a_file_it_cannot_read_is_a_tool_error_and_is_not_sent() {
     let tmp = tmpdir();
     let sock = sock_in(&tmp);

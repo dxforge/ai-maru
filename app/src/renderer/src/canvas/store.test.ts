@@ -995,3 +995,63 @@ describe('문서 본문', () => {
     expect(bodyOf(docOf(c, 'i')!)).toBeUndefined()
   })
 })
+
+describe('entries', () => {
+  const ids = (c: Canvas) => c.entries().map((e) => `${e.cell ?? '-'}/${e.id}:${e.title}`)
+
+  it('붙잡혀 아직 넣지 않은 문서를 넣을 때와 같은 자리·같은 key 한 번으로 든다', () => {
+    const c = createCanvas()
+    c.choose('all')
+    c.put(md('a', '# A'))
+    c.put({ ...md('a', '# Other'), cell: 'c-1' })
+    c.hold(true)
+    c.put(md('b', '# B'))
+    c.put(md('a', '# A2'))
+    c.put(md('a', '# A3'))
+    expect(ids(c)).toEqual(['-/b:B', 'c-1/a:Other', '-/a:A3'])
+    expect(c.docs.value.map((d) => d.title)).toEqual(['Other', 'A'])
+    c.hold(false)
+    expect(ids(c)).toEqual(['-/b:B', 'c-1/a:Other', '-/a:A3'])
+  })
+
+  it('강조를 기다리는 코드 문서도 들고, 붙잡힌 같은 문서보다 나중 것이 든다', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(CodeBody.prototype, 'highlighted').mockReturnValue(new Promise(() => {}))
+    try {
+      const c = createCanvas()
+      c.choose('all')
+      c.put(md('m', '# M'))
+      c.hold(true)
+      c.put({ id: '/r/a.ts', kind: 'code', name: 'a.ts', text: 'a', title: 'old', path: '/r/a.ts' })
+      await vi.advanceTimersByTimeAsync(CODE_WAIT_MS)
+      c.put({ id: '/r/a.ts', kind: 'code', name: 'a.ts', text: 'b', line: 3, path: '/r/a.ts' })
+      expect(c.docs.value.map((d) => d.id)).toEqual(['m'])
+      const entries = c.entries()
+      expect(entries.map((e) => [e.id, e.title])).toEqual([
+        ['/r/a.ts', 'a.ts'],
+        ['m', 'M']
+      ])
+      expect(entries[0]).toMatchObject({ kind: 'code', path: '/r/a.ts', line: 3 })
+    } finally {
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('지운 문서는 들지 않는다', () => {
+    const c = createCanvas()
+    c.put(md('a', '# A'))
+    c.remove(docKey('a'))
+    expect(c.entries()).toEqual([])
+  })
+})
+
+describe('knows', () => {
+  it('열린 cell 과 닫혀서 이름을 기억하는 cell 을 안다', () => {
+    const c = createCanvas()
+    expect(c.knows('c-a')).toBe(false)
+    c.sync({ cells: [A, B], current: 'c-a' })
+    c.sync({ cells: [A], current: 'c-a' })
+    expect([c.knows('c-a'), c.knows('c-b'), c.knows('c-c')]).toEqual([true, true, false])
+  })
+})

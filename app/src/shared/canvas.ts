@@ -62,3 +62,42 @@ export const IMAGE_TYPES: Readonly<Record<string, string>> = {
   '.bmp': 'image/bmp',
   '.svg': 'image/svg+xml'
 }
+
+/**
+ * `canvas.put` 이 그리지 못한 그림 블록 하나. `index` 는 문서의 mermaid·svg 블록 가운데 몇 번째인지(1부터), `line` 은 그
+ * 블록의 여는 펜스가 있는 문서의 줄(1부터)이다. mermaid 파일 문서는 파일 전체가 블록이라 `line` 이 없다. `error` 는 줄이지
+ * 않은 오류 원문이다.
+ */
+export type BlockError = { index: number; kind: 'mermaid' | 'svg'; line?: number; error: string }
+
+// 검사가 던지면 renderer 는 `unchecked` 로 답한다. main 이 마감까지 기다리지 않게 하기 위해서다.
+export type CanvasPutReply = { blocks: BlockError[] } | { unchecked: true }
+
+/** cell 이 없는 문서(main 이 넣을 때 pty 의 cell 을 찾지 못한 문서)를 list·get 의 인자와 출력에서 가리키는 값. */
+export const NO_CELL = '-'
+
+/** `cell` 이 null 이면 cell 이 없는 문서다. */
+export type CanvasListQuery = { all: true } | { cell: string | null }
+
+/** `cell` 이 없으면 모든 cell 에서 `id` 를 찾는다. */
+export type CanvasGetQuery = { id: string; cell?: string | null }
+
+/** `at` 은 renderer 가 문서를 받은 시각(ISO 8601)이다. */
+export type CanvasRow = {
+  cell: string | null
+  id: string
+  title: string
+  kind: CanvasDoc['kind']
+  path?: string
+  pty?: string
+  at: string
+}
+
+/** 마크다운·코드는 `text` 를, 이미지는 `name` 을 든다. `line` 은 링크가 가리킨 코드 문서의 줄이다. */
+export type CanvasDocText = CanvasRow & { text?: string; line?: number; name?: string }
+
+export type CanvasReadError = { error: 'no_doc' | 'no_cell' | 'ambiguous'; message: string }
+
+export type CanvasListReply = { docs: CanvasRow[] } | CanvasReadError
+
+export type CanvasGetReply = { doc: CanvasDocText } | CanvasReadError

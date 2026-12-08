@@ -19,7 +19,7 @@ type Ref = Tokens.Generic & {
 }
 type Def = Tokens.Generic & { type: 'footnoteDef'; label: string; tokens: Token[] }
 type Note = { number: number; refs: number; tokens: Token[] }
-type List = Tokens.Generic & { type: 'footnotes'; prefix: string; notes: Note[] }
+export type FootnoteList = Tokens.Generic & { type: 'footnotes'; prefix: string; notes: Note[] }
 
 // 라벨은 링크 라벨처럼 escape 하지 않은 `[`·`]` 를 담지 못하고, 각주 라벨이라 공백도 담지 못한다.
 const LABEL = String.raw`(?:[^[\]\\\s]|\\\S)+`
@@ -181,7 +181,7 @@ export const footnotes: MarkedExtension = {
     {
       name: 'footnotes',
       renderer(token) {
-        const { prefix, notes } = token as List
+        const { prefix, notes } = token as FootnoteList
         const items = notes.map(({ number, refs, tokens }) => {
           const back = Array.from({ length: refs }, (_, i) => {
             const n = i + 1
@@ -302,6 +302,6 @@ export function collectFootnotes(tokens: Token[], prefix: string): Token | undef
   }
   number(seq, true)
   if (!notes.size) return undefined
-  const list: List = { type: 'footnotes', raw: '', prefix, notes: [...notes.values()] }
+  const list: FootnoteList = { type: 'footnotes', raw: '', prefix, notes: [...notes.values()] }
   return list
 }

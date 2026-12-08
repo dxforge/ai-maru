@@ -1,4 +1,6 @@
+import { NO_CELL, type CanvasDocText, type CanvasRow } from '../shared/canvas'
 import { isObject } from '../shared/object'
+import type { CanvasPutResult } from './canvas'
 import { InvalidParams, type Handlers } from './cli-server'
 
 // 계약은 core/crates/maru 의 모듈 doc 에 있다. `maru mcp` 가 MCP 메시지를 하나씩 `mcp.message` 로 보낸다.
@@ -9,7 +11,7 @@ const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05
 export const CANVAS_PUT_TOOL = {
   name: 'canvas_put',
   description:
-    'Show a document in the AI Maru Canvas panel next to this terminal. Pass markdown in `text`, or a file path in `file`: markdown (.md, .markdown), a Mermaid diagram (.mmd, .mermaid), an image, or any other UTF-8 text file up to 5 MiB as code, highlighted when its language is known. Reuse the same `id` to replace a document you put before; a file without `id` uses its absolute path as the id, so putting it again replaces it. The reply is the document id. Markdown can hold ```mermaid and ```svg blocks for diagrams, charts and slide-like layouts; read the maru:canvas-markdown skill before writing them.',
+    'Show a document in the AI Maru Canvas panel next to this terminal. Pass markdown in `text`, or a file path in `file`: markdown (.md, .markdown), a Mermaid diagram (.mmd, .mermaid), an image, or any other UTF-8 text file up to 5 MiB as code, highlighted when its language is known. Reuse the same `id` to replace a document you put before; a file without `id` uses its absolute path as the id, so putting it again replaces it. The reply is the document id; when ```mermaid or ```svg blocks in the markdown failed to draw, the reply also lists each one with its error, so fix those blocks and put the document again with the same id. Markdown can hold ```mermaid and ```svg blocks for diagrams, charts and slide-like layouts; read the maru:canvas-markdown skill before writing them.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -33,14 +35,50 @@ export const CANVAS_PUT_TOOL = {
   }
 }
 
+const CELL_ARG = {
+  type: 'string',
+  description: `Cell id, e.g. c-1a2b3c4d, as listed by canvas_list. "${NO_CELL}" picks documents that belong to no cell.`
+}
+
+export const CANVAS_LIST_TOOL = {
+  name: 'canvas_list',
+  description:
+    "List the documents in the AI Maru Canvas panel: cell, id, title, kind (markdown, code, image), file path, the pty that put it, and when it was put. By default lists the documents of this session's cell; give `cell` for another cell or `all` for every cell.",
+  inputSchema: {
+    type: 'object',
+    properties: {
+      cell: CELL_ARG,
+      all: { type: 'boolean', description: 'List the documents of every cell.' }
+    }
+  }
+}
+
+export const CANVAS_GET_TOOL = {
+  name: 'canvas_get',
+  description:
+    "Read a document in the AI Maru Canvas panel as it is shown: the markdown or code text it was put with, not the file read again. An image returns only its name and path. Ids are unique only within a cell, so give `cell` to read a document of another cell; by default it is this session's cell.",
+  inputSchema: {
+    type: 'object',
+    properties: { id: { type: 'string', description: 'Document id.' }, cell: CELL_ARG },
+    required: ['id']
+  }
+}
+
+const TOOLS = [CANVAS_PUT_TOOL, CANVAS_LIST_TOOL, CANVAS_GET_TOOL]
+
 type Message = Record<string, unknown>
+type Params = Record<string, unknown>
 type Deps = {
-  put: (params: Record<string, unknown>) => Promise<{ id: string }>
+  put: (params: Params) => Promise<CanvasPutResult>
+  list: (params: Params) => Promise<{ docs: CanvasRow[] }>
+  get: (params: Params) => Promise<CanvasDocText>
   version: string
 }
-type SenderDeps = Omit<Deps, 'put'> & {
-  /** `pty` 는 `maru mcp` 를 띄운 pty 다. */
-  put: (params: Record<string, unknown>, pty: string) => Promise<{ id: string }>
+/** 함수의 `pty` 는 `maru mcp` 를 띄운 pty 다. */
+type SenderDeps = {
+  [K in keyof Deps]: Deps[K] extends (p: Params) => infer R
+    ? (p: Params, pty: string) => R
+    : Deps[K]
 }
 
 class RpcError extends Error {
@@ -56,11 +94,82 @@ function toolError(text: string): object {
   return { content: [{ type: 'text', text }], isError: true }
 }
 
-async function callTool(params: Message, put: Deps['put']): Promise<object> {
-  if (params.name !== 'canvas_put') {
-    throw new RpcError(-32602, `unknown tool: ${String(params.name)}`)
-  }
+/**
+ * `maru canvas put` 의 stderr(`main.rs` 의 `block_report`)와 같은 글이어야 한다. 계약은
+ * `docs/contracts/claude-integration.md` 에 있다.
+ */
+export function blockReport(result: CanvasPutResult): string[] {
+  if (result.unchecked) return ['블록 검사가 끝나지 않았다']
+  const blocks = result.blocks ?? []
+  if (!blocks.length) return []
+  return [
+    `그리지 못한 블록 ${blocks.length}개:`,
+    ...blocks.flatMap((b) => [
+      `- ${b.index}번째 그림 블록(${b.kind}${b.line === undefined ? '' : `, 문서 ${b.line}번째 줄부터`}):`,
+      ...b.error.split('\n').map((l) => `  ${l}`)
+    ])
+  ]
+}
+
+const LIST_HEADER = ['CELL', 'ID', 'TITLE', 'KIND', 'PATH', 'PTY', 'PUT']
+
+// `maru canvas list` 와 같은 헤더와 탭 구분 줄이다. `main.rs` 의 `tsv_field` 와 같이 제어 문자를 공백으로 바꾼다. 탭·줄바꿈이
+// 칸과 줄을 가르기 때문이다.
+const field = (v: string | undefined): string =>
+  (v ?? '').replace(/\r\n/g, '\n').replace(/\p{Cc}/gu, ' ')
+
+export function listText(rows: readonly CanvasRow[]): string {
+  if (!rows.length) return 'no docs'
+  return [
+    LIST_HEADER,
+    ...rows.map((r) => [r.cell ?? NO_CELL, r.id, r.title, r.kind, r.path, r.pty, r.at])
+  ]
+    .map((row) => row.map(field).join('\t'))
+    .join('\n')
+}
+
+export function docContent(doc: CanvasDocText): { type: 'text'; text: string }[] {
+  const meta: [string, string | number | undefined][] = [
+    ['id', doc.id],
+    ['cell', doc.cell ?? NO_CELL],
+    ['title', doc.title],
+    ['kind', doc.kind],
+    ['path', doc.path],
+    ['name', doc.name],
+    ['line', doc.line]
+  ]
+  const head = meta
+    .filter(([, v]) => v !== undefined)
+    .map(([k, v]) => `${k}: ${typeof v === 'string' ? field(v) : v}`)
+    .join('\n')
+  return [
+    { type: 'text', text: head },
+    ...(doc.text === undefined ? [] : [{ type: 'text' as const, text: doc.text }])
+  ]
+}
+
+async function callTool(params: Message, deps: Deps): Promise<object> {
   const args = isObject(params.arguments) ? params.arguments : {}
+  try {
+    switch (params.name) {
+      case 'canvas_put':
+        return await callPut(args, deps.put)
+      case 'canvas_list': {
+        const { docs } = await deps.list({ cell: args.cell, all: args.all })
+        return { content: [{ type: 'text', text: listText(docs) }] }
+      }
+      case 'canvas_get':
+        return { content: docContent(await deps.get({ id: args.id, cell: args.cell })) }
+      default:
+        throw new RpcError(-32602, `unknown tool: ${String(params.name)}`)
+    }
+  } catch (err) {
+    if (err instanceof InvalidParams) return toolError(err.message.replace(/^params\./, ''))
+    throw err
+  }
+}
+
+async function callPut(args: Params, put: Deps['put']): Promise<object> {
   const { text, file, path, id, title } = args
   // `maru mcp` 는 `file` 을 절대경로로 바꿔 `path` 로 보내므로, 여기까지 온 `file` 은 `text` 와 같이 왔거나 문자열이 아니다.
   if (file !== undefined || (text !== undefined && path !== undefined)) {
@@ -68,13 +177,8 @@ async function callTool(params: Message, put: Deps['put']): Promise<object> {
   }
   if (text === undefined && path === undefined) return toolError('give text or file')
   if (typeof text === 'string' && !/\S/.test(text)) return toolError('text is empty')
-  try {
-    const doc = await put({ text, path, id, title })
-    return { content: [{ type: 'text', text: doc.id }] }
-  } catch (err) {
-    if (err instanceof InvalidParams) return toolError(err.message.replace(/^params\./, ''))
-    throw err
-  }
+  const result = await put({ text, path, id, title })
+  return { content: [{ type: 'text', text: [result.id, ...blockReport(result)].join('\n') }] }
 }
 
 async function result(method: string, params: Message, deps: Deps): Promise<unknown> {
@@ -93,9 +197,9 @@ async function result(method: string, params: Message, deps: Deps): Promise<unkn
     case 'ping':
       return {}
     case 'tools/list':
-      return { tools: [CANVAS_PUT_TOOL] }
+      return { tools: TOOLS }
     case 'tools/call':
-      return callTool(params, deps.put)
+      return callTool(params, deps)
     default:
       throw new RpcError(-32601, `Method not found: ${method}`)
   }
@@ -123,7 +227,12 @@ export function mcpHandlers(deps: SenderDeps): Handlers {
   return {
     'mcp.message': async (params, pty) => {
       if (!isObject(params.message)) throw new InvalidParams('params.message must be an object')
-      const message = await handle(params.message, { ...deps, put: (p) => deps.put(p, pty) })
+      const message = await handle(params.message, {
+        put: (p) => deps.put(p, pty),
+        list: (p) => deps.list(p, pty),
+        get: (p) => deps.get(p, pty),
+        version: deps.version
+      })
       return message && { message }
     }
   }

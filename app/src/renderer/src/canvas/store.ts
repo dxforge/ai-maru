@@ -13,10 +13,10 @@ import { fullHtml } from './fill'
 import { MarkdownBody, prepareMarkdown } from './markdown'
 
 // `at` 은 renderer 가 문서를 받은 시각(ms)이다. 문서를 고쳐 보냈으면 고친 시각이다.
-export type CanvasEntry = CanvasOwner & { key: string } & (
+export type CanvasEntry = CanvasOwner & { key: string; path?: string } & (
     | { id: string; kind: 'markdown'; title: string; at: number }
-    | { id: string; kind: 'image'; title: string; at: number; url: string }
-    | { id: string; kind: 'code'; title: string; at: number }
+    | { id: string; kind: 'image'; title: string; at: number; url: string; name: string }
+    | { id: string; kind: 'code'; title: string; at: number; line?: number }
   )
 
 /**
@@ -211,17 +211,20 @@ export function createCanvas(now: () => number = Date.now) {
     open.value = on
   }
 
-  // 바뀐 문서는 위로 올리지 않는다. 올리면 보낸 쪽이 문서를 고칠 때마다 목록 순서가 바뀌기 때문이다.
   function place(entry: CanvasEntry): void {
-    const { key } = entry
-    const i = docs.value.findIndex((d) => d.key === key)
-    if (i === -1) {
-      docs.value.unshift(entry)
-      expanded.add(key)
-    } else {
-      release(docs.value[i])
-      docs.value[i] = entry
-    }
+    const replaced = placeIn(docs.value, entry)
+    if (replaced) release(replaced)
+    else expanded.add(entry.key)
+  }
+
+  /**
+   * 강조를 기다리거나 붙잡혀 아직 목록에 넣지 않은 문서까지 넣은 뒤의 목록이다. 넣을 때와 같은 규칙으로 겹치므로 같은
+   * 문서는 한 번만, 마지막으로 온 것으로 든다.
+   */
+  function entries(): CanvasEntry[] {
+    const list = [...docs.value]
+    for (const entry of [...held.value, ...waiting.values()]) placeIn(list, entry)
+    return list
   }
 
   function remove(key: string): void {
@@ -264,6 +267,9 @@ export function createCanvas(now: () => number = Date.now) {
     choices,
     nameOf: (cell: string | undefined): CellName | undefined => cellOf(cell)?.name,
     isClosed: (cell: string): boolean => closed.has(cell),
+    /** 열려 있거나, 닫혔지만 이름을 기억하는 cell 인가. */
+    knows: (cell: string): boolean => cellOf(cell) !== undefined,
+    entries,
     sync,
     choose: (v: CanvasView): void => void (view.value = v),
     put,
@@ -278,6 +284,21 @@ export function createCanvas(now: () => number = Date.now) {
     close: (): void => setOpen(false),
     toggle: (): void => setOpen(!open.value)
   }
+}
+
+/**
+ * `entry` 를 `list` 에 넣는다. 같은 문서가 있으면 그 자리에서 바꾸고 바뀐 문서를 돌려준다. 바뀐 문서는 위로 올리지 않는다.
+ * 올리면 보낸 쪽이 문서를 고칠 때마다 목록 순서가 바뀌기 때문이다.
+ */
+function placeIn(list: CanvasEntry[], entry: CanvasEntry): CanvasEntry | undefined {
+  const i = list.findIndex((d) => d.key === entry.key)
+  if (i === -1) {
+    list.unshift(entry)
+    return undefined
+  }
+  const replaced = list[i]
+  list[i] = entry
+  return replaced
 }
 
 function release(entry: CanvasEntry): void {
@@ -338,8 +359,9 @@ export async function fileOf(
 }
 
 function toEntry(item: CanvasItem, at: number): CanvasEntry {
-  const owner: CanvasOwner & { key: string } = {
+  const owner: CanvasOwner & { key: string; path?: string } = {
     key: docKey(item.id, item.cell),
+    ...(item.path === undefined ? {} : { path: item.path }),
     ...(item.pty === undefined ? {} : { pty: item.pty }),
     ...(item.cell === undefined ? {} : { cell: item.cell })
   }
@@ -354,7 +376,14 @@ function toEntry(item: CanvasItem, at: number): CanvasEntry {
   }
   if (item.kind === 'code') {
     const title = item.title || item.name
-    const entry: CanvasEntry = { id: item.id, kind: 'code', title, at, ...owner }
+    const entry: CanvasEntry = {
+      id: item.id,
+      kind: 'code',
+      title,
+      at,
+      ...(item.line === undefined ? {} : { line: item.line }),
+      ...owner
+    }
     codeBodies.set(entry, new CodeBody(item.text, item.name, item.line))
     sources.set(entry, docSource(item))
     return entry
@@ -367,6 +396,7 @@ function toEntry(item: CanvasItem, at: number): CanvasEntry {
     title: item.title || item.name,
     at,
     url,
+    name: item.name,
     ...owner
   }
   sources.set(entry, { name: saveName(item), blob })

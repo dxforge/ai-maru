@@ -702,6 +702,57 @@ test('두 cell 이 같은 id 로 보낸 문서는 따로 남고, 접기와 ✕ �
   await expect(titles(page)).toHaveText(['From first'])
 })
 
+test('maru canvas put 은 다른 cell 을 보는 중에도, 접은 카드를 같은 id 로 바꿀 때도, 커서가 패널 안에 있을 때도 그리지 못한 블록을 알리고, maru canvas list·get 은 아직 끼우지 않은 문서도 읽는다', async ({
+  launch,
+  dataDir
+}) => {
+  const launched = await launch()
+  const { app, page } = launched
+  const first = await page.locator('.panes.selected').getAttribute('data-cell')
+  await putCanvas(app, { id: 'seen', kind: 'markdown', text: 'first cell', title: 'Seen' })
+  await newCell(launched, 2)
+  writeFileSync(join(dataDir, 'bad.md'), '# Bad\n\n```mermaid\ngraph LR\n  A -->\n```\n')
+  writeFileSync(join(dataDir, 'bad2.md'), '# Bad\n\nmore\n\n```mermaid\ngraph LR\n  A -->\n```\n')
+  writeFileSync(join(dataDir, 'held.md'), '# Held\n\n```svg\n<svg></svg>\n```\n')
+  await run(page, `cd '${dataDir}'; echo ready`, 'ready')
+
+  await test.step('다른 cell 을 보는 중이면 문서는 보이지 않아도 오류가 id 다음에 오고 성공으로 끝난다', async () => {
+    await viewButton(page).click()
+    await viewMenu(page).locator(`[data-cell="${first}"]`).click()
+    await leavePanel(page)
+    await expect(titles(page)).toHaveText(['Seen'])
+    await run(page, 'maru canvas put --id bad < bad.md; echo put-$?', 'put-0')
+    await expect(screen(page)).toShow(
+      /bad\n그리지 못한 블록 1개:\n- 1번째 그림 블록\(mermaid, 문서 3번째 줄부터\):/
+    )
+    await expect(titles(page)).toHaveText(['Seen'])
+  })
+
+  await test.step('접은 카드를 같은 id 로 바꿔도 새 원문의 줄로 알린다', async () => {
+    await viewButton(page).click()
+    await viewMenu(page).locator('.current').click()
+    await leavePanel(page)
+    await expect(titles(page)).toHaveText(['Bad'])
+    await titles(page).click()
+    await leavePanel(page)
+    await expect(card(page, 'bad').locator('.markdown')).toHaveCount(0)
+    await run(page, 'maru canvas put --id bad < bad2.md; echo again-$?', 'again-0')
+    await expect(screen(page)).toShow('- 1번째 그림 블록(mermaid, 문서 5번째 줄부터):')
+  })
+
+  await test.step('커서가 패널 안에 있어 끼우지 않은 문서도 검사해 알리고, list·get 이 읽는다', async () => {
+    await card(page, 'bad').hover()
+    await run(page, 'maru canvas put --id held < held.md; echo held-$?', 'held-0')
+    await expect(screen(page)).toShow('- 1번째 그림 블록(svg, 문서 3번째 줄부터):')
+    await expect(held(page)).toHaveText(/1 new/)
+    await run(page, 'maru canvas list | cut -f2,3; echo listed', 'listed')
+    await expect(screen(page)).toShow(/ID\s+TITLE\nheld\s+Held\nbad\s+Bad\n/)
+    await run(page, 'maru canvas get held; echo got', 'got')
+    await expect(screen(page)).toShow('<svg></svg>')
+    await expect(titles(page)).toHaveText(['Bad'])
+  })
+})
+
 test('입력이 16 MiB 아래여도 escape 한 요청 줄이 넘으면 앱의 이유와 함께 실패한다', async ({
   launch
 }) => {

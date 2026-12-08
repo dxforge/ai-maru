@@ -1,5 +1,12 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { CanvasItem } from '../shared/canvas'
+import type {
+  CanvasGetQuery,
+  CanvasGetReply,
+  CanvasItem,
+  CanvasListQuery,
+  CanvasListReply,
+  CanvasPutReply
+} from '../shared/canvas'
 import type { ConfigRead } from '../shared/config'
 import type { CommandId } from '../shared/commands'
 import type { GitHead } from '../shared/git'
@@ -41,9 +48,25 @@ const api = {
   onCommand: (cb: (id: CommandId) => void): void => {
     ipcRenderer.on('command:run', (_event, id: CommandId) => cb(id))
   },
-  onCanvasPut: (cb: (item: CanvasItem) => void): void => {
-    ipcRenderer.on('canvas:put', (_event, item: CanvasItem) => cb(item))
+  /**
+   * `request` 는 main 이 답을 기다리는 put(`canvas.put`·MCP `canvas_put`)에만 있고, 링크·붙여넣기로 넣은 문서에는 없다.
+   * 답은 `canvasReply` 로 보낸다.
+   */
+  onCanvasPut: (cb: (item: CanvasItem, request?: number) => void): void => {
+    ipcRenderer.on('canvas:put', (_event, item: CanvasItem, request?: number) => cb(item, request))
   },
+  onCanvasList: (cb: (query: CanvasListQuery, request: number) => void): void => {
+    ipcRenderer.on('canvas:list', (_event, query: CanvasListQuery, request: number) =>
+      cb(query, request)
+    )
+  },
+  onCanvasGet: (cb: (query: CanvasGetQuery, request: number) => void): void => {
+    ipcRenderer.on('canvas:get', (_event, query: CanvasGetQuery, request: number) =>
+      cb(query, request)
+    )
+  },
+  canvasReply: (request: number, reply: CanvasPutReply | CanvasListReply | CanvasGetReply): void =>
+    ipcRenderer.send('canvas:reply', request, reply),
   onPaneNew: (cb: (id: number, req: PaneNewRequest) => void): void => {
     ipcRenderer.on('pane:new', (_event, id: number, req: PaneNewRequest) => cb(id, req))
   },

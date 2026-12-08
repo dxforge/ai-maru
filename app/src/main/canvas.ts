@@ -6,11 +6,22 @@ import {
   IMAGE_TYPES,
   isMermaidPath,
   mermaidDoc,
+  NO_CELL,
+  type BlockError,
   type CanvasDoc,
+  type CanvasDocText,
+  type CanvasGetQuery,
+  type CanvasGetReply,
   type CanvasImage,
-  type CanvasOwner
+  type CanvasListQuery,
+  type CanvasListReply,
+  type CanvasOwner,
+  type CanvasPutReply,
+  type CanvasReadError,
+  type CanvasRow
 } from '../shared/canvas'
-import { InvalidParams } from './cli-server'
+import { isCellId } from '../shared/pty'
+import { InvalidParams, optionalBoolean, type Handlers } from './cli-server'
 import { WINDOW_WAIT_MS, type WindowReady } from './window-ready'
 
 const imageType = (path: string): string | undefined => IMAGE_TYPES[extname(path).toLowerCase()]
@@ -168,25 +179,36 @@ export function ownerOf(pty: string, cellOf: CellOf): () => CanvasOwner {
  * `owner` 는 창이 준비된 뒤 문서를 보낼 때 부른다. 재시작 직후에는 renderer 가 pane 의 pty 를 다시 열어야 main 이
  * 그 pty 의 cell 을 알기 때문이다.
  */
-export async function putCanvas(
+export function putCanvas(
   window: () => BrowserWindow | undefined,
   windowReady: WindowReady,
   doc: CanvasDoc,
   owner: () => CanvasOwner
+): Promise<void> {
+  return sendWhenReady(window, windowReady, WINDOW_WAIT_MS, (win) =>
+    win.webContents.send('canvas:put', { ...doc, ...owner() })
+  )
+}
+
+async function sendWhenReady(
+  window: () => BrowserWindow | undefined,
+  windowReady: WindowReady,
+  ms: number,
+  send: (win: BrowserWindow) => void
 ): Promise<void> {
   let unqueue = (): void => {}
   let timer: NodeJS.Timeout | undefined
   try {
     await new Promise<void>((resolve, reject) => {
       timer = setTimeout(
-        () => reject(new Error(`the window was not ready within ${WINDOW_WAIT_MS / 1000}s`)),
-        WINDOW_WAIT_MS
+        () => reject(new Error(`the window was not ready within ${ms / 1000}s`)),
+        ms
       )
       unqueue = windowReady.whenReady(() => {
         const win = window()
         if (!win || win.isDestroyed()) return reject(new Error('no window to show the document in'))
         try {
-          win.webContents.send('canvas:put', { ...doc, ...owner() })
+          send(win)
           resolve()
         } catch (e) {
           reject(e)
@@ -199,37 +221,128 @@ export async function putCanvas(
   }
 }
 
-// 계약은 core/crates/maru 의 모듈 doc 에 있다.
-export function canvasPut(
+export type CanvasChannel = 'canvas:put' | 'canvas:list' | 'canvas:get'
+
+export type CanvasPutResult = { id: string; blocks?: BlockError[]; unchecked?: true }
+
+function optionalCell(v: unknown): string | null | undefined {
+  if (v === undefined) return undefined
+  if (v === NO_CELL) return null
+  if (!isCellId(v)) {
+    throw new InvalidParams(`params.cell must be a cell id, e.g. c-1a2b3c4d, or "${NO_CELL}"`)
+  }
+  return v
+}
+
+function readReply<T>(reply: T | CanvasReadError): T {
+  if (reply && typeof reply === 'object' && 'error' in reply) throw new InvalidParams(reply.message)
+  return reply as T
+}
+
+/**
+ * 마감은 요청 시작부터 `replyMs` 하나로, 창이 준비되기를 기다리는 시간도 여기에 든다. 계약은 `core/crates/maru` 의 모듈
+ * doc 과 `docs/contracts/cell-and-window-requests.md` 에 있다.
+ */
+export function createCanvasRequests(
   window: () => BrowserWindow | undefined,
   windowReady: WindowReady,
-  cellOf: CellOf
+  cellOf: CellOf,
+  replyMs = WINDOW_WAIT_MS
 ) {
-  return async (params: Record<string, unknown>, pty: string): Promise<{ id: string }> => {
-    const { text, path, id, title } = params
-    if ((text === undefined) === (path === undefined)) {
-      throw new InvalidParams('params must have exactly one of text and path')
+  let nextId = 0
+  const pending = new Map<number, (reply: unknown) => void>()
+
+  async function ask<T>(channel: CanvasChannel, arg: () => unknown): Promise<T | undefined> {
+    const id = nextId++
+    let timer: NodeJS.Timeout | undefined
+    try {
+      const reply = new Promise<T | undefined>((resolve) => {
+        pending.set(id, (r) => resolve(r as T))
+        timer = setTimeout(() => resolve(undefined), replyMs)
+      })
+      await sendWhenReady(window, windowReady, replyMs, (win) =>
+        win.webContents.send(channel, arg(), id)
+      )
+      return await reply
+    } finally {
+      clearTimeout(timer)
+      pending.delete(id)
     }
-    if (text !== undefined && typeof text !== 'string') {
-      throw new InvalidParams('params.text must be a string')
+  }
+
+  const noAnswer = (): never => {
+    throw new Error(`the window did not answer within ${replyMs / 1000}s`)
+  }
+
+  async function put(params: Record<string, unknown>, pty: string): Promise<CanvasPutResult> {
+    const doc = await putDoc(params)
+    const owner = ownerOf(pty, cellOf)
+    const reply = await ask<CanvasPutReply>('canvas:put', () => ({ ...doc, ...owner() }))
+    if (!reply || !('blocks' in reply)) return { id: doc.id, unchecked: true }
+    return reply.blocks.length ? { id: doc.id, blocks: reply.blocks } : { id: doc.id }
+  }
+
+  async function list(
+    params: Record<string, unknown>,
+    pty: string
+  ): Promise<{ docs: CanvasRow[] }> {
+    const cell = optionalCell(params.cell)
+    const all = optionalBoolean(params.all, 'all')
+    if (all && cell !== undefined) {
+      throw new InvalidParams('params.all cannot be used when params.cell is given')
     }
-    if (path !== undefined && (typeof path !== 'string' || !isAbsolute(path))) {
-      throw new InvalidParams('params.path must be an absolute path')
+    const query = (): CanvasListQuery => {
+      if (all) return { all: true }
+      if (cell !== undefined) return { cell }
+      const caller = cellOf(pty)
+      return caller === undefined ? { all: true } : { cell: caller }
     }
-    if (id !== undefined && (typeof id !== 'string' || id === '')) {
+    return readReply((await ask<CanvasListReply>('canvas:list', query)) ?? noAnswer())
+  }
+
+  async function get(params: Record<string, unknown>, pty: string): Promise<CanvasDocText> {
+    const { id } = params
+    if (typeof id !== 'string' || id === '') {
       throw new InvalidParams('params.id must be a non-empty string')
     }
-    if (title !== undefined && typeof title !== 'string') {
-      throw new InvalidParams('params.title must be a string')
+    const cell = optionalCell(params.cell)
+    const query = (): CanvasGetQuery => {
+      const at = cell !== undefined ? cell : cellOf(pty)
+      return at === undefined ? { id } : { id, cell: at }
     }
-    const titled = title === undefined ? {} : { title }
-    const doc: CanvasDoc =
-      typeof path === 'string'
-        ? { ...(await putFileDoc(resolve(path))), ...(id === undefined ? {} : { id }), ...titled }
-        : { id: id ?? randomUUID(), kind: 'markdown', text: text as string, ...titled }
-    await putCanvas(window, windowReady, doc, ownerOf(pty, cellOf))
-    return { id: doc.id }
+    return readReply((await ask<CanvasGetReply>('canvas:get', query)) ?? noAnswer()).doc
   }
+
+  return {
+    put,
+    list,
+    get,
+    handlers: { 'canvas.put': put, 'canvas.list': list, 'canvas.get': get } satisfies Handlers,
+    reply: (id: number, reply: unknown): void => pending.get(id)?.(reply)
+  }
+}
+
+async function putDoc(params: Record<string, unknown>): Promise<CanvasDoc> {
+  const { text, path, id, title } = params
+  if ((text === undefined) === (path === undefined)) {
+    throw new InvalidParams('params must have exactly one of text and path')
+  }
+  if (text !== undefined && typeof text !== 'string') {
+    throw new InvalidParams('params.text must be a string')
+  }
+  if (path !== undefined && (typeof path !== 'string' || !isAbsolute(path))) {
+    throw new InvalidParams('params.path must be an absolute path')
+  }
+  if (id !== undefined && (typeof id !== 'string' || id === '')) {
+    throw new InvalidParams('params.id must be a non-empty string')
+  }
+  if (title !== undefined && typeof title !== 'string') {
+    throw new InvalidParams('params.title must be a string')
+  }
+  const titled = title === undefined ? {} : { title }
+  return typeof path === 'string'
+    ? { ...(await putFileDoc(resolve(path))), ...(id === undefined ? {} : { id }), ...titled }
+    : { id: id ?? randomUUID(), kind: 'markdown', text: text as string, ...titled }
 }
 
 /**

@@ -67,6 +67,11 @@ function sanitizer(): typeof DOMPurify {
 // 묶음 하나를 HTML 로 만들어 붙이는 데 50 ms 안팎이 걸리는 크기다(100 KB 문서의 parse·sanitize·삽입을 잰 값).
 const PART_SIZE = 100_000
 
+/** 화면과 같은 설정(각주 확장 포함)으로 문서를 lexing 한다. 아주 긴 문단은 `marked` 의 정규식이 호출 스택을 넘겨 던진다. */
+export function lexMarkdown(text: string): Token[] {
+  return marked.lexer(text)
+}
+
 /**
  * 차례로 렌더해 이어 붙일 문서의 한 묶음. lexing 하지 못한 문서는 원문을 글자 그대로 나눈 것이다. `notes` 는
  * 마지막 묶음에만 있는 각주 목록이다.
@@ -84,9 +89,8 @@ export type Prepared = { heading: string | undefined; parts: Part[] }
 export function prepareMarkdown(text: string, size = PART_SIZE): Prepared {
   let tokens: Token[]
   try {
-    tokens = marked.lexer(text)
+    tokens = lexMarkdown(text)
   } catch {
-    // 아주 긴 문단은 marked 의 정규식이 호출 스택을 넘겨 던지므로, 문서를 버리지 않고 원문을 글자로 보인다.
     return { heading: undefined, parts: splitText(text, size).map((t) => ({ text: t })) }
   }
   // 참조도 정의도 원문에 `[^` 가 있어야 생기므로, 없는 문서는 토큰을 다시 걷지 않는다.

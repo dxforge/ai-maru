@@ -35,7 +35,7 @@ flowchart LR
 
 | 프로세스 | 가진 것 |
 | --- | --- |
-| renderer | 화면(workspace·cell·pane 배치, 보기 설정), xterm 으로 그린 터미널, Canvas 문서. 화면이 바뀔 때마다 main 에 알린다. |
+| renderer | 화면(workspace·cell·pane 배치, 보기 설정), xterm 으로 그린 터미널, Canvas 문서. 화면이 바뀔 때마다 main 에 알린다. Canvas 문서를 읽는 요청과 마크다운의 그림 블록 검사에도 renderer 가 답한다. |
 | main | 디스크의 상태(`state.json`), job 표, pty 마다의 마지막 상태와 알림, 설정(`~/.ai-maru`), `maru` 가 붙는 앱 소켓. 창과 끄기·재시작을 정한다. |
 | pty host | pane 의 pty 를 띄우고 붙어, renderer 와 `maru-pty` 사이의 바이트를 잇는다. Electron 의 utility process 다. |
 | `maru-pty` | pty 장치와 그 위의 셸, libghostty-vt 로 해석한 화면·scrollback, cwd·제목·프로그램 상태 레코드. 자기 레코드 파일과 소켓을 앱의 run 디렉토리에 둔다. |
@@ -44,7 +44,7 @@ flowchart LR
 
 ## 연결
 
-- **renderer ↔ main** — Electron IPC. 화면 상태, pane·cell 요청과 답, pty 상태의 push 가 오간다.
+- **renderer ↔ main** — Electron IPC. 화면 상태, pane·cell·Canvas 요청과 답, pty 상태의 push 가 오간다.
 - **renderer ↔ pty host** — main 이 만들어 양쪽에 넘긴 MessagePort. pty 의 입출력 바이트가 오간다.
 - **앱 ↔ `maru-pty`** — pty 마다의 Unix 소켓. pty host 는 화면을 붙이고(attach), main 은 상태를 구독하고 끄기 같은 짧은 요청을 보낸다. 요청에는 프로토콜 버전을 싣는다.
 - **`maru` → main** — 앱 소켓의 줄 단위 JSON-RPC. 요청마다 연결 하나다. monitor 의 구독만 연결을 잇는다. `maru room` 은 자기 앱이 아니라 받는 참여자의 주소에 있는 앱에 알림을 보낸다.
@@ -66,10 +66,10 @@ flowchart LR
 | 파일 | 다루는 것 |
 | --- | --- |
 | [`pty-lifecycle.md`](contracts/pty-lifecycle.md) | pty 를 열고 붙고 끄는 순서, 앱을 끌 때와 다시 뜰 때의 pty |
-| [`cell-and-window-requests.md`](contracts/cell-and-window-requests.md) | pty 의 cell, 창에 보내는 pane·cell 요청, job 표, 닫기 확인 |
+| [`cell-and-window-requests.md`](contracts/cell-and-window-requests.md) | pty 의 cell, 창에 보내는 pane·cell·Canvas 요청, job 표, 닫기 확인 |
 | [`pty-state.md`](contracts/pty-state.md) | pty 상태와 알림의 구독, `pane list`·`pty list`, 프로그램 상태 레코드 |
 | [`versions-and-persistence.md`](contracts/versions-and-persistence.md) | 프로토콜 버전, `state.json` 의 표와 형식, 재시작 |
-| [`claude-integration.md`](contracts/claude-integration.md) | claude shim, `maru mcp` 중계, Canvas 마크다운의 그림 블록을 알려 주는 skill |
+| [`claude-integration.md`](contracts/claude-integration.md) | claude shim, `maru mcp` 중계, Canvas 마크다운의 그림 블록을 알려 주는 skill, `canvas_put` 의 블록 오류, `canvas_list`·`canvas_get` |
 | [`terminal-grid-and-replay.md`](contracts/terminal-grid-and-replay.md) | 글자 칸 격자, 글자 폭, attach 크기와 재동기화 |
 | [`room.md`](contracts/room.md) | `maru room` 의 방 파일, 스키마 버전, 참여자와 주소, 새 기록의 알림, 쓰기 규칙과 exit code, 출력 형식 |
 

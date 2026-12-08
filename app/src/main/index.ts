@@ -19,8 +19,8 @@ import {
 } from 'electron'
 import {
   canvasPaste,
-  canvasPut,
   copyFormats,
+  createCanvasRequests,
   docSaver,
   ownerOf,
   putCanvas,
@@ -579,8 +579,7 @@ function confirmQuit(): void {
   })().finally(() => (quitCheck = null))
 }
 
-// `maru canvas put`(`canvas.put`)과 MCP 의 `canvas_put` 은 같은 처리로 문서를 넣는다.
-const putDoc = canvasPut(mainWindow, windowReady, cellOf)
+const canvasRequests = createCanvasRequests(mainWindow, windowReady, cellOf)
 
 const cliHandlers: Handlers = {
   ping: (_params, pty) => ({ pty }),
@@ -589,8 +588,8 @@ const cliHandlers: Handlers = {
     if (!panes) throw new Error('the window has not reported its layout yet')
     return { panes }
   },
-  'canvas.put': putDoc,
-  ...mcpHandlers({ put: putDoc, version: app.getVersion() }),
+  ...canvasRequests.handlers,
+  ...mcpHandlers({ ...canvasRequests, version: app.getVersion() }),
   ...monitor.handlers,
   ...claudeNotificationHandlers(ptyStates.notify),
   ...inbox,
@@ -940,6 +939,9 @@ function start(): void {
     kill: (pid) => process.kill(pid, 'SIGKILL')
   })
   ipcMain.on('pane:reply', (_event, id: number, reply: PaneReply) => panes.reply(id, reply))
+  ipcMain.on('canvas:reply', (_event, id: number, reply: unknown) =>
+    canvasRequests.reply(id, reply)
+  )
   ipcMain.on('pane:ready', () => windowReady.ready())
   ipcMain.handle('git:head', (_event, cwd: unknown) =>
     typeof cwd === 'string' ? gitHead(cwd) : null
