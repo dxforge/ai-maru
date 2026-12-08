@@ -110,8 +110,9 @@
 //! 1부터. mermaid 파일에는 없다)·`error`(오류 원문)를 싣는다. 요청을 받은 때부터 앱이 기다리는 시간 안에 검사가 끝나지 않거나
 //! 검사가 던지면 `unchecked` 가 `true` 다. 어느 쪽이든 문서는 들어갔다. 다만 답하기 전에 창이 꺼지거나 다시 불렸으면 문서는 없다.
 //!
-//! `canvas.list` 는 Canvas 문서를 목록 순서(새 문서가 위)로 돌려준다. `cell` 이 `"-"` 면 cell 이 없는 문서(넣을 때 앱이
-//! 보낸 pty 의 cell 을 찾지 못한 문서)를, `all` 이 `true` 면 모든 cell 의 문서를 고른다. 둘 다 없으면 부른 pty 의 cell
+//! `canvas.list` 는 Canvas 문서를 패널 목록의 순서로 돌려준다. 앱은 새 id 의 문서를 맨 위에 넣고, 같은 id 로 다시
+//! 넣은 문서는 원래 자리에서 바꾼다. `cell` 이 `"-"` 면 cell 이 없는 문서(넣을 때 앱이 보낸 pty 의 cell 을 찾지 못한
+//! 문서)를, `all` 이 `true` 면 모든 cell 의 문서를 고른다. 둘 다 없으면 부른 pty 의 cell
 //! 이고, 앱이 그 cell 을 모르면 모든 cell 이다. 문서의 `cell` 은 cell 이 없으면 null 이고, `path`·`pty` 는 없으면 빠진다.
 //! `at` 은 앱이 문서를 받은 시각(ISO 8601)이다. `canvas.get` 은 문서 하나를 `canvas.list` 의 필드에 `text`·`name`·`line` 을 더해 돌려준다. `text` 는 넣은
 //! 원문(mermaid 파일은 그 파일 내용)이고 이미지에는 없다. `name` 은 이미지의 이름, `line` 은 링크로 연 코드 문서의
@@ -717,8 +718,9 @@ enum CanvasCommand {
         /// File to show.
         file: Option<PathBuf>,
     },
-    /// List the Canvas documents of this cell, newest first. Outside an app cell, lists every
-    /// cell's documents.
+    /// List the Canvas documents of this cell in the panel's order: a new id goes on top, and a
+    /// document put again under its id keeps its place. Outside an app cell, lists every cell's
+    /// documents.
     List {
         /// List the documents of this cell instead. `-` lists documents that have no cell.
         #[arg(long, conflicts_with = "all")]
