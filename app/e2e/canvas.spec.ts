@@ -921,3 +921,44 @@ test('single 에서 cell 을 바꾸면 그 cell 의 Canvas 를 보이고 ⌥⌘B
     expect((await shellSize(page)).cols).toBe(PANE_MIN.cols)
   })
 })
+
+test('columns 에서 다른 cell 의 Canvas 를 누르거나 그 버튼을 누르면 그 cell 을 고르고 키 입력이 그 cell 의 터미널로 가며, 글을 끌어 고르면 포커스를 옮기지 않는다', async ({
+  launch
+}) => {
+  const launched = await launch()
+  const { page } = launched
+  await toggleView(launched, 'columns')
+  await newCell(launched, 2)
+  await openCanvas(launched)
+  const cells = page.locator('.terminals .panes')
+  const typesInto = async (i: number, word: string) => {
+    await expect(cells.nth(i)).toHaveClass(/selected/)
+    await page.keyboard.type(`echo ${word}-$((1+1))\n`)
+    await expect(screen(page)).toShow(`${word}-2`)
+  }
+
+  await test.step('Canvas 의 글을 누르면 그 cell 을 고른다', async () => {
+    await cells.nth(0).locator('.cell-band').click()
+    await typesInto(0, 'first')
+    await cellCanvas(page, 1).locator('.markdown').click()
+    await typesInto(1, 'second')
+  })
+
+  await test.step('Canvas 의 버튼을 눌러도 그 cell 을 고른다', async () => {
+    await cells.nth(0).locator('.cell-band').click()
+    await typesInto(0, 'third')
+    await cellCanvas(page, 1).locator('.collapse-all').click()
+    await typesInto(1, 'fourth')
+  })
+
+  await test.step('Canvas 의 글을 끌어 고르면 포커스가 터미널로 가지 않고 고른 글이 남는다', async () => {
+    await cellCanvas(page, 1).locator('.expand-all').click()
+    const text = (await cellCanvas(page, 1).locator('.markdown p').first().boundingBox())!
+    await page.mouse.move(text.x + 1, text.y + text.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(text.x + text.width - 1, text.y + text.height / 2, { steps: 5 })
+    await page.mouse.up()
+    await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toContain('first')
+    expect(await page.evaluate(() => document.activeElement?.closest('.xterm') === null)).toBe(true)
+  })
+})

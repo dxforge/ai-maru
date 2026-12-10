@@ -23,7 +23,15 @@ const emit = defineEmits<{
   grip: [e: PointerEvent]
   resetWidth: []
   move: [side: 'left' | 'right']
+  select: []
 }>()
+
+// 글을 끌어 골랐으면 `select` 를 내지 않는다. cell 을 고르면 포커스가 터미널로 가서 고른 글이 풀리기 때문이다. 버튼은
+// mousedown 을 막아 앞서 고른 글이 그대로 남으므로, 버튼을 누른 것은 고른 글이 있어도 `select` 를 낸다.
+function onClick(e: MouseEvent): void {
+  if (!(e.target as Element).closest('button') && getSelection()?.toString()) return
+  emit('select')
+}
 
 const panel = useTemplateRef<HTMLElement>('panel')
 
@@ -82,6 +90,7 @@ function onTransition(e: TransitionEvent): void {
     @transitioncancel="onTransition"
     @mouseenter="canvas.hold(true)"
     @mouseleave="canvas.hold(false)"
+    @click="onClick"
   >
     <header class="bar">
       <!-- 카드를 모두 펴고 접는 버튼은 보기 메뉴 옆에 둔다. 이 버튼은 지금 보기에 든 카드에만 작용하기 때문이다. -->

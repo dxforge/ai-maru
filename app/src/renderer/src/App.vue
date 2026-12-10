@@ -1639,6 +1639,7 @@ void window.maru.restoreScreen().then((r) => {
               @grip="(e) => resizeCanvas(e, c, cv.grip, cv.room)"
               @reset-width="workspaces.setCanvas(c.key, { width: undefined })"
               @move="(to) => moveCanvas(to, c)"
+              @select="selectCell(c.key)"
             />
           </div>
           <div
