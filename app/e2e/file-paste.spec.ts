@@ -220,7 +220,7 @@ const rawInput = (out: string) => () => existsSync(out) && readFileSync(out, 'la
 
 const canvasImageWidths = (page: Page) =>
   page
-    .locator('.canvas .image')
+    .locator('.panes.selected .canvas .image')
     .evaluateAll((imgs) => imgs.map((img) => (img as HTMLImageElement).naturalWidth))
 
 test('이미지만 든 클립보드를 붙여넣거나 ⌃V 를 누르면 프로그램이 받을 입력은 그대로 가고, 누를 때마다 Canvas 에 그 이미지가 한 장씩 뜬다', async ({

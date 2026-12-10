@@ -142,6 +142,29 @@ describe('parseScreen', () => {
     expect(joinTables(reparse(t))!.workspaces[0].cells[0]).not.toHaveProperty('home')
   })
 
+  it('cell 의 Canvas 열림·폭·쪽은 표로 나눴다 이어도 그대로이고, 읽지 못한 값은 cell 을 남긴 채 그 값만 버린다', () => {
+    const s = clone() as ScreenState
+    const canvas = { open: true, width: 300, side: 'left' } as const
+    Object.assign(s.workspaces[0].cells[0], { canvas })
+    const parsed = parseScreen(s)!
+    expect(parsed.workspaces[0].cells[0].canvas).toEqual(canvas)
+    expect(joinTables(reparse(splitScreen(parsed)))!.workspaces[0].cells[0].canvas).toEqual(canvas)
+
+    const cellWith = (canvas: unknown) => {
+      Object.assign(s.workspaces[0].cells[0], { canvas })
+      return parseScreen(s)!.workspaces[0].cells[0]
+    }
+    expect(cellWith({ open: true, width: 10, side: 'up' }).canvas).toEqual({
+      open: true,
+      width: 240
+    })
+    expect(cellWith({ open: false, width: '300', side: 'right' })).not.toHaveProperty('canvas')
+    expect(cellWith('x')).not.toHaveProperty('canvas')
+    const t = splitScreen(parsed)
+    Object.assign(t.cells.rows[0], { canvas: { width: Infinity, side: 'left' } })
+    expect(joinTables(reparse(t))!.workspaces[0].cells[0].canvas).toEqual({ side: 'left' })
+  })
+
   it('cell 의 pane 폭은 없어도 되고, 있으면 그대로 돌려준다', () => {
     const s = clone() as ScreenState
     s.workspaces[0].cells[0].paneCols = 110

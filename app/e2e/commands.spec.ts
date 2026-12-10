@@ -80,7 +80,7 @@ test('명령은 File·View 메뉴 맨 위에 단축키와 함께 팔레트의 �
     ['launch-split-right', 'Launch Split Right…', null],
     ['launch-split-down', 'Launch Split Down…', null]
   ])
-  expect(menus.view.slice(0, 31)).toEqual([
+  expect(menus.view.slice(0, 33)).toEqual([
     ['next-cell', 'Next Cell', 'Shift+Command+]'],
     ['previous-cell', 'Previous Cell', 'Shift+Command+['],
     ['widen-cell', 'Widen Cell', 'Shift+Command+.'],
@@ -105,6 +105,8 @@ test('명령은 File·View 메뉴 맨 위에 단축키와 함께 팔레트의 �
     ['-', '', null],
     ['toggle-sidebar', 'Toggle Sidebar', 'Command+B'],
     ['toggle-canvas', 'Toggle Canvas', 'Alt+Command+B'],
+    ['move-canvas-left', 'Move Canvas Left', null],
+    ['move-canvas-right', 'Move Canvas Right', null],
     ['toggle-view-mode', 'Toggle View Mode', 'Command+\\'],
     ['-', '', null],
     ['increase-font-size', 'Increase Font Size', 'Command+Plus'],

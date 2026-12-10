@@ -96,6 +96,7 @@ describe('snapshot·restore', () => {
     src.set(ws, p.ptyId, { cwd: '/moved', cwdReports: 1, title: 'vim' })
     ws.setFontSize(selected(ws).key, 18)
     ws.setPaneCols(selected(ws).key, 110)
+    ws.setCanvas(selected(ws).key, { open: true, width: 320, side: 'left' })
     ws.rename(ws.list.value[1].key, '리뷰')
     ws.toggleKeep(ws.list.value[0].key)
     const split = ws.list.value[1].cells[0]
@@ -527,6 +528,28 @@ describe('workspaces', () => {
     ws.open()
     ws.openCellFrom(ws.cells()[0].id, {})
     expect(ws.cells().map((w) => w.fontSize)).toEqual([20, undefined, undefined])
+  })
+
+  it('setCanvas 는 그 cell 의 Canvas 만 바꾸고, 닫혀 있고 처음 폭으로 오른쪽에 붙으면 필드를 지운다', () => {
+    const ws = opened(2)
+    const key = selected(ws).key
+    ws.setCanvas(key, { open: true })
+    ws.setCanvas(key, { width: 300 })
+    ws.setCanvas(key, { side: 'left' })
+    expect(ws.cells().map((c) => c.canvas)).toEqual([
+      undefined,
+      { open: true, width: 300, side: 'left' }
+    ])
+    ws.setCanvas(key, { open: false, width: undefined })
+    expect(selected(ws).canvas).toEqual({ side: 'left' })
+    ws.setCanvas(key, { side: 'right' })
+    expect(ws.cells().map((c) => 'canvas' in c)).toEqual([false, false])
+    expect(
+      ws
+        .snapshot()
+        .workspaces.flatMap((w) => w.cells)
+        .some((c) => 'canvas' in c)
+    ).toBe(false)
   })
 
   it('setPaneCols 는 그 cell 의 pane 폭만 바꾸고, undefined 면 지운다', () => {

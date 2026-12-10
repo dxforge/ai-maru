@@ -53,7 +53,14 @@ type CellOf<P> = {
    * 뺀 모양으로 되돌린다. 나누기·닫기로 보이는 모양이 바뀌었거나 background pane 이 남지 않으면 없다.
    */
   home?: Layout
+  canvas?: CanvasPrefs
 }
+
+/**
+ * cell 에 붙는 Canvas 의 열림·폭·쪽이다. 닫혀 있고 폭을 정한 적 없고 오른쪽에 붙으면 없다. `width` 가 없으면 처음 폭
+ * (`canvasWidthOf`)을 쓴다.
+ */
+export type CanvasPrefs = { open?: true; width?: number; side?: 'left' }
 
 /**
  * `name` 은 사용자가 바꾼 이름이다. 없으면 `workspaceName` 이 짓는다. `dir` 이 첫 pane 의 작업 트리 안이면 그 저장소
@@ -88,7 +95,10 @@ export type ScreenState = {
    */
   sidebar: { open: boolean; width: number; folded: string[] }
   viewMode: 'single' | 'columns'
-  /** 폭을 끌어 바꾼 적이 없으면 없다 — 그동안은 창 폭에 비례하는 기본 폭을 쓴다. */
+  /**
+   * 창 하나에 Canvas 하나이던 빌드가 끌어 정한 폭이다. 지금은 Canvas 폭을 정한 적 없는 cell 의 처음 폭으로만 읽고,
+   * 받은 그대로 다시 쓴다.
+   */
   canvas?: { width: number }
 }
 
@@ -156,7 +166,7 @@ function omit<T extends object, K extends keyof T>(o: T, ...keys: K[]): Omit<T, 
   return r
 }
 
-function compact<T extends object>(o: T): T {
+export function compact<T extends object>(o: T): T {
   for (const k of Object.keys(o) as (keyof T)[]) if (o[k] === undefined) delete o[k]
   return o
 }
@@ -240,6 +250,19 @@ function parseCellFields(v: Obj): Pick<CellOf<never>, 'fontSize' | 'paneCols'> |
   return { fontSize, paneCols }
 }
 
+// 읽지 못한 값은 cell 을 버리지 않고 그 값만 버린다. 잃어도 Canvas 가 닫힌 채 처음 폭으로 오른쪽에 붙을 뿐이기 때문이다.
+function parseCellCanvas(v: unknown): CanvasPrefs | undefined {
+  if (!isObject(v)) return undefined
+  const { open, width, side } = v
+  const canvas = compact<CanvasPrefs>({
+    open: open === true || undefined,
+    width:
+      typeof width === 'number' && Number.isFinite(width) ? clampCanvasWidth(width) : undefined,
+    side: side === 'left' ? side : undefined
+  })
+  return Object.keys(canvas).length ? canvas : undefined
+}
+
 function parseScreenCell(v: unknown): ScreenCell | null {
   if (!isObject(v) || !isKey(v.key) || typeof v.id !== 'string' || !isKey(v.focused)) return null
   const fields = parseCellFields(v)
@@ -247,7 +270,17 @@ function parseScreenCell(v: unknown): ScreenCell | null {
   const layout = parseLayout(v.layout, isKey)
   if (!fields || !panes || !layout) return null
   const home = parseLayout(v.home, isKey) ?? undefined
-  return compact({ key: v.key, id: v.id, panes, layout, focused: v.focused, ...fields, home })
+  const canvas = parseCellCanvas(v.canvas)
+  return compact({
+    key: v.key,
+    id: v.id,
+    panes,
+    layout,
+    focused: v.focused,
+    ...fields,
+    home,
+    canvas
+  })
 }
 
 function parseWorkspaceRow(w: unknown): WorkspaceRow | null {
@@ -278,7 +311,16 @@ function parseCellRow(v: unknown): CellRow | null {
   if (!fields || !layout) return null
   // `home` 을 읽지 못하면 줄은 버리지 않고 `home` 만 버린다. `home` 이 없으면 background pane 을 꺼낼 때 cell 오른쪽 끝에 붙일 뿐이기 때문이다.
   const home = parseLayout(v.home, isString) ?? undefined
-  return compact({ id: v.id, workspace: v.workspace, layout, focused: v.focused, ...fields, home })
+  const canvas = parseCellCanvas(v.canvas)
+  return compact({
+    id: v.id,
+    workspace: v.workspace,
+    layout,
+    focused: v.focused,
+    ...fields,
+    home,
+    canvas
+  })
 }
 
 function parsePaneRow(v: unknown): PaneRow | null {

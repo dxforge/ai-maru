@@ -482,7 +482,7 @@ test('재시작 직후 남은 pty 가 곧바로 부른 maru canvas put 은 창�
   const { page: again } = await launch()
   await expect.poll(readResult(out), { timeout: 15_000 }).toBe('code=0')
   await expect(canvasTitles(again)).toHaveText(['restarted'])
-  await expect(again.locator('.canvas .markdown h1')).toHaveText('Restarted')
+  await expect(again.locator('.panes.selected .canvas .markdown h1')).toHaveText('Restarted')
 })
 
 test('재시작 전에 maru cell new 가 찍은 cell id 로 재시작 뒤에도 maru pane new --cell 이 그 cell 에 띄우고, --cell 없는 maru pane new 는 되살린 pane 을 나눈다', async ({

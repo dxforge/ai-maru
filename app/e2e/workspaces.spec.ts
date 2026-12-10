@@ -166,7 +166,7 @@ test('다른 곳을 눌러 터미널의 포커스가 빠진 뒤 선택된 cell �
   await putCanvas(app, { id: 'a', kind: 'markdown', text: '# 문서\n\n본문\n' })
   const sidebar = page.locator('.sidebar')
   const blurs = [
-    () => page.locator('.canvas .markdown p').click(),
+    () => page.locator('.panes.selected .canvas .markdown p').click(),
     async () => {
       const box = (await sidebar.boundingBox())!
       await sidebar.click({ position: { x: box.width / 2, y: box.height - 10 } })

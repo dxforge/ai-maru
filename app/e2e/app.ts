@@ -971,7 +971,7 @@ export function sidebarResizer(page: Page): Locator {
 }
 
 export function canvasPanel(page: Page): Locator {
-  return page.locator('.canvas')
+  return page.locator('.panes.selected .canvas')
 }
 
 export function canvasButton(page: Page): Locator {
@@ -979,15 +979,15 @@ export function canvasButton(page: Page): Locator {
 }
 
 export function canvasTitles(page: Page): Locator {
-  return page.locator('.canvas .cards .title')
+  return canvasPanel(page).locator('.cards .title')
 }
 
 export function toast(page: Page): Locator {
   return page.locator('.toast')
 }
 
-export function canvasResizer(page: Page): Locator {
-  return page.locator('.resizer:has(+ .canvas)')
+export function canvasGrip(page: Page): Locator {
+  return canvasPanel(page).locator('.grip')
 }
 
 /** Canvas 가 열리며 폭을 늘리는 transition 이 끝나 터미널 폭이 더 바뀌지 않을 때까지 기다린다. */
@@ -1026,8 +1026,11 @@ async function dragHandle(page: Page, handle: Locator, dx: number, grab: Grab = 
 }
 
 export async function dragCanvas(page: Page, dx: number): Promise<number> {
-  const width = (await canvasWidth(page)) - dx
-  await dragHandle(page, canvasResizer(page), dx)
+  const left = await canvasGrip(page).evaluate((el) => el.classList.contains('left'))
+  const width = (await canvasWidth(page)) + (left ? -dx : dx)
+  // columns 에서는 Canvas 가 열리며 넓어진 카드의 끝이 화면 밖에 있을 수 있다.
+  await canvasGrip(page).scrollIntoViewIfNeeded()
+  await dragHandle(page, canvasGrip(page), dx)
   await expect.poll(() => canvasWidth(page)).toBe(width)
   return width
 }

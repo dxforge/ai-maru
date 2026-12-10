@@ -7,6 +7,8 @@ import type { ProgramStatusState } from '../../../shared/program-status'
 import type { PtyState } from '../../../shared/pty-state'
 import {
   layoutKeys,
+  compact,
+  type CanvasPrefs,
   type LayoutPane,
   type SavedLayout,
   type ScreenCell,
@@ -723,6 +725,27 @@ export function createWorkspaces(
     if (c.layout) c.layout = clearCols(c.layout)
   }
 
+  /**
+   * cell 의 Canvas 를 열고 닫거나 폭·쪽을 바꾼다. `width` 를 undefined 로 주면 처음 폭으로 돌아간다. 닫혀 있고 폭을 정한
+   * 적 없고 오른쪽에 붙으면 `canvas` 를 지운다.
+   */
+  function setCanvas(
+    key: number,
+    patch: { open?: boolean; width?: number; side?: 'left' | 'right' }
+  ): void {
+    const c = cell(key)
+    if (!c) return
+    const next: CanvasPrefs = { ...c.canvas }
+    if (patch.open !== undefined) next.open = patch.open || undefined
+    if ('width' in patch) next.width = patch.width
+    if (patch.side !== undefined) next.side = patch.side === 'left' ? 'left' : undefined
+    compact(next)
+    // 바뀐 것이 없으면 그대로 둔다. 새 객체를 넣으면 cell 을 읽는 화면과 저장이 다시 돌기 때문이다.
+    if (JSON.stringify(next) === JSON.stringify(c.canvas ?? {})) return
+    if (Object.keys(next).length) c.canvas = next
+    else delete c.canvas
+  }
+
   /** 크기만 바꾼 `layout` 으로 갈아 끼운다. pane 구조가 다르면 그동안 split·닫기가 있었던 것이라 버린다. */
   function resize(key: number, layout: Layout): void {
     const c = cell(key)
@@ -811,6 +834,7 @@ export function createWorkspaces(
     splitFrom,
     pane,
     cellById,
+    setCanvas,
     paneByPty,
     paneOf,
     locate,

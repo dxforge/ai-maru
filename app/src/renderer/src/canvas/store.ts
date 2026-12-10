@@ -1,4 +1,13 @@
-import { computed, reactive, readonly, ref, shallowRef, toRaw } from 'vue'
+import {
+  computed,
+  effectScope,
+  reactive,
+  readonly,
+  ref,
+  shallowRef,
+  toRaw,
+  type EffectScope
+} from 'vue'
 import { isMermaidPath, type CanvasItem, type CanvasOwner } from '../../../shared/canvas'
 import {
   cellLabel,
@@ -37,11 +46,11 @@ export type CellName = { workspace: string; cell: Label }
 export type OpenCell = { id: string; group: string; name: CellName }
 
 /**
- * `'current'` 는 선택된 cell 을 따라가고, `{ cell }` 은 그 cell 에 고정한다. `'workspace'` 는 선택된 cell 이 속한
- * workspace 를 따라가고, `{ workspace }` 는 그 workspace 에 고정한다. `{ workspace }` 의 값은 workspace 이름이 아니라
- * workspace id(`OpenCell.group`)다.
+ * Canvas 하나의 보기다. `{ cell }` 은 그 cell 의 문서만 보인다. Canvas 가 붙은 cell 을 고른 `{ cell }` 이 「This cell」 이다.
+ * `'workspace'` 는 Canvas 가 붙은 cell 이 지금 속한 workspace 를 따라가고, `{ workspace }` 는 그 workspace 에 고정한다.
+ * `{ workspace }` 의 값은 workspace 이름이 아니라 workspace id(`OpenCell.group`)다.
  */
-export type CanvasView = 'current' | 'workspace' | 'all' | { cell: string } | { workspace: string }
+export type CanvasView = 'workspace' | 'all' | { cell: string } | { workspace: string }
 
 export function viewKey(v: CanvasView): string {
   if (typeof v === 'string') return v
@@ -81,35 +90,57 @@ export function groupChoices(choices: readonly CellChoice[]): ChoiceGroup[] {
 
 export type Canvas = ReturnType<typeof createCanvas>
 
-export function createCanvas(now: () => number = Date.now) {
+export type CellCanvas = ReturnType<Canvas['of']>
+
+export type Opener = { isOpen(cell: string): boolean; setOpen(cell: string, on: boolean): void }
+
+export function memoryOpener(): Opener {
+  const opened = reactive(new Set<string>())
+  return {
+    isOpen: (cell) => opened.has(cell),
+    setOpen: (cell, on) => void (on ? opened.add(cell) : opened.delete(cell))
+  }
+}
+
+/**
+ * 문서 목록은 창 하나에 하나이고, 보기·붙잡기·여닫기는 cell 에 붙은 Canvas(`of(cell)`)마다 따로다. 같은 문서가 여러
+ * Canvas 의 보기에 들 수 있으므로 접기·글자 배율·지우기는 모든 Canvas 에 함께 미친다.
+ */
+export function createCanvas(opener: Opener = memoryOpener(), now: () => number = Date.now) {
   const docs = ref<CanvasEntry[]>([])
   const expanded = reactive(new Set<string>())
   const zooms = reactive(new Map<string, number>())
-  const open = ref(false)
 
-  // 붙잡은 동안(`hold(true)`) 온 문서는 목록에 넣지 않고 쌓아 둔다. 목록이 바뀌면 커서 아래의 버튼이 다른 문서의
-  // 것으로 바뀌어, 누르려던 것과 다른 문서가 지워지기 때문이다. 닫힌 패널은 누를 수 없으므로 붙잡지 않는다.
-  let holding = false
+  // 붙잡은 동안(`hold(true)`) 그 Canvas 의 보기에 드는 문서는 목록에 넣지 않고 쌓아 둔다. 목록이 바뀌면 커서 아래의 버튼이
+  // 다른 문서의 것으로 바뀌어, 누르려던 것과 다른 문서가 지워지기 때문이다. 포인터는 Canvas 하나에만 있으므로 붙잡는
+  // Canvas 도 하나다. 닫힌 Canvas 는 누를 수 없으므로 붙잡지 않는다.
+  const holding = ref<string>()
   const held = ref<CanvasEntry[]>([])
 
-  const view = ref<CanvasView>('current')
+  const views = reactive(new Map<string, CanvasView>())
   const cells = shallowRef<readonly OpenCell[]>([])
-  const current = ref<string>()
   // 닫힌 cell 은 workspace 목록에서 빠져 이름을 구할 수 없으므로, 빠지기 직전의 이름을 기억해 둔다.
   const closed = reactive(new Map<string, OpenCell>())
   // 고정한 workspace 의 cell 이 모두 닫히거나 다른 workspace 로 옮겨지면 `choices` 에 그 workspace 의 cell 이 없어 이름을
   // 구할 수 없으므로, 이름을 따로 기억해 둔다.
   const workspaceNames = new Map<string, string>()
+  const panels = new Map<string, { scope: EffectScope; panel: ReturnType<typeof makePanel> }>()
 
-  /** 열린 cell 과 선택된 cell 이 바뀔 때마다 부른다. */
-  function sync(next: { cells: readonly OpenCell[]; current?: string }): void {
-    const ids = new Set(next.cells.map((c) => c.id))
+  /** 열린 cell 이 바뀔 때마다 부른다. */
+  function sync(next: readonly OpenCell[]): void {
+    const ids = new Set(next.map((c) => c.id))
     for (const c of cells.value) if (!ids.has(c.id)) closed.set(c.id, c)
     for (const id of ids) closed.delete(id)
-    for (const c of next.cells) workspaceNames.set(c.group, c.name.workspace)
-    // `App.vue` 의 watch 는 다른 cell 을 고를 때도 `sync` 를 부른다. 목록이 그대로이면 `cells` 를 바꾸지 않는다. 바꾸면 `cells` 를 읽는 `choices` 와 드롭다운이 다시 그려지기 때문이다.
-    if (JSON.stringify(next.cells) !== JSON.stringify(cells.value)) cells.value = next.cells
-    current.value = next.current
+    for (const c of next) workspaceNames.set(c.group, c.name.workspace)
+    for (const [id, { scope }] of panels) {
+      if (ids.has(id)) continue
+      scope.stop()
+      panels.delete(id)
+      views.delete(id)
+      if (holding.value === id) unhold()
+    }
+    // `App.vue` 의 watch 는 cell 이름만 바뀌어도 `sync` 를 부른다. 목록이 그대로이면 `cells` 를 바꾸지 않는다. 바꾸면 `cells` 를 읽는 `choices` 와 드롭다운이 다시 그려지기 때문이다.
+    if (JSON.stringify(next) !== JSON.stringify(cells.value)) cells.value = next
   }
 
   function cellOf(cell: string | undefined): OpenCell | undefined {
@@ -117,54 +148,24 @@ export function createCanvas(now: () => number = Date.now) {
     return cells.value.find((c) => c.id === cell) ?? closed.get(cell)
   }
 
-  const target = computed((): 'all' | { cell: string } | { workspace: string } | undefined => {
-    const v = view.value
-    if (v === 'current') return current.value === undefined ? undefined : { cell: current.value }
-    if (v === 'workspace') {
-      const workspace = cellOf(current.value)?.group
-      return workspace === undefined ? undefined : { workspace }
-    }
-    return v
-  })
+  const viewOf = (cell: string): CanvasView => views.get(cell) ?? { cell }
 
-  /** 보기가 고른 cell 의 id. cell 보기가 아니면 null, 「현재 cell」 인데 선택된 cell 이 없으면 undefined 다. */
-  const viewCell = computed((): string | null | undefined => {
-    const t = target.value
-    if (typeof t === 'object' && 'cell' in t) return t.cell
-    return view.value === 'current' ? undefined : null
-  })
+  function targetOf(cell: string): 'all' | { cell: string } | { workspace: string } | undefined {
+    const v = viewOf(cell)
+    if (v !== 'workspace') return v
+    const workspace = cellOf(cell)?.group
+    return workspace === undefined ? undefined : { workspace }
+  }
 
-  /** 보기가 고른 workspace 의 id. workspace 보기가 아니면 null, 「현재 workspace」 인데 선택된 cell 이 없으면 undefined 다. */
-  const viewWorkspace = computed((): string | null | undefined => {
-    const t = target.value
-    if (typeof t === 'object' && 'workspace' in t) return t.workspace
-    return view.value === 'workspace' ? undefined : null
-  })
+  function inViewOf(cell: string, entry: CanvasEntry): boolean {
+    return inTarget(targetOf(cell), entry)
+  }
 
-  function inView(entry: CanvasEntry): boolean {
-    const t = target.value
+  function inTarget(t: ReturnType<typeof targetOf>, entry: CanvasEntry): boolean {
     if (t === undefined) return false
     if (t === 'all') return true
     return 'cell' in t ? entry.cell === t.cell : cellOf(entry.cell)?.group === t.workspace
   }
-
-  // 고른 닫힌 cell 은 문서가 모두 지워져도 남긴다. 빠지면 드롭다운에 체크된 항목이 없어지기 때문이다.
-  const choices = computed((): ChoiceGroup[] => {
-    const groups = groupChoices([
-      ...cells.value.map((c) => ({ ...c, closed: false })),
-      ...[...closed.values()]
-        .filter((c) => c.id === viewCell.value || docs.value.some((d) => d.cell === c.id))
-        .map((c) => ({ ...c, closed: true }))
-    ])
-    // 고정한 workspace 의 그룹이 없으면(cell 이 모두 닫혔거나 다른 workspace 로 옮겨졌으면) 빈 `ChoiceGroup` 으로
-    // 남긴다. 빠지면 드롭다운에 체크된 항목이 없어지기 때문이다. `'workspace'` 보기의 workspace 에는 선택된 열린 cell 이
-    // 늘 있어 그 그룹이 빠지지 않는다.
-    const fixed = view.value === 'workspace' ? null : viewWorkspace.value
-    const name = typeof fixed === 'string' ? workspaceNames.get(fixed) : undefined
-    if (typeof fixed === 'string' && name !== undefined && !groups.some((g) => g.id === fixed))
-      groups.push({ id: fixed, workspace: name, cells: [] })
-    return groups
-  })
 
   // 같은 문서가 강조를 기다리는 동안 다시 오면, 늦게 끝난 앞 것이 새 것을 덮지 않게 마지막으로 온 것만 넣는다.
   const waiting = new Map<string, CanvasEntry>()
@@ -186,29 +187,41 @@ export function createCanvas(now: () => number = Date.now) {
     })
   }
 
-  // 지금 보기에 들지 않는 문서로는 닫힌 패널을 열지 않는다. 열어도 그 문서는 보이지 않고 터미널 영역만 좁아지기 때문이다.
+  // 보기에 드는 Canvas 만 연다. 보기에 들지 않는 Canvas 를 열어도 그 문서는 보이지 않고 터미널 영역만 좁아지기 때문이다.
+  // 같은 문서가 먼저 쌓여 있으면 뒤의 것도 쌓는다. 따로 넣으면 앞 것이 놓일 때 뒤의 것을 덮기 때문이다.
   function show(entry: CanvasEntry): void {
-    if (holding) return void held.value.push(entry)
-    place(entry)
-    if (inView(entry)) open.value = true
+    for (const c of cells.value) if (inViewOf(c.id, entry)) opener.setOpen(c.id, true)
+    const h = holding.value
+    if ((h !== undefined && inViewOf(h, entry)) || held.value.some((d) => d.key === entry.key))
+      held.value.push(entry)
+    else place(entry)
   }
 
   function flush(): void {
     for (const entry of held.value.splice(0)) place(entry)
   }
 
-  function hold(on: boolean): void {
-    holding = on && open.value
-    if (!holding) flush()
+  function unhold(): void {
+    holding.value = undefined
+    flush()
   }
 
-  // 닫으면서 쌓인 문서는 목록에 넣기만 하고 패널은 열지 않는다. put 처럼 패널을 열면 닫은 패널이 바로 다시 열리기 때문이다.
-  function setOpen(on: boolean): void {
+  // 다른 Canvas 를 붙잡으면 앞 Canvas 가 쌓은 문서를 먼저 목록에 넣는다. 그러지 않으면 앞 Canvas 의 보기에 드는 문서가 쌓인
+  // 채 남기 때문이다. 붙잡기를 푸는 요청은 지금 붙잡은 Canvas 에서 온 것만 받는다. 앞 Canvas 의 mouseleave 가 다음 Canvas 의
+  // mouseenter 보다 늦게 와도 새로 붙잡은 Canvas 를 풀지 않기 위해서다.
+  function hold(cell: string, on: boolean): void {
     if (!on) {
-      holding = false
-      flush()
+      if (holding.value === cell) unhold()
+      return
     }
-    open.value = on
+    if (holding.value !== undefined && holding.value !== cell) unhold()
+    if (opener.isOpen(cell)) holding.value = cell
+  }
+
+  // 닫으면서 쌓인 문서는 목록에 넣기만 하고 Canvas 는 열지 않는다. put 처럼 열면 닫은 Canvas 가 바로 다시 열리기 때문이다.
+  function setOpen(cell: string, on: boolean): void {
+    if (!on && holding.value === cell) unhold()
+    opener.setOpen(cell, on)
   }
 
   function place(entry: CanvasEntry): void {
@@ -236,53 +249,104 @@ export function createCanvas(now: () => number = Date.now) {
     zooms.delete(key)
   }
 
-  function setZoom(key: string, scale: number): void {
-    zooms.set(key, scale)
-  }
-
   function expand(key: string, on: boolean): void {
     if (on) expanded.add(key)
     else expanded.delete(key)
   }
 
-  return {
-    docs: readonly(docs),
-    shown: computed(() => docs.value.filter(inView)),
+  const shared = {
     expanded: readonly(expanded),
-    open: readonly(open),
-    held: computed(() => held.value.filter(inView).length),
-    view: readonly(view),
-    viewCell,
-    viewWorkspace,
-    /** 보기가 고른 workspace 의 이름. workspace 보기가 아니거나 선택된 cell 이 없으면 undefined 다. */
-    workspaceName: computed((): string | undefined => {
-      const ws = viewWorkspace.value
-      return typeof ws === 'string' ? choices.value.find((g) => g.id === ws)?.workspace : undefined
-    }),
-    // 거르는 대상이 같은 보기는 같은 key 다. 따라가는 보기는 지금 따라간 cell 또는 workspace 의 key 를 쓰므로,
-    // `'current'` 와 그 cell 에 고정한 `{ cell }` 은 key 가 같다.
-    shownKey: computed((): string =>
-      target.value === undefined ? viewKey(view.value) : viewKey(target.value)
-    ),
-    choices,
+    expand,
+    remove,
+    flush,
+    zoomOf: (key: string): number => zooms.get(key) ?? 1,
+    setZoom: (key: string, scale: number): void => void zooms.set(key, scale),
     nameOf: (cell: string | undefined): CellName | undefined => cellOf(cell)?.name,
-    isClosed: (cell: string): boolean => closed.has(cell),
-    /** 열려 있거나, 닫혔지만 이름을 기억하는 cell 인가. */
+    isClosed: (cell: string): boolean => closed.has(cell)
+  }
+
+  function makePanel(cell: string) {
+    const view = computed(() => viewOf(cell))
+    const target = computed(() => targetOf(cell))
+    const inView = (entry: CanvasEntry): boolean => inTarget(target.value, entry)
+
+    const viewCell = computed((): string | null => {
+      const v = view.value
+      return typeof v === 'object' && 'cell' in v ? v.cell : null
+    })
+
+    /** 보기가 고른 workspace 의 id. workspace 보기가 아니면 null, Canvas 가 붙은 cell 을 모르면 undefined 다. */
+    const viewWorkspace = computed((): string | null | undefined => {
+      const t = target.value
+      if (typeof t === 'object' && 'workspace' in t) return t.workspace
+      return view.value === 'workspace' ? undefined : null
+    })
+
+    // 고른 닫힌 cell 은 문서가 모두 지워져도 남긴다. 빠지면 드롭다운에 체크된 항목이 없어지기 때문이다. Canvas 가 붙은
+    // cell 은 「This cell」 로 고르므로 넣지 않는다.
+    const choices = computed((): ChoiceGroup[] => {
+      const groups = groupChoices([
+        ...cells.value.filter((c) => c.id !== cell).map((c) => ({ ...c, closed: false })),
+        ...[...closed.values()]
+          .filter((c) => c.id === viewCell.value || docs.value.some((d) => d.cell === c.id))
+          .map((c) => ({ ...c, closed: true }))
+      ])
+      // 고정한 workspace 의 그룹이 없으면(cell 이 모두 닫혔거나 다른 workspace 로 옮겨졌으면) 빈 `ChoiceGroup` 으로
+      // 남긴다. 빠지면 드롭다운에 체크된 항목이 없어지기 때문이다.
+      const fixed = view.value === 'workspace' ? null : viewWorkspace.value
+      const name = typeof fixed === 'string' ? workspaceNames.get(fixed) : undefined
+      if (typeof fixed === 'string' && name !== undefined && !groups.some((g) => g.id === fixed))
+        groups.push({ id: fixed, workspace: name, cells: [] })
+      return groups
+    })
+
+    return {
+      ...shared,
+      cell,
+      open: computed(() => opener.isOpen(cell)),
+      shown: computed(() => docs.value.filter(inView)),
+      held: computed(() => held.value.filter(inView).length),
+      view,
+      viewCell,
+      viewWorkspace,
+      self: computed(() => viewCell.value === cell),
+      workspaceName: computed((): string | undefined => {
+        const ws = viewWorkspace.value
+        return typeof ws === 'string' ? workspaceNames.get(ws) : undefined
+      }),
+      // 거르는 대상이 같은 보기는 같은 key 다. 따라가는 `'workspace'` 는 지금 따라간 workspace 의 key 를 쓴다.
+      shownKey: computed((): string =>
+        target.value === undefined ? viewKey(view.value) : viewKey(target.value)
+      ),
+      choices,
+      choose: (v: CanvasView): void => void views.set(cell, v),
+      hold: (on: boolean): void => hold(cell, on),
+      expandAll: (): void => docs.value.filter(inView).forEach((d) => expanded.add(d.key)),
+      collapseAll: (): void => docs.value.filter(inView).forEach((d) => expanded.delete(d.key)),
+      close: (): void => setOpen(cell, false),
+      toggle: (): void => setOpen(cell, !opener.isOpen(cell))
+    }
+  }
+
+  /** cell 에 붙은 Canvas. cell 마다 한 번 만들어, 그 cell 이 닫힐 때까지 같은 것을 돌려준다. */
+  function of(cell: string): ReturnType<typeof makePanel> {
+    let p = panels.get(cell)
+    if (!p) {
+      const scope = effectScope(true)
+      p = { scope, panel: scope.run(() => makePanel(cell))! }
+      panels.set(cell, p)
+    }
+    return p.panel
+  }
+
+  return {
+    ...shared,
+    docs: readonly(docs),
     knows: (cell: string): boolean => cellOf(cell) !== undefined,
     entries,
     sync,
-    choose: (v: CanvasView): void => void (view.value = v),
     put,
-    hold,
-    flush,
-    remove,
-    expand,
-    zoomOf: (key: string): number => zooms.get(key) ?? 1,
-    setZoom,
-    expandAll: (): void => docs.value.filter(inView).forEach((d) => expanded.add(d.key)),
-    collapseAll: (): void => docs.value.filter(inView).forEach((d) => expanded.delete(d.key)),
-    close: (): void => setOpen(false),
-    toggle: (): void => setOpen(!open.value)
+    of
   }
 }
 

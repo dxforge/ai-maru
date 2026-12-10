@@ -44,6 +44,8 @@ describe('filterCommands', () => {
       'Go to Pane or Favorite…',
       'Toggle Sidebar',
       'Toggle Canvas',
+      'Move Canvas Left',
+      'Move Canvas Right',
       'Toggle View Mode',
       'Increase Font Size',
       'Decrease Font Size',
@@ -60,7 +62,8 @@ describe('filterCommands', () => {
   })
 
   it('단어가 이름에 모두 들어 있는 명령만 남기고 대소문자를 가리지 않는다', () => {
-    expect(titles('CANV')).toEqual(['Toggle Canvas'])
+    expect(titles('CANV')).toEqual(['Toggle Canvas', 'Move Canvas Left', 'Move Canvas Right'])
+    expect(titles('canvas left')).toEqual(['Move Canvas Left'])
     expect(titles('view')).toEqual(['Toggle View Mode'])
     expect(titles('space new')).toEqual(['New Workspace', 'Launch in New Workspace…'])
     expect(titles('new canvas')).toEqual([])
@@ -137,7 +140,13 @@ describe('menuSections', () => {
         'equalize-panes'
       ],
       ['command-palette', 'go-to-pane'],
-      ['toggle-sidebar', 'toggle-canvas', 'toggle-view-mode'],
+      [
+        'toggle-sidebar',
+        'toggle-canvas',
+        'move-canvas-left',
+        'move-canvas-right',
+        'toggle-view-mode'
+      ],
       ['increase-font-size', 'decrease-font-size', 'reset-font-size', 'clear-scrollback']
     ])
     expect(ids('app')).toEqual([['restart']])

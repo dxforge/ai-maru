@@ -1,22 +1,22 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
-import { viewKey, type Canvas, type CanvasView } from '../canvas/store'
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { viewKey, type CanvasView, type CellCanvas } from '../canvas/store'
 import { Check } from '@lucide/vue'
 import CellName from './CellName.vue'
 import FoldChevron from './FoldChevron.vue'
 
-const { canvas } = defineProps<{ canvas: Canvas }>()
+const { canvas } = defineProps<{ canvas: CellCanvas }>()
 
 const root = useTemplateRef<HTMLElement>('root')
 const opened = ref(false)
 
 const checked = (v: CanvasView): boolean => viewKey(v) === viewKey(canvas.view.value)
 
-const fixed = [
-  { view: 'current', text: 'Current cell' },
-  { view: 'workspace', text: 'Current workspace' },
-  { view: 'all', text: 'All documents' }
-] as const
+const fixed = computed((): { key: string; view: CanvasView; text: string }[] => [
+  { key: 'self', view: { cell: canvas.cell }, text: 'This cell' },
+  { key: 'workspace', view: 'workspace', text: 'Current workspace' },
+  { key: 'all', view: 'all', text: 'All documents' }
+])
 
 function choose(v: CanvasView): void {
   canvas.choose(v)
@@ -48,7 +48,8 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeOutside, 
       @mousedown.prevent
       @click="opened = !opened"
     >
-      <span v-if="canvas.view.value === 'all'" class="label">All documents</span>
+      <span v-if="canvas.self.value" class="label">This cell</span>
+      <span v-else-if="canvas.view.value === 'all'" class="label">All documents</span>
       <span v-else-if="canvas.viewWorkspace.value !== null" class="label">{{
         canvas.workspaceName.value ?? 'Current workspace'
       }}</span>
@@ -59,14 +60,13 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeOutside, 
           >closed</span
         ></template
       >
-      <span v-else class="label">Current cell</span>
       <FoldChevron class="chev" :open="true" />
     </button>
     <div v-if="opened" v-overlay-scroll="'y'" class="menu popup-menu" role="menu">
       <button
         v-for="it in fixed"
-        :key="it.view"
-        :class="it.view"
+        :key="it.key"
+        :class="it.key"
         role="menuitemradio"
         :aria-checked="checked(it.view)"
         @mousedown.prevent

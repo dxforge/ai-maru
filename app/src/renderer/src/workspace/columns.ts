@@ -1,4 +1,5 @@
 import { PANE_MAX_COLS, PANE_MIN } from '../../../shared/layout'
+import { clampCanvasWidth } from '../../../shared/screen'
 import { EPSILON } from './layout'
 
 export function stepPaneCols(cols: number, by: 1 | -1, step: number): number {
@@ -48,4 +49,37 @@ export function paneCells(cols: number, cellWidth: number): number {
  */
 export function columnWidth(cols: number, cellWidth: number): number {
   return paneCells(cols, cellWidth) * cellWidth
+}
+
+export function canvasWidthOf(
+  set: number | undefined,
+  legacy: number | undefined,
+  columnCols: number,
+  cellWidth: number
+): number {
+  return set ?? legacy ?? clampCanvasWidth(columnWidth(columnCols, cellWidth))
+}
+
+/**
+ * Canvas 의 폭 잡이가 Canvas 의 어느 끝에 있는가. columns 는 Canvas 의 오른쪽 끝을 끌어 카드 폭을 바꾼다. single 은 터미널
+ * 영역과 맞닿은 끝을 끈다.
+ */
+export function canvasGrip(columns: boolean, side: 'left' | 'right'): 'left' | 'right' {
+  return columns || side === 'left' ? 'right' : 'left'
+}
+
+/**
+ * 보이는 폭이 `from` 인 Canvas 의 폭 잡이(`grip`)를 `dx` 만큼 끌었을 때 저장할 폭. `room` 은 터미널 영역이 pane 의 최소
+ * 크기까지 더 줄 수 있는 폭이고, single 은 Canvas 가 `from + room` 까지 넓어지면 멈춘다. 그보다 넓게 정해도 보이는 폭은
+ * 그대로라 끌어도 움직이지 않기 때문이다. 영역이 좁아 Canvas 가 최소 폭보다 좁게 보여도 최소 폭 아래로는 저장하지 않는다.
+ * 저장한 폭은 columns 에서도 쓰기 때문이다.
+ */
+export function draggedCanvasWidth(
+  from: number,
+  dx: number,
+  grip: 'left' | 'right',
+  room: number | undefined
+): number {
+  const max = room === undefined ? Infinity : from + room
+  return clampCanvasWidth(Math.min(max, from + (grip === 'right' ? dx : -dx)))
 }

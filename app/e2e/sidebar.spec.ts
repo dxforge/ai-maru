@@ -973,7 +973,6 @@ const outsideSpots = async (page: Page) => {
   return [
     { x: list.x + list.width / 2, y: list.y + list.height - 8 },
     await center(page.locator('.sidebar .titlebar')),
-    await center(page.locator('.canvas .title-row')),
     await center(page.locator('.panel-bar .titlebar')),
     await center(page.locator('.main-top'))
   ]
@@ -987,7 +986,6 @@ test('workspace 메뉴는 바깥 어디를 눌러도 닫히며 누른 자리의 
   await run(page, 'echo a-$((1+1))', 'a-2')
   await newWorkspace(launched, 2)
   await newCell(launched, 3)
-  await openCanvas(launched)
   await expect(cellGroups(page).nth(2)).toHaveClass(/selected/)
 
   await openWorkspaceMenu(page, 0)
