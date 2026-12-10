@@ -281,7 +281,7 @@ async function expectSidebarRegions(
   const list = await box(page.locator('.sidebar .list'))
   const used = await box(page.locator('.sidebar .workspaces'))
   const bar = await box(scrollbar)
-  // 사이드바 너비를 바꾸는 `.resizer` 는 사이드바 오른쪽 끝에 겹치고 no-drag 다.
+  // 사이드바 너비를 바꾸는 `.resizer` 는 no-drag 다. 터미널 영역 옆 여백이 핸들보다 좁으면 사이드바 오른쪽 끝에 겹친다.
   const resizer = open ? await box(page.locator('.resizer').first()) : undefined
   const inside = (r: typeof nav, x: number, y: number): boolean =>
     x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height
@@ -954,11 +954,12 @@ const outsideSpots = async (page: Page) => {
     { x: list.x + list.width / 2, y: list.y + list.height - 8 },
     await center(page.locator('.sidebar .titlebar')),
     await center(page.locator('.canvas .title-row')),
-    await center(page.locator('.panel-bar .titlebar'))
+    await center(page.locator('.panel-bar .titlebar')),
+    await center(page.locator('.main-top'))
   ]
 }
 
-test('workspace 메뉴는 바깥 어디를 눌러도 닫히며 누른 자리의 동작도 하고, 열린 동안에는 창 드래그 영역을 꺼서 사이드바 빈 곳·제목 줄을 눌러도 닫힌다', async ({
+test('workspace 메뉴는 바깥 어디를 눌러도 닫히며 누른 자리의 동작도 하고, 열린 동안에는 창 드래그 영역을 꺼서 사이드바 빈 곳·제목 줄·터미널 영역 위 여백을 눌러도 닫힌다', async ({
   launch
 }) => {
   const launched = await launch()
