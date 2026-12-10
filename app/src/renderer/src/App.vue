@@ -582,10 +582,16 @@ const RAIL_WIDTH = 85
 const resizing = ref<'side' | number | null>(null)
 const side = useTemplateRef<HTMLElement>('side')
 
+// columns 보기에서 끝까지 스크롤한 채 pane 이나 Canvas 를 좁히면 내용 폭이 줄어 브라우저가 스크롤을 당긴다. 그만큼 cell 이
+// 포인터 밑에서 옆으로 밀린다. 끄는 동안은 시작할 때의 스크롤 폭을 붙잡아 둔다.
+const scrollHold = ref(0)
+
 // 드래그하는 도중 패널을 닫으면 `.resizer` 가 DOM 에서 빠져 `pointerup` 을 받지 못하므로, window 에서 받는다.
 function drag(e: PointerEvent, panel: 'side' | Cell, move: (m: PointerEvent) => void): void {
   if (e.button !== 0) return
   resizing.value = panel === 'side' ? panel : panel.key
+  const area = terminalsArea.value
+  if (panel !== 'side' && viewMode.value === 'columns' && area) scrollHold.value = area.scrollWidth
   // 패널이 닫힌 뒤에도 포인터를 따라 폭을 바꾸면, 보이지 않는 폭이 바뀌어 저장된다.
   const open = (): boolean =>
     panel === 'side' ? sidebarOpen.value : canvas.of(panel.id).open.value
@@ -593,6 +599,7 @@ function drag(e: PointerEvent, panel: 'side' | Cell, move: (m: PointerEvent) => 
   const end = (): void => {
     off()
     resizing.value = null
+    scrollHold.value = 0
   }
   const off = listenWindowPointer(step, end)
 }
@@ -902,10 +909,6 @@ function commitPreview(): void {
   const c = workspaces.cells().find((x) => x.key === p.cell)
   if (c && p.layout !== c.layout) workspaces.resize(c.key, p.layout)
 }
-
-// columns 보기에서 끝까지 스크롤한 채 pane 을 좁히면 내용 폭이 줄어 브라우저가 스크롤을 당긴다. 그만큼 cell 이 포인터
-// 밑에서 옆으로 밀린다. 끄는 동안은 시작할 때의 스크롤 폭을 붙잡아 둔다.
-const scrollHold = ref(0)
 
 function dragDivider(e: PointerEvent, c: Cell, d: Target): void {
   if (e.button !== 0) return

@@ -841,6 +841,10 @@ const cellCanvas = (page: Page, i: number) =>
 const gridWidth = async (page: Page) =>
   (await page.locator('.panes.selected .grid').boundingBox())!.width
 const left = async (el: Locator) => (await el.boundingBox())!.x
+const right = async (el: Locator) => {
+  const b = (await el.boundingBox())!
+  return b.x + b.width
+}
 
 test('columns 에서 Canvas 는 문서를 보낸 cell 에만 붙어 카드를 넓히고, 끌개로 폭을·메뉴로 붙는 쪽을 바꾸며, 재시작 뒤 cell 마다 열림·폭·쪽이 이어진다', async ({
   launch
@@ -1011,4 +1015,39 @@ test('columns 에서 Canvas 를 눌러 cell 을 고를 때는 그 cell 을 화�
   expect(await settled(() => area.evaluate((el) => el.scrollLeft))).toBe(scrolled)
   await page.keyboard.type('echo stay-$((1+1))\n')
   await expect(screen(page)).toShow('stay-2')
+})
+
+test('columns 에서 끝까지 스크롤한 채 맨 끝 cell 의 Canvas 끌개를 좁혔다 넓혀도 끌개가 포인터 밑에 남는다', async ({
+  launch
+}) => {
+  const launched = await launch()
+  const { page } = launched
+  await toggleView(launched, 'columns')
+  await newCell(launched, 2)
+  await newCell(launched, 3)
+  await openCanvas(launched)
+  const area = page.locator('.terminals')
+  await panel(page).evaluate((el) =>
+    el.scrollIntoView({ block: 'nearest', inline: 'end', behavior: 'instant' })
+  )
+  await settled(() => area.evaluate((el) => el.scrollLeft))
+  expect(await area.evaluate((el) => el.scrollLeft + el.clientWidth)).toBe(
+    await area.evaluate((el) => el.scrollWidth)
+  )
+  const grip = (await canvasGrip(page).boundingBox())!
+  const [x, y] = [grip.x + grip.width / 2, grip.y + grip.height / 2]
+  const gripX = async () => {
+    await settled(() => area.evaluate((el) => el.scrollLeft))
+    const b = (await canvasGrip(page).boundingBox())!
+    return b.x + b.width / 2
+  }
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  for (const dx of [-100, -40]) {
+    await page.mouse.move(x + dx, y, { steps: 4 })
+    expect(Math.abs((await gripX()) - (x + dx))).toBeLessThanOrEqual(1)
+  }
+  const a = (await area.boundingBox())!
+  expect(await right(panel(page))).toBeLessThanOrEqual(a.x + a.width)
+  await page.mouse.up()
 })
