@@ -169,6 +169,7 @@ const headerBottom = computed(() => config.layout.value.header === 'bottom')
 
 const theme = computed(() => activeTheme(config.theme.value, prefersDark.value))
 const terminalTheme = computed(() => xtermTheme(theme.value))
+const light = computed(() => isLight(theme.value))
 watchEffect(() => {
   for (const [name, color] of Object.entries(uiColors(theme.value)))
     document.documentElement.style.setProperty(
@@ -1438,7 +1439,7 @@ void window.maru.restoreScreen().then((r) => {
 <template>
   <div
     class="app"
-    :class="{ 'header-bottom': headerBottom, light: isLight(theme) }"
+    :class="{ 'header-bottom': headerBottom, light }"
     @transitionend="panelTransition"
     @transitioncancel="panelTransition"
   >
@@ -1635,11 +1636,11 @@ void window.maru.restoreScreen().then((r) => {
 .app {
   --panel-duration: 180ms;
   --panel-easing: cubic-bezier(0.2, 0.8, 0.2, 1);
-  /* 터미널 영역(`.terminals`)과 창 위아래 끝 사이, 사이드바·Canvas 사이의 여백이다. */
   --main-gap-y: var(--space-4);
   --main-gap-x: var(--space-4);
-  /* 경계를 끄는 핸들이 여백 안에 들어가는 폭이다. 여백이 핸들보다 좁으면 나머지는 패널 쪽에 겹친다. */
-  --resizer-in-gap: min(var(--main-gap-x), 6px);
+  --resizer-width: 6px;
+  /* `.resizer` 가 여백 안에 들어가는 폭이다. 여백이 `.resizer` 보다 좁으면 나머지 폭은 패널 쪽에 겹친다. */
+  --resizer-in-gap: min(var(--main-gap-x), var(--resizer-width));
   position: relative;
   display: flex;
   height: 100%;
@@ -1666,28 +1667,27 @@ void window.maru.restoreScreen().then((r) => {
   flex: none;
   /* Canvas 쪽 경계는 DOM 에서 뒤에 오는 Canvas 보다 위에 그려야 포인터 이벤트를 받는다. */
   z-index: 2;
-  width: 6px;
-  margin: 0 calc(-1 * var(--resizer-in-gap)) 0 calc(var(--resizer-in-gap) - 6px);
+  width: var(--resizer-width);
+  margin: 0 calc(-1 * var(--resizer-in-gap)) 0 calc(var(--resizer-in-gap) - var(--resizer-width));
   cursor: col-resize;
 }
 
 .resizer.canvas-edge {
-  margin: 0 calc(var(--resizer-in-gap) - 6px) 0 calc(-1 * var(--resizer-in-gap));
+  margin: 0 calc(var(--resizer-in-gap) - var(--resizer-width)) 0 calc(-1 * var(--resizer-in-gap));
 }
 
-/* 터미널 영역을 여백을 두고 사이드바·Canvas 위에 얹는다. 사이드바·Canvas·panel bar 맨 위 줄의 아래 선을 여백에도 그어,
-   세 패널이 터미널 영역 밑으로 이어져 보이게 한다. */
+/* 사이드바·Canvas·panel bar 맨 위 줄의 아래 선을 여백에도 그어, 세 패널이 터미널 영역 밑으로 이어져 보이게 한다. */
 .main {
   position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
   padding: var(--main-gap-y) var(--main-gap-x);
-  background: linear-gradient(var(--line), var(--line)) 0 calc(var(--titlebar-height) - 1px) / 100%
-    1px no-repeat;
+  background: linear-gradient(var(--line), var(--line)) 0 var(--titlebar-height) / 100% 1px
+    no-repeat;
 }
 
-/* 터미널 영역 위 여백으로도 창을 끈다. 양옆 여백은 경계를 끄는 핸들의 자리라 비운다. */
+/* 터미널 영역 위 여백을 창 드래그 영역으로 둔다. 양옆 여백은 `.resizer` 자리라 뺀다. */
 .main-top {
   position: absolute;
   top: 0;
@@ -1710,7 +1710,6 @@ void window.maru.restoreScreen().then((r) => {
   background: color-mix(in srgb, var(--side), var(--ground));
 }
 
-/* 밝은 바탕에서는 짙은 그림자가 지저분해 보여, 테두리를 `--line` 그대로 두고 그림자를 옅게 한다. */
 .light .terminals {
   box-shadow:
     0 0 0 1px var(--line),
@@ -1724,7 +1723,7 @@ void window.maru.restoreScreen().then((r) => {
   overflow: clip;
 }
 
-/* single 의 cell 이 창 높이를 다 채우면, 띠 반대쪽 끝 pane 의 focus 테두리가 창 끝에 붙는다. 그 끝에만 여백을 둔다. */
+/* single 의 cell 이 터미널 영역 높이를 다 채우면, 띠 반대쪽 끝 pane 의 focus 테두리가 영역 끝에 붙는다. 그 끝에만 여백을 둔다. */
 .single .panes {
   bottom: var(--space-2);
 }

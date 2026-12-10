@@ -210,7 +210,7 @@ test('끄는 도중 사이드바를 닫아도 끌기가 끝나고, 그 뒤에도
   await expect.poll(async () => (await shellSize(page)).cols).toBeLessThan(before.cols)
 })
 
-test('고전 스크롤바 설정에서도 cell 의 별은 눌리고, 사이드바는 titlebar 와 마지막 workspace 아래의 빈 곳으로만 창을 끈다', async ({
+test('고전 스크롤바 설정에서도 cell 의 별은 눌리고, 사이드바는 titlebar 와 마지막 workspace 아래의 빈 곳으로만, 터미널 영역 둘레 여백은 위쪽으로만 창을 끈다', async ({
   launch,
   dataDir
 }) => {
@@ -236,7 +236,7 @@ test('고전 스크롤바 설정에서도 cell 의 별은 눌리고, 사이드�
     expect(await appRegionAt(page, list.x + list.width / 2, list.y + list.height - 4)).toBe('drag')
   })
 
-  await test.step('사이드바는 titlebar 와 마지막 workspace 아래의 빈 곳으로만 창을 끌고, workspace 들의 구간은 고전 스크롤바 설정에서도 어디든 끌지 않는다', async () => {
+  await test.step('사이드바는 titlebar 와 마지막 workspace 아래의 빈 곳으로만 창을 끌고, workspace 들의 구간은 고전 스크롤바 설정에서도 어디든 끌지 않는다. 터미널 영역 둘레 여백은 사이드바를 접거나 Canvas 를 열어도 위쪽으로만 창을 끈다', async () => {
     await run(page, 'maru job new --name web sleep 600 && echo job-$((1+1))', 'job-2')
     await expect(page.locator('.sidebar .job-row')).toHaveCount(1)
     await newCell(launched, 2)
@@ -246,8 +246,12 @@ test('고전 스크롤바 설정에서도 cell 의 별은 눌리고, 사이드�
 
     await panes(page).first().hover()
     await expectSidebarRegions(page, true, 'gap')
+    await expectMainGapRegions(page)
     await collapseSidebar(app, page)
     await expectSidebarRegions(page, false, 'gap')
+    await expectMainGapRegions(page)
+    await openCanvas(launched)
+    await expectMainGapRegions(page)
   })
 })
 
@@ -281,7 +285,7 @@ async function expectSidebarRegions(
   const list = await box(page.locator('.sidebar .list'))
   const used = await box(page.locator('.sidebar .workspaces'))
   const bar = await box(scrollbar)
-  // 사이드바 너비를 바꾸는 `.resizer` 는 no-drag 다. 터미널 영역 옆 여백이 핸들보다 좁으면 사이드바 오른쪽 끝에 겹친다.
+  // 사이드바 너비를 바꾸는 `.resizer` 는 no-drag 다. 터미널 영역 옆 여백이 `.resizer` 보다 좁으면 `.resizer` 가 사이드바 오른쪽 끝에 겹친다.
   const resizer = open ? await box(page.locator('.resizer').first()) : undefined
   const inside = (r: typeof nav, x: number, y: number): boolean =>
     x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height
@@ -303,6 +307,22 @@ async function expectSidebarRegions(
       return { x, y, region: regions[i], want: drag ? 'drag' : 'no-drag' }
     })
     .filter(({ region, want }) => region !== want)
+  expect(wrong).toEqual([])
+}
+
+/** 터미널 영역 둘레의 여백 가운데 위쪽만 창 드래그 영역이다. 위쪽 양 끝과 양옆·아래는 `.resizer` 자리이거나 끌지 않는 곳이다. */
+async function expectMainGapRegions(page: Page): Promise<void> {
+  const main = await box(page.locator('.main'))
+  const card = await box(page.locator('.terminals'))
+  const inCard = (x: number): boolean => x >= card.x && x < card.x + card.width
+  const points: { x: number; y: number }[] = []
+  for (let y = main.y + 1; y < main.y + main.height; y += 2)
+    for (let x = main.x + 1; x < main.x + main.width; x += 2)
+      if (!(inCard(x) && y >= card.y && y < card.y + card.height)) points.push({ x, y })
+  const regions = await appRegionsAt(page, points)
+  const wrong = points
+    .map(({ x, y }, i) => ({ x, y, drag: regions[i] === 'drag', want: y < card.y && inCard(x) }))
+    .filter(({ drag, want }) => drag !== want)
   expect(wrong).toEqual([])
 }
 

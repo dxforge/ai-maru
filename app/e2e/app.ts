@@ -986,7 +986,7 @@ export function toast(page: Page): Locator {
   return page.locator('.toast')
 }
 
-function canvasResizer(page: Page): Locator {
+export function canvasResizer(page: Page): Locator {
   return page.locator('.resizer:has(+ .canvas)')
 }
 
