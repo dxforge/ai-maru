@@ -52,6 +52,7 @@ import { createToasts } from './toast/store'
 import {
   canvasGrip,
   canvasWidthOf,
+  columnsCanvasRoom,
   draggedCanvasWidth,
   fitCols,
   paneColsOf,
@@ -624,10 +625,17 @@ function resizeCanvas(
   grip: 'left' | 'right',
   room: number | undefined
 ): void {
-  const from = (e.currentTarget as Element).closest('.canvas')!.getBoundingClientRect().width
+  const panel = (e.currentTarget as Element).closest('.canvas')!
+  const from = panel.getBoundingClientRect().width
+  const area = viewMode.value === 'columns' ? areaWidth() : undefined
+  const terminals = panel.parentElement!.querySelector(':scope > .grid')
+  const max =
+    area !== undefined && terminals
+      ? columnsCanvasRoom(area, terminals.getBoundingClientRect().width, from)
+      : room
   drag(e, c, (m) =>
     workspaces.setCanvas(c.key, {
-      width: draggedCanvasWidth(from, m.clientX - e.clientX, grip, room)
+      width: draggedCanvasWidth(from, m.clientX - e.clientX, grip, max)
     })
   )
 }
@@ -881,11 +889,16 @@ function canvasWidthFor(c: Cell, cellWidth: number): number {
   )
 }
 
-function visibleCols(c: Cell, cellWidth: number): number {
+function areaWidth(): number | undefined {
   const area = terminalsArea.value
-  if (!area) return PANE_MAX_COLS
+  if (!area) return undefined
   const style = getComputedStyle(area)
-  const width = area.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+  return area.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+}
+
+function visibleCols(c: Cell, cellWidth: number): number {
+  const width = areaWidth()
+  if (width === undefined) return PANE_MAX_COLS
   return visiblePaneCols(width, c.canvas?.open ? canvasWidthFor(c, cellWidth) : 0, cellWidth)
 }
 
@@ -1048,6 +1061,8 @@ const views = computed(() =>
         side: canvasSide,
         width: canvasWidthFor(c, cell.width),
         grip: canvasGrip(columns, canvasSide),
+        // single 에서 `room` 은 터미널 영역(`.grid`)이 pane 의 최소 크기(`gridMin`)까지 더 줄 수 있는 폭이다. Canvas 폭을
+        // 이보다 넓게 정해도 보이는 폭은 그대로라 끌개가 움직이지 않기 때문이다.
         room: gridMin !== undefined && measured ? Math.max(0, measured.width - gridMin) : undefined
       },
       handles: lines.filter((d) => d.kind === 'line'),

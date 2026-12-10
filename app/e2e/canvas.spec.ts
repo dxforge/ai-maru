@@ -866,7 +866,8 @@ test('columns 에서 Canvas 는 문서를 보낸 cell 에만 붙어 카드를 �
 
   let width = 0
   await test.step('끌개를 끌면 Canvas 폭만 바뀌고 터미널 영역의 폭은 그대로다', async () => {
-    width = await dragCanvas(page, 60)
+    // 테스트 창에서는 cell 과 Canvas 가 이미 터미널 영역보다 넓어, 끌개로 넓히지 못하고 좁히기만 한다.
+    width = await dragCanvas(page, -60)
     expect(await gridWidth(page)).toBe(grid)
   })
 
@@ -1050,4 +1051,33 @@ test('columns 에서 끝까지 스크롤한 채 맨 끝 cell 의 Canvas 끌개�
   const a = (await area.boundingBox())!
   expect(await right(panel(page))).toBeLessThanOrEqual(a.x + a.width)
   await page.mouse.up()
+})
+
+test('columns 에서 Canvas 끌개를 터미널 영역 오른쪽 밖까지 끌어도 cell 과 Canvas 를 합친 폭이 터미널 영역 폭에서 멈춘다', async ({
+  launch,
+  dataDir
+}) => {
+  // 테스트 창은 좁아, pane 이 기본 열 수면 cell 과 Canvas 가 처음부터 영역보다 넓다.
+  writeConfig(dataDir, '[layout]\ncolumn-cols = 30\n')
+  const launched = await launch()
+  const { page } = launched
+  await toggleView(launched, 'columns')
+  await newCell(launched, 2)
+  await openCanvas(launched)
+  const inner = await page.locator('.terminals').evaluate((el) => {
+    const s = getComputedStyle(el)
+    return el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)
+  })
+  const card = () =>
+    page.locator('.panes.selected .cell-body').evaluate((el) => el.getBoundingClientRect().width)
+  const before = await card()
+  expect(before).toBeLessThan(inner)
+
+  await canvasGrip(page).scrollIntoViewIfNeeded()
+  await grabHandle(page, canvasGrip(page), 3000)
+  const widened = await settled(card)
+  await page.mouse.up()
+  expect(widened).toBeGreaterThan(before)
+  expect(widened).toBeLessThanOrEqual(inner)
+  expect(inner - widened).toBeLessThan(1)
 })

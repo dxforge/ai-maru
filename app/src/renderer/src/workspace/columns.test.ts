@@ -4,6 +4,7 @@ import {
   canvasGrip,
   canvasWidthOf,
   draggedCanvasWidth,
+  columnsCanvasRoom,
   columnWidth,
   fitCols,
   paneCells,
@@ -170,6 +171,19 @@ describe('canvasGrip', () => {
   it('single 은 터미널 영역과 맞닿은 끝을 끈다', () => {
     expect(canvasGrip(false, 'right')).toBe('left')
     expect(canvasGrip(false, 'left')).toBe('right')
+  })
+})
+
+describe('columnsCanvasRoom', () => {
+  it('cell 의 터미널 영역과 Canvas 를 합친 폭이 터미널 영역 안쪽 폭에 닿을 때까지 넓어질 수 있다', () => {
+    expect(columnsCanvasRoom(1200, 600, 400)).toBe(200)
+    expect(draggedCanvasWidth(400, 5000, 'right', columnsCanvasRoom(1200, 600, 400))).toBe(600)
+  })
+
+  it('이미 영역 폭을 넘었으면 더 넓어지지 않고 좁히기만 한다', () => {
+    expect(columnsCanvasRoom(1200, 1000, 400)).toBe(0)
+    expect(draggedCanvasWidth(400, 100, 'right', 0)).toBe(400)
+    expect(draggedCanvasWidth(400, -100, 'right', 0)).toBe(300)
   })
 })
 

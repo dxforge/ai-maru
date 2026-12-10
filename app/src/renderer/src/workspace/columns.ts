@@ -77,10 +77,18 @@ export function canvasGrip(columns: boolean, side: 'left' | 'right'): 'left' | '
 }
 
 /**
- * 보이는 폭이 `from` 인 Canvas 의 폭 잡이(`grip`)를 `dx` 만큼 끌었을 때 저장할 폭. `room` 은 터미널 영역이 pane 의 최소
- * 크기까지 더 줄 수 있는 폭이고, single 은 Canvas 가 `from + room` 까지 넓어지면 멈춘다. 그보다 넓게 정해도 보이는 폭은
- * 그대로라 끌어도 움직이지 않기 때문이다. 영역이 좁아 Canvas 가 최소 폭보다 좁게 보여도 최소 폭 아래로는 저장하지 않는다.
- * 저장한 폭은 columns 에서도 쓰기 때문이다.
+ * columns 에서 Canvas 가 더 넓어질 수 있는 폭. `area` 는 터미널 영역 안쪽 폭, `terminals` 는 그 cell 의 터미널 영역(`.grid`)
+ * 폭, `canvas` 는 Canvas 의 보이는 폭이다. cell 의 터미널 영역과 Canvas 를 합친 폭이 `area` 를 넘지 않게 한다. `.cell-edge`
+ * 로 넓힐 때의 상한(`visiblePaneCols`)과 같은 기준이다.
+ */
+export function columnsCanvasRoom(area: number, terminals: number, canvas: number): number {
+  return Math.max(0, area - terminals - canvas)
+}
+
+/**
+ * 보이는 폭이 `from` 인 Canvas 의 폭 잡이(`grip`)를 `dx` 만큼 끌었을 때 저장할 폭. `room` 은 Canvas 가 더 넓어질 수 있는
+ * 폭이다. 영역이 좁아 Canvas 가 최소 폭보다 좁게 보여도 최소 폭 아래로는 저장하지 않는다. 저장한 폭은 columns 와 single 이
+ * 함께 쓰기 때문이다.
  */
 export function draggedCanvasWidth(
   from: number,
