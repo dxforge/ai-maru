@@ -764,6 +764,21 @@ describe('cell 별 Canvas', () => {
     expect(p.workspaceName.value).toBeUndefined()
   })
 
+  it('workspace 이름이 바뀌면 그 workspace 를 따라가는 보기와 고정한 보기 모두 새 이름을 보인다', () => {
+    const c = createCanvas()
+    c.sync([A, C])
+    const following = c.of('c-c')
+    following.choose('workspace')
+    const fixed = c.of('c-a')
+    fixed.choose({ workspace: 'w-other' })
+    expect([following.workspaceName.value, fixed.workspaceName.value]).toEqual(['other', 'other'])
+    c.sync([A, { ...C, name: { ...C.name, workspace: 'renamed' } }])
+    expect([following.workspaceName.value, fixed.workspaceName.value]).toEqual([
+      'renamed',
+      'renamed'
+    ])
+  })
+
   it('workspace 보기에서는 그 workspace 의 문서만 그 Canvas 를 열고, 붙잡은 동안의 개수와 모두 접기도 그 문서에만 미친다', () => {
     const c = createCanvas()
     c.sync([A, B, C])

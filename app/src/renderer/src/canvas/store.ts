@@ -123,7 +123,7 @@ export function createCanvas(opener: Opener = memoryOpener(), now: () => number 
   const closed = reactive(new Map<string, OpenCell>())
   // 고정한 workspace 의 cell 이 모두 닫히거나 다른 workspace 로 옮겨지면 `choices` 에 그 workspace 의 cell 이 없어 이름을
   // 구할 수 없으므로, 이름을 따로 기억해 둔다.
-  const workspaceNames = new Map<string, string>()
+  const workspaceNames = reactive(new Map<string, string>())
   const panels = new Map<string, { scope: EffectScope; panel: ReturnType<typeof makePanel> }>()
 
   /** 열린 cell 이 바뀔 때마다 부른다. */
