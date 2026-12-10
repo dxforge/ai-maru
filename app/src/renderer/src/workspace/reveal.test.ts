@@ -33,6 +33,21 @@ describe('arrangementKey', () => {
     const base = arrangementKey(views({ extra: { selected: false, active: false } }))
     expect(arrangementKey(views({ extra: { selected: true, active: true } }))).toBe(base)
   })
+  it('Canvas 가 열리거나 닫히고, 열린 Canvas 의 폭·쪽이 바뀌면 바뀐다', () => {
+    const canvas = { open: true, side: 'right', width: 400 }
+    const open = arrangementKey(views({ extra: { canvas } }))
+    expect(arrangementKey(views({ extra: { canvas: { ...canvas, open: false } } }))).not.toBe(open)
+    expect(arrangementKey(views({ extra: { canvas: { ...canvas, width: 460 } } }))).not.toBe(open)
+    expect(arrangementKey(views({ extra: { canvas: { ...canvas, side: 'left' } } }))).not.toBe(open)
+  })
+
+  it('닫힌 Canvas 의 폭·쪽은 자리를 차지하지 않아 바뀌어도 그대로다', () => {
+    const closed = { open: false, side: 'right', width: 400 }
+    const base = arrangementKey(views({ extra: { canvas: closed } }))
+    expect(
+      arrangementKey(views({ extra: { canvas: { ...closed, width: 460, side: 'left' } } }))
+    ).toBe(base)
+  })
 })
 
 describe('smoothReveal', () => {
@@ -81,6 +96,9 @@ describe('shapeOf', () => {
     expect(shapeOf(views({ width: '820px' })[0])).not.toBe(shapeOf(base))
     expect(shapeOf(views({ left: 8 })[0])).not.toBe(shapeOf(base))
     expect(shapeOf(views({ extra: { selected: true } })[0])).toBe(shapeOf(base))
+    expect(shapeOf(views({ extra: { canvas: { open: true, side: 'left', width: 400 } } })[0])).toBe(
+      shapeOf(base)
+    )
   })
 })
 

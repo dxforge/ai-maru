@@ -56,7 +56,8 @@ import {
   fitCols,
   paneColsOf,
   stepPaneColsOverride,
-  TERMINAL_PADDING
+  TERMINAL_PADDING,
+  visiblePaneCols
 } from './workspace/columns'
 import { tildePath } from './workspace/cwd'
 import {
@@ -275,11 +276,12 @@ async function focusSelected(): Promise<void> {
 
 // 선택이 그대로인 클릭에서는 TerminalView 의 active watch 와 아래의 스크롤 watch 가 돌지 않아,
 // 여기서 포커스를 주고 스크롤로 밀려난 pane 을 다시 보인다.
-function selectCell(key: number): void {
+function selectCell(key: number, reveal = true): void {
   const c = workspaces.cells().find((x) => x.key === key)
   if (c && !c.layout) return selectPane(key, c.focused)
+  if (!reveal) stayScroll = true
   workspaces.select(key)
-  void focusSelected().then(() => revealFocused(true))
+  void focusSelected().then(() => (reveal ? revealFocused(true) : (stayScroll = false)))
 }
 
 function stepCell(by: 1 | -1): void {
@@ -603,6 +605,12 @@ function resizeSidebar(e: PointerEvent): void {
 
 const legacyCanvasWidth = prefs.canvas?.width
 
+function resetCanvasWidth(c: Cell): void {
+  equalizing = c.key
+  workspaces.setCanvas(c.key, { width: undefined })
+  void nextTick(() => (equalizing = undefined))
+}
+
 function resizeCanvas(
   e: PointerEvent,
   c: Cell,
@@ -857,12 +865,21 @@ function boxesOf(c: Cell, layout: Layout): Map<number, Box> | undefined {
   )
 }
 
-function visibleCols(cellWidth: number): number {
+function canvasWidthFor(c: Cell, cellWidth: number): number {
+  return canvasWidthOf(
+    c.canvas?.width,
+    legacyCanvasWidth,
+    config.layout.value.columnCols,
+    cellWidth
+  )
+}
+
+function visibleCols(c: Cell, cellWidth: number): number {
   const area = terminalsArea.value
   if (!area) return PANE_MAX_COLS
   const style = getComputedStyle(area)
   const width = area.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
-  return Math.min(PANE_MAX_COLS, fitCols(width, cellWidth))
+  return visiblePaneCols(width, c.canvas?.open ? canvasWidthFor(c, cellWidth) : 0, cellWidth)
 }
 
 function resizeContext(c: Cell, layout: Layout): ResizeContext | undefined {
@@ -874,7 +891,7 @@ function resizeContext(c: Cell, layout: Layout): ResizeContext | undefined {
     cell,
     min: paneMin(cell),
     widths: widthsOf(columnColsOf(c)),
-    maxCols: visibleCols(cell.width)
+    maxCols: visibleCols(c, cell.width)
   }
 }
 
@@ -1024,13 +1041,9 @@ const views = computed(() =>
       gridMin: gridMin === undefined ? undefined : `${gridMin}px`,
       canvas: {
         panel: canvas.of(c.id),
+        open: c.canvas?.open === true,
         side: canvasSide,
-        width: canvasWidthOf(
-          c.canvas?.width,
-          legacyCanvasWidth,
-          config.layout.value.columnCols,
-          cell.width
-        ),
+        width: canvasWidthFor(c, cell.width),
         grip: canvasGrip(columns, canvasSide),
         room: gridMin !== undefined && measured ? Math.max(0, measured.width - gridMin) : undefined
       },
@@ -1123,9 +1136,14 @@ let settled = false
 const SCROLL_MS = 300
 let scrollFrame = 0
 let scrolling: Scrolling | undefined
+let holdFrame = 0
+// Canvas 를 눌러 cell 을 고를 때 true 다. 누른 Canvas 는 이미 보이는데, cell 과 Canvas 가 화면보다 넓으면 고른 cell 의 pane
+// 을 보이려고 스크롤할 때 누른 Canvas 가 화면 밖으로 밀리기 때문이다.
+let stayScroll = false
 
 // cell 이 화면보다 넓을 수 있어, cell 이 아니라 포커스된 pane 이 보이게 한다.
 function revealFocused(smooth: boolean): void {
+  cancelAnimationFrame(holdFrame)
   const area = terminalsArea.value
   const target = focusedTerminal()?.$el as HTMLElement | undefined
   if (viewMode.value !== 'columns' || !area || !target) return
@@ -1162,6 +1180,7 @@ function cellX(key: number | undefined): number | undefined {
 
 // `x` 는 바뀌기 전에 `key` 의 cell 이 있던 화면 x 다. 같은 프레임 안에서 맞추므로 옮겨 가는 모습은 그려지지 않는다.
 function holdCell(key: number | undefined, x: number, take: boolean): void {
+  cancelAnimationFrame(holdFrame)
   const area = terminalsArea.value
   const now = cellX(key)
   if (!area || now === undefined) return
@@ -1172,6 +1191,14 @@ function holdCell(key: number | undefined, x: number, take: boolean): void {
     Object.assign(scrolling, shiftScrolling(scrolling, area.scrollLeft - from, area.scrollLeft))
   // 새로 포커스를 받은 cell 이 닫힌 cell 보다 넓어 포커스된 pane 이 화면 밖에 남으면 그것만 보이게 한다.
   if (take) revealFocused(false)
+  // 앞의 cell 의 Canvas 가 열리거나 닫히는 동안에는 Canvas 폭이 transition 으로 바뀌므로 `key` 의 cell 이 프레임마다 밀린다.
+  // 그래서 움직임이 끝날 때까지 프레임마다 다시 맞춘다.
+  if (!panelsMoving()) return
+  const last = area.scrollLeft
+  holdFrame = requestAnimationFrame(() => {
+    // 사용자가 그사이 스크롤했으면 그 자리를 뺏지 않는다.
+    if (scrolling || area.scrollLeft === last) holdCell(key, x, take)
+  })
 }
 
 const arrangement = computed(() => arrangementKey(views.value))
@@ -1186,10 +1213,12 @@ const scrollSources = [
   focusedShape,
   arrangement
 ] as const
-// 경계를 두 번 눌러 크기를 되돌리는 cell 이다. 끄는 cell 은 `preview` 가 알려 준다.
+// 경계를 두 번 눌러 크기를 되돌리는 cell 이다.
 let equalizing: number | undefined
 const grip = (): number | undefined =>
-  preview.value?.by === 'drag' ? preview.value.cell : equalizing
+  preview.value?.by === 'drag'
+    ? preview.value.cell
+    : (equalizing ?? (typeof resizing.value === 'number' ? resizing.value : undefined))
 let beforeX: number | undefined
 // cell 을 화면의 같은 x 에 두려면 배치가 바뀌기 전의 자리가 필요하므로, DOM 이 바뀌기 전에 잰다.
 // 포커스된 cell 이 닫힌 경우에도 그 자리를 쓰므로, 바뀌기 전에 선택돼 있던 cell 을 잰다.
@@ -1207,6 +1236,7 @@ watch(
   ([mode, cell, pane, shape], [prevMode, prevCell, prevPane, prevShape]) => {
     const x = beforeX
     beforeX = undefined
+    if (stayScroll && mode === prevMode) return
     const plan = scrollPlan({
       modeChanged: mode !== prevMode,
       settled,
@@ -1637,9 +1667,9 @@ void window.maru.restoreScreen().then((r) => {
               :grip="cv.grip"
               :resizing="resizing === c.key"
               @grip="(e) => resizeCanvas(e, c, cv.grip, cv.room)"
-              @reset-width="workspaces.setCanvas(c.key, { width: undefined })"
+              @reset-width="resetCanvasWidth(c)"
               @move="(to) => moveCanvas(to, c)"
-              @select="selectCell(c.key)"
+              @select="selectCell(c.key, false)"
             />
           </div>
           <div

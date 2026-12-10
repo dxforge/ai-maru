@@ -2,14 +2,20 @@ type View = {
   c: { key: number }
   width?: string
   panes: readonly { p: { key: number }; style: Record<string, string> }[]
+  canvas?: { open: boolean; side: string; width: number }
 }
 
 /**
- * cell 과 pane 이 놓인 자리만 떼어 낸 문자열이다. `views` 는 자리와 상관없는 값(포커스 표시 등)이 바뀌어도 다시
- * 계산되므로, `App.vue` 는 포커스와 이 값이 바뀔 때만 columns 보기의 스크롤을 `scrollPlan` 대로 다시 맞춘다.
+ * cell 과 pane, cell 에 붙은 Canvas 가 놓인 자리만 떼어 낸 문자열이다. `views` 는 자리와 상관없는 값(포커스 표시 등)이
+ * 바뀌어도 다시 계산되므로, `App.vue` 는 포커스와 이 값이 바뀔 때만 columns 보기의 스크롤을 `scrollPlan` 대로 다시 맞춘다.
+ * Canvas 는 `shapeOf` 에 넣지 않는다. 포커스된 cell 의 Canvas 가 바뀌어도 `hold` 로 그 cell 을 같은 x 에 두기 때문이다.
  */
 export function arrangementKey(views: readonly View[]): string {
-  return views.map((v) => `${v.c.key}${shapeOf(v)}`).join()
+  return views.map((v) => `${v.c.key}${shapeOf(v)}${canvasShapeOf(v)}`).join()
+}
+
+function canvasShapeOf(v: View): string {
+  return v.canvas?.open ? JSON.stringify([v.canvas.side, v.canvas.width]) : ''
 }
 
 export function shapeOf(v: View): string {

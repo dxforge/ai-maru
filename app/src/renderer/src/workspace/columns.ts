@@ -37,6 +37,14 @@ export function fitCols(width: number, cellWidth: number): number {
   return Math.max(0, Math.floor((width - CHROME) / cellWidth + EPSILON))
 }
 
+/**
+ * columns 에서 pane 하나를 넓힐 수 있는 열 수. `area` 는 터미널 영역 안쪽 폭, `canvas` 는 그 cell 에 열린 Canvas 의
+ * 폭(닫혔으면 0)이다. Canvas 폭을 빼는 것은 넓힌 cell 이 Canvas 와 함께 화면에 들어가게 하기 때문이다.
+ */
+export function visiblePaneCols(area: number, canvas: number, cellWidth: number): number {
+  return Math.min(PANE_MAX_COLS, fitCols(area - canvas, cellWidth))
+}
+
 /** 터미널 `cols` 열이 들어가는 pane 의 폭을 글자 칸 수로 올린 값. 글자 칸 폭을 모르면 0 이다. */
 export function paneCells(cols: number, cellWidth: number): number {
   if (cellWidth <= 0) return 0

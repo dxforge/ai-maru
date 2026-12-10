@@ -8,6 +8,7 @@ import {
   canvasPanel,
   canvasSettled,
   canvasWidth,
+  cellItems,
   CLASSIC_SCROLLBARS,
   clickMenu,
   dragCanvas,
@@ -19,6 +20,7 @@ import {
   restartWith,
   run,
   screen,
+  settled,
   shellSize,
   test,
   toggleView,
@@ -961,4 +963,52 @@ test('columns 에서 다른 cell 의 Canvas 를 누르거나 그 버튼을 누�
     await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toContain('first')
     expect(await page.evaluate(() => document.activeElement?.closest('.xterm') === null)).toBe(true)
   })
+})
+
+const cellGrid = (page: Page, i: number) =>
+  page.locator('.terminals .panes').nth(i).locator('.grid')
+
+test('columns 에서 다른 cell 의 Canvas 가 열려도 고른 cell 은 화면의 같은 자리에 있다', async ({
+  launch
+}) => {
+  const launched = await launch()
+  const { app, page } = launched
+  await toggleView(launched, 'columns')
+  await newCell(launched, 2)
+  await newCell(launched, 3)
+  await cellItems(page).nth(1).click()
+  const before = await settled(() => left(cellGrid(page, 1)))
+
+  await putCanvas(app, { id: 'a', kind: 'markdown', text: 'left' }, 0)
+  await expect(cellCanvas(page, 0)).toBeVisible()
+  await expect.poll(() => cellCanvas(page, 0).evaluate((el) => el.getAnimations().length)).toBe(0)
+  expect(await settled(() => left(cellGrid(page, 1)))).toBe(before)
+  await expect(page.locator('.terminals .panes').nth(1)).toHaveClass(/selected/)
+})
+
+test('columns 에서 Canvas 를 눌러 cell 을 고를 때는 그 cell 을 화면에 들이는 스크롤을 하지 않는다', async ({
+  launch
+}) => {
+  const launched = await launch()
+  const { page } = launched
+  await toggleView(launched, 'columns')
+  await newCell(launched, 2)
+  await openCanvas(launched)
+  const area = page.locator('.terminals')
+  const cells = page.locator('.terminals .panes')
+  await cellItems(page).first().click()
+  await expect(cells.nth(0)).toHaveClass(/selected/)
+  await settled(() => area.evaluate((el) => el.scrollLeft))
+  await cellCanvas(page, 1).evaluate((el) =>
+    el.scrollIntoView({ block: 'nearest', inline: 'end', behavior: 'instant' })
+  )
+  const scrolled = await settled(() => area.evaluate((el) => el.scrollLeft))
+  // cell 의 터미널 왼쪽 끝이 화면 밖에 있어야, 그 cell 을 고를 때 터미널을 화면에 들이는 스크롤(`revealFocused`)이 일어날 수 있다.
+  expect(await left(cellGrid(page, 1))).toBeLessThan(await left(area))
+
+  await cellCanvas(page, 1).locator('.collapse-all').click()
+  await expect(cells.nth(1)).toHaveClass(/selected/)
+  expect(await settled(() => area.evaluate((el) => el.scrollLeft))).toBe(scrolled)
+  await page.keyboard.type('echo stay-$((1+1))\n')
+  await expect(screen(page)).toShow('stay-2')
 })

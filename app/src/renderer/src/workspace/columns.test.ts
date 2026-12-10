@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { PANE_MAX_COLS } from '../../../shared/layout'
 import {
   canvasGrip,
   canvasWidthOf,
@@ -8,7 +9,8 @@ import {
   paneCells,
   paneColsOf,
   stepPaneCols,
-  stepPaneColsOverride
+  stepPaneColsOverride,
+  visiblePaneCols
 } from './columns'
 
 const CELL_WIDTHS = [7.82666, 7.8, 7.5, 8, 8.4296875, 9, 10.83]
@@ -22,6 +24,18 @@ describe('fitCols', () => {
 
   it('여백과 스크롤바보다 좁으면 0 이다', () => {
     expect(fitCols(10, 9)).toBe(0)
+  })
+})
+
+describe('visiblePaneCols', () => {
+  it('터미널 영역에서 열린 Canvas 폭을 뺀 폭에 들어가는 열 수다', () => {
+    expect(visiblePaneCols(12 + 120 * 9, 0, 9)).toBe(120)
+    expect(visiblePaneCols(12 + 120 * 9, 40 * 9, 9)).toBe(80)
+  })
+
+  it('Canvas 가 영역보다 넓으면 0 이고, 넓은 영역에서도 PANE_MAX_COLS 를 넘지 않는다', () => {
+    expect(visiblePaneCols(300, 400, 9)).toBe(0)
+    expect(visiblePaneCols(100_000, 0, 9)).toBe(PANE_MAX_COLS)
   })
 })
 

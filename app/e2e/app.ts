@@ -118,24 +118,33 @@ export type CanvasItem =
   | { id: string; kind: 'image'; name: string; mime: string; svg: string }
 
 /** main 을 거치지 않고 renderer 에 문서를 보낸다. main 이 붙이는 cell 은 여기서 보낼 때 선택된 cell 로 붙인다. */
-export async function putCanvas(app: ElectronApplication, item: CanvasItem): Promise<void> {
-  await app.evaluate(async ({ BrowserWindow }, item) => {
-    const contents = BrowserWindow.getAllWindows()[0].webContents
-    const cell: string | undefined = await contents.executeJavaScript(
-      `document.querySelector('.panes.selected')?.dataset.cell`
-    )
-    const msg =
-      item.kind === 'image'
-        ? {
-            id: item.id,
-            kind: item.kind,
-            name: item.name,
-            mime: item.mime,
-            bytes: Buffer.from(item.svg)
-          }
-        : item
-    contents.send('canvas:put', { ...msg, cell })
-  }, item)
+export async function putCanvas(
+  app: ElectronApplication,
+  item: CanvasItem,
+  at?: number
+): Promise<void> {
+  await app.evaluate(
+    async ({ BrowserWindow }, [item, at]) => {
+      const contents = BrowserWindow.getAllWindows()[0].webContents
+      const cell: string | undefined = await contents.executeJavaScript(
+        at === undefined
+          ? `document.querySelector('.panes.selected')?.dataset.cell`
+          : `document.querySelectorAll('.terminals .panes')[${at}]?.dataset.cell`
+      )
+      const msg =
+        item.kind === 'image'
+          ? {
+              id: item.id,
+              kind: item.kind,
+              name: item.name,
+              mime: item.mime,
+              bytes: Buffer.from(item.svg)
+            }
+          : item
+      contents.send('canvas:put', { ...msg, cell })
+    },
+    [item, at] as const
+  )
 }
 
 type Fixtures = {
