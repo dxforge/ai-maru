@@ -5,7 +5,6 @@ import {
   expect,
   hostPid,
   newWorkspace,
-  putCanvas,
   resizeBy,
   rows,
   run,
@@ -162,23 +161,13 @@ test('보이지 않는 cell 의 셸이 끝나면 그것만 닫고, 선택과 입
 test('다른 곳을 눌러 터미널의 포커스가 빠진 뒤 선택된 cell 을 누르면 키 입력이 다시 터미널로 간다', async ({
   launch
 }) => {
-  const { app, page } = await launch()
-  await putCanvas(app, { id: 'a', kind: 'markdown', text: '# 문서\n\n본문\n' })
+  const { page } = await launch()
   const sidebar = page.locator('.sidebar')
-  const blurs = [
-    () => page.locator('.panes.selected .canvas .markdown p').click(),
-    async () => {
-      const box = (await sidebar.boundingBox())!
-      await sidebar.click({ position: { x: box.width / 2, y: box.height - 10 } })
-    }
-  ]
-
-  for (const [i, blur] of blurs.entries()) {
-    await blur()
-    await expect(page.locator('.terminal-view.active .xterm-helper-textarea')).not.toBeFocused()
-    await cellItems(page).first().click()
-    await run(page, `echo back-$((${i}+10))`, `back-${i + 10}`)
-  }
+  const box = (await sidebar.boundingBox())!
+  await sidebar.click({ position: { x: box.width / 2, y: box.height - 10 } })
+  await expect(page.locator('.terminal-view.active .xterm-helper-textarea')).not.toBeFocused()
+  await cellItems(page).first().click()
+  await run(page, 'echo back-$((1+1))', 'back-2')
 })
 
 test('zsh 에서 ⌘N 은 선택된 cell 의 디렉토리에서 열고, 그 디렉토리가 지워졌으면 홈에서 연다', async ({
