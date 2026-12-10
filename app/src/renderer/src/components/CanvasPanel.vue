@@ -293,7 +293,7 @@ button {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 4px;
+  width: 2px;
   height: 32px;
   border-radius: var(--radius-1);
   background: var(--faint);
