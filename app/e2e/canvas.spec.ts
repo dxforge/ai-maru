@@ -4,9 +4,13 @@ import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import {
   canvasButton,
   canvasPanel,
+  canvasResizer,
+  canvasWidth,
   CLASSIC_SCROLLBARS,
   clickMenu,
+  collapseSidebar,
   expect,
+  grabHandle,
   newCell,
   openCanvas,
   putCanvas,
@@ -823,3 +827,19 @@ async function stubSaveDialog(
 
 const savePaths = (app: ElectronApplication) =>
   app.evaluate(() => (globalThis as unknown as { savePaths: string[] }).savePaths)
+
+test('Canvas 의 경계를 터미널 영역 쪽 끝까지 끌면 터미널 영역 폭이 0 인 데서 멈추고, 그 뒤 사이드바를 접어도 Canvas 는 끈 폭 그대로다', async ({
+  launch
+}) => {
+  const launched = await launch()
+  const { app, page } = launched
+  await openCanvas(launched)
+  await grabHandle(page, canvasResizer(page), -2000)
+  await page.mouse.up()
+  const terminals = page.locator('.terminals')
+  await expect.poll(async () => (await terminals.boundingBox())!.width).toBeLessThan(1)
+  const width = await canvasWidth(page)
+  await collapseSidebar(app, page)
+  expect(await canvasWidth(page)).toBeCloseTo(width, 0)
+  expect((await terminals.boundingBox())!.width).toBeGreaterThan(100)
+})

@@ -18,7 +18,7 @@ import type { JobView } from '../../shared/job'
 import type { PaneReply, PaneTarget } from '../../shared/pane'
 import { clampCanvasWidth, clampSidebarWidth, type ScreenState } from '../../shared/screen'
 import { chords, commandKeys, matchesKeys, secondaryCommand } from '../../shared/shortcuts'
-import { uiColors, xtermTheme } from '../../shared/theme'
+import { isLight, uiColors, xtermTheme } from '../../shared/theme'
 import { putAndCheck } from './canvas/blockCheck'
 import { parseMermaid } from './canvas/mermaid'
 import { getDoc, listRows } from './canvas/read'
@@ -169,6 +169,7 @@ const headerBottom = computed(() => config.layout.value.header === 'bottom')
 
 const theme = computed(() => activeTheme(config.theme.value, prefersDark.value))
 const terminalTheme = computed(() => xtermTheme(theme.value))
+const light = computed(() => isLight(theme.value))
 watchEffect(() => {
   for (const [name, color] of Object.entries(uiColors(theme.value)))
     document.documentElement.style.setProperty(
@@ -589,7 +590,7 @@ function resizeCanvas(e: PointerEvent): void {
   const box = canvasPanel.value!.panel!.getBoundingClientRect()
   const from = box.width + e.clientX
   // 정한 폭(`canvasWidth`)이 보이는 폭보다 커지지 않게, 터미널 영역의 폭이 0 이 되는 데서 멈춘다.
-  const max = box.right - side.value!.getBoundingClientRect().width
+  const max = box.width + terminalsArea.value!.getBoundingClientRect().width
   drag(e, 'canvas', (m) => (canvasWidth.value = Math.min(max, clampCanvasWidth(from - m.clientX))))
 }
 
@@ -1438,7 +1439,7 @@ void window.maru.restoreScreen().then((r) => {
 <template>
   <div
     class="app"
-    :class="{ 'header-bottom': headerBottom }"
+    :class="{ 'header-bottom': headerBottom, light }"
     @transitionend="panelTransition"
     @transitioncancel="panelTransition"
   >
@@ -1479,97 +1480,100 @@ void window.maru.restoreScreen().then((r) => {
       />
     </div>
     <div v-if="sidebarOpen" class="resizer" @mousedown.prevent @pointerdown="resizeSidebar" />
-    <div
-      ref="terminalsArea"
-      v-overlay-scroll.children="viewMode === 'columns' ? 'x' : null"
-      class="terminals"
-      :class="viewMode"
-      @wheel.capture="keepHorizontalScroll"
-    >
+    <div class="main">
+      <div class="main-top window-drag" />
       <div
-        v-for="{ c, selected, empty, width, font, vars, panes, handles, edge } in views"
-        :key="c.key"
-        class="panes"
-        :data-cell="c.id"
-        :class="{ selected, empty }"
-        :style="{ width, ...vars }"
+        ref="terminalsArea"
+        v-overlay-scroll.children="viewMode === 'columns' ? 'x' : null"
+        class="terminals"
+        :class="viewMode"
+        @wheel.capture="keepHorizontalScroll"
       >
-        <div class="cell-band" @mousedown.prevent="selectCell(c.key)" />
-        <div :ref="(el) => observeGrid(c.key, el)" class="grid">
-          <div
-            v-for="{ p, active, style, size, at, badge } in panes"
-            :key="p.key"
-            class="pane"
-            :class="{
-              background: p.background,
-              focused: active,
-              'at-left': at.left,
-              'at-top': at.top,
-              'at-right': at.right,
-              'at-bottom': at.bottom
-            }"
-            :data-pty="p.ptyId"
-            :style="style"
-            @focusin="focusPane(c.key, p.key)"
-          >
-            <PaneHeader
-              :status="ptyStates.shown(p.ptyId)"
-              :command="ptyStates.command(p.ptyId)"
-              :notification="ptyStates.notification(p.ptyId)"
-              :pane="p"
-              :focused="active"
-              :now="ptyStates.command(p.ptyId)?.running ? now : 0"
-              :shell="shell"
-              @mousedown.prevent="terminals.get(p.key)?.focus()"
-            />
-            <div class="body" @mousedown="(e) => focusFromBody(e, p.key)">
-              <TerminalView
-                :key="p.ptyId"
-                :ref="(t) => setTerminal(p.key, t)"
-                :pty-id="p.ptyId"
-                :cell-id="c.id"
-                :start-dir="p.startDir"
-                :command="p.command"
-                :attach="p.attach"
-                :keep="p.keep"
-                :retryable="!paneRequests.has(p.key)"
-                :active="active"
-                :shown="!p.background && (selected || viewMode === 'columns')"
-                :font="font"
-                :theme="terminalTheme"
-                :cols="size?.cols"
-                :rows="size?.rows"
-                @exit="removePane(p.key)"
-                @gone="workspaces.respawned(p.key)"
-                @failed="(message) => paneFailed(p.key, message)"
-                @retry="reopenPane(p.key)"
-                @spawned="(dir) => onSpawned(p.key, p.ptyId, dir)"
-                @link-failed="linkFailed"
-                @cell="(cell) => setCell(fontOf(c), cell)"
+        <div
+          v-for="{ c, selected, empty, width, font, vars, panes, handles, edge } in views"
+          :key="c.key"
+          class="panes"
+          :data-cell="c.id"
+          :class="{ selected, empty }"
+          :style="{ width, ...vars }"
+        >
+          <div class="cell-band" @mousedown.prevent="selectCell(c.key)" />
+          <div :ref="(el) => observeGrid(c.key, el)" class="grid">
+            <div
+              v-for="{ p, active, style, size, at, badge } in panes"
+              :key="p.key"
+              class="pane"
+              :class="{
+                background: p.background,
+                focused: active,
+                'at-left': at.left,
+                'at-top': at.top,
+                'at-right': at.right,
+                'at-bottom': at.bottom
+              }"
+              :data-pty="p.ptyId"
+              :style="style"
+              @focusin="focusPane(c.key, p.key)"
+            >
+              <PaneHeader
+                :status="ptyStates.shown(p.ptyId)"
+                :command="ptyStates.command(p.ptyId)"
+                :notification="ptyStates.notification(p.ptyId)"
+                :pane="p"
+                :focused="active"
+                :now="ptyStates.command(p.ptyId)?.running ? now : 0"
+                :shell="shell"
+                @mousedown.prevent="terminals.get(p.key)?.focus()"
               />
+              <div class="body" @mousedown="(e) => focusFromBody(e, p.key)">
+                <TerminalView
+                  :key="p.ptyId"
+                  :ref="(t) => setTerminal(p.key, t)"
+                  :pty-id="p.ptyId"
+                  :cell-id="c.id"
+                  :start-dir="p.startDir"
+                  :command="p.command"
+                  :attach="p.attach"
+                  :keep="p.keep"
+                  :retryable="!paneRequests.has(p.key)"
+                  :active="active"
+                  :shown="!p.background && (selected || viewMode === 'columns')"
+                  :font="font"
+                  :theme="terminalTheme"
+                  :cols="size?.cols"
+                  :rows="size?.rows"
+                  @exit="removePane(p.key)"
+                  @gone="workspaces.respawned(p.key)"
+                  @failed="(message) => paneFailed(p.key, message)"
+                  @retry="reopenPane(p.key)"
+                  @spawned="(dir) => onSpawned(p.key, p.ptyId, dir)"
+                  @link-failed="linkFailed"
+                  @cell="(cell) => setCell(fontOf(c), cell)"
+                />
+              </div>
+              <div v-if="badge" class="size-badge">{{ badge }}</div>
             </div>
-            <div v-if="badge" class="size-badge">{{ badge }}</div>
+            <div
+              v-for="d in handles"
+              :key="handleKey(d)"
+              class="split-handle"
+              :class="d.split"
+              :style="handleStyle(d)"
+              @mousedown.prevent
+              @pointerdown="(e) => dragDivider(e, c, d)"
+              @dblclick="equalizeAt(c, d)"
+            />
           </div>
           <div
-            v-for="d in handles"
-            :key="handleKey(d)"
-            class="split-handle"
-            :class="d.split"
-            :style="handleStyle(d)"
+            v-if="edge"
+            class="cell-edge"
             @mousedown.prevent
-            @pointerdown="(e) => dragDivider(e, c, d)"
-            @dblclick="equalizeAt(c, d)"
+            @pointerdown="(e) => dragDivider(e, c, edge)"
+            @dblclick="equalizeAt(c, edge)"
           />
         </div>
-        <div
-          v-if="edge"
-          class="cell-edge"
-          @mousedown.prevent
-          @pointerdown="(e) => dragDivider(e, c, edge)"
-          @dblclick="equalizeAt(c, edge)"
-        />
+        <div v-if="scrollHold" class="scroll-hold" :style="{ left: `${scrollHold - 1}px` }" />
       </div>
-      <div v-if="scrollHold" class="scroll-hold" :style="{ left: `${scrollHold - 1}px` }" />
     </div>
     <div
       v-if="canvas.open.value"
@@ -1632,6 +1636,11 @@ void window.maru.restoreScreen().then((r) => {
 .app {
   --panel-duration: 180ms;
   --panel-easing: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --main-gap-y: var(--space-4);
+  --main-gap-x: var(--space-4);
+  --resizer-width: 6px;
+  /* `.resizer` 가 여백 안에 들어가는 폭이다. 여백이 `.resizer` 보다 좁으면 나머지 폭은 패널 쪽에 겹친다. */
+  --resizer-in-gap: min(var(--main-gap-x), var(--resizer-width));
   position: relative;
   display: flex;
   height: 100%;
@@ -1652,19 +1661,39 @@ void window.maru.restoreScreen().then((r) => {
   transition: none;
 }
 
-/* `.resizer` 는 패널 쪽에만 겹친다. 카드에 걸치면 맨 끝 터미널의 스크롤바를 가린다. */
+/* `.resizer` 는 터미널 영역 옆 여백과 패널 쪽에만 겹친다. 카드에 걸치면 맨 끝 터미널의 스크롤바를 가린다. */
 .resizer {
   -webkit-app-region: no-drag;
   flex: none;
   /* Canvas 쪽 경계는 DOM 에서 뒤에 오는 Canvas 보다 위에 그려야 포인터 이벤트를 받는다. */
   z-index: 2;
-  width: 6px;
-  margin-left: -6px;
+  width: var(--resizer-width);
+  margin: 0 calc(-1 * var(--resizer-in-gap)) 0 calc(var(--resizer-in-gap) - var(--resizer-width));
   cursor: col-resize;
 }
 
 .resizer.canvas-edge {
-  margin: 0 -6px 0 0;
+  margin: 0 calc(var(--resizer-in-gap) - var(--resizer-width)) 0 calc(-1 * var(--resizer-in-gap));
+}
+
+/* 사이드바·Canvas·panel bar 맨 위 줄의 아래 선을 여백에도 그어, 세 패널이 터미널 영역 밑으로 이어져 보이게 한다. */
+.main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  padding: var(--main-gap-y) var(--main-gap-x);
+  background: linear-gradient(var(--line), var(--line)) 0 var(--titlebar-height) / 100% 1px
+    no-repeat;
+}
+
+/* 터미널 영역 위 여백을 창 드래그 영역으로 둔다. 양옆 여백은 `.resizer` 자리라 뺀다. */
+.main-top {
+  position: absolute;
+  top: 0;
+  left: var(--main-gap-x);
+  right: var(--main-gap-x);
+  height: var(--main-gap-y);
 }
 
 .terminals {
@@ -1675,9 +1704,16 @@ void window.maru.restoreScreen().then((r) => {
   --terminals-radius: var(--radius-3);
   border-radius: var(--terminals-radius);
   box-shadow:
-    0 0 0 1px var(--line),
-    0 4px 24px rgb(0 0 0 / 0.65);
+    0 0 0 1px color-mix(in srgb, var(--line), var(--fg) 12%),
+    inset 0 1px 0 color-mix(in srgb, var(--fg) 6%, transparent),
+    0 8px 32px rgb(0 0 0 / 0.5);
   background: color-mix(in srgb, var(--side), var(--ground));
+}
+
+.light .terminals {
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 4px 20px rgb(0 0 0 / 0.12);
 }
 
 /* 사이드바가 펴지는 동안 pane 은 이전 폭으로 남아, 자르지 않으면 Canvas 를 덮는다. single 의 cell 은 띠 반대쪽 끝의
@@ -1687,7 +1723,7 @@ void window.maru.restoreScreen().then((r) => {
   overflow: clip;
 }
 
-/* single 의 cell 이 창 높이를 다 채우면, 띠 반대쪽 끝 pane 의 focus 테두리가 창 끝에 붙는다. 그 끝에만 여백을 둔다. */
+/* single 의 cell 이 터미널 영역 높이를 다 채우면, 띠 반대쪽 끝 pane 의 focus 테두리가 영역 끝에 붙는다. 그 끝에만 여백을 둔다. */
 .single .panes {
   bottom: var(--space-2);
 }
