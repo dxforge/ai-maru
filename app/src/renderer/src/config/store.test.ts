@@ -61,6 +61,20 @@ describe('createConfig', () => {
     expect(config.layout.value).toEqual(DEFAULT_LAYOUT)
   })
 
+  it('focus-on-drop 을 켜고 끄며, 문법 오류면 앞의 값을 두고, 파일이 지워지면 끈다', () => {
+    const { config } = setup(null)
+    expect(config.focusOnDrop.value).toBe(false)
+    config.apply({ path: PATH, text: '[terminal]\nfocus-on-drop = true\n' })
+    expect(config.focusOnDrop.value).toBe(true)
+    config.apply({ path: PATH, text: '[terminal]\nfocus-on-drop =\n' })
+    expect(config.focusOnDrop.value).toBe(true)
+    config.apply({ path: PATH, text: '[terminal]\nfocus-on-drop = false\n' })
+    expect(config.focusOnDrop.value).toBe(false)
+    config.apply({ path: PATH, text: '[terminal]\nfocus-on-drop = true\n' })
+    config.apply({ path: PATH, text: null })
+    expect(config.focusOnDrop.value).toBe(false)
+  })
+
   it('column-cols 만 바뀌어도 layout 을 바꾼다', () => {
     const { config } = setup('[layout]\nheader = "top"\n')
     const before = config.layout.value

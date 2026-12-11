@@ -23,6 +23,7 @@ describe('parseConfig', () => {
       layout: DEFAULT_LAYOUT,
       launcher: DEFAULT_LAUNCHER,
       notification: DEFAULT_NOTIFICATION,
+      focusOnDrop: false,
       names: [],
       warnings: []
     })
@@ -324,6 +325,22 @@ describe('parseConfig', () => {
       const r = ok(`[notification]\nseen-ms = ${value}\n`)
       expect(r.notification).toEqual(DEFAULT_NOTIFICATION)
       expect(r.warnings).toEqual(['notification.seen-ms must be an integer or false, using 500.'])
+    })
+  }
+
+  for (const value of [true, false]) {
+    it(`terminal.focus-on-drop = ${value} 를 읽는다`, () => {
+      const r = ok(`[terminal]\nfocus-on-drop = ${value}\n`)
+      expect(r.focusOnDrop).toBe(value)
+      expect(r.warnings).toEqual([])
+    })
+  }
+
+  for (const value of ['1', '"true"', '[]']) {
+    it(`terminal.focus-on-drop 가 ${value} 면 알리고 끈다`, () => {
+      const r = ok(`[terminal]\nfocus-on-drop = ${value}\n`)
+      expect(r.focusOnDrop).toBe(false)
+      expect(r.warnings).toEqual(['terminal.focus-on-drop must be true or false, using false.'])
     })
   }
 

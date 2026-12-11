@@ -1002,6 +1002,13 @@ function start(): void {
     }
     return longestExistingPaths(groups, pty, linkOpener)
   })
+  // `win.focus()` 만으로는 macOS 에서 다른 앱이 활성일 때 앱이 활성화되지 않는 것으로 보이므로 `app.focus({ steal: true })` 를 먼저 부른다.
+  ipcMain.on('window:activate', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (!win) return
+    app.focus({ steal: true })
+    bringToFront(win)
+  })
   ipcMain.on('window:path', (event, path: unknown) => {
     if (process.platform === 'darwin' && typeof path === 'string')
       BrowserWindow.fromWebContents(event.sender)?.setRepresentedFilename(path)

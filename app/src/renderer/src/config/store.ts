@@ -5,7 +5,7 @@ import { DEFAULT_THEME, sameThemeChoice } from '../themes'
 import { DEFAULT_LAUNCHER, sameLauncher } from './launcher'
 import { DEFAULT_LAYOUT, sameLayout } from './layout'
 import { DEFAULT_NOTIFICATION } from './notification'
-import { DEFAULT_FONT, parseConfig, sameFont } from './terminal'
+import { DEFAULT_FOCUS_ON_DROP, DEFAULT_FONT, parseConfig, sameFont } from './terminal'
 
 /**
  * `problem` 이 있으면 설정을 적용하지 못했다. 그때 `first` 면 기본값을, 아니면 앞의 값을 그대로 쓴다.
@@ -24,6 +24,7 @@ export function createConfig(first: ConfigRead, report: (r: ConfigReport) => voi
   const layout = shallowRef(DEFAULT_LAYOUT)
   const launcher = shallowRef(DEFAULT_LAUNCHER)
   const notification = shallowRef(DEFAULT_NOTIFICATION)
+  const focusOnDrop = shallowRef(DEFAULT_FOCUS_ON_DROP)
   let applied = false
 
   function apply(read: ConfigRead): void {
@@ -41,6 +42,7 @@ export function createConfig(first: ConfigRead, report: (r: ConfigReport) => voi
       const nextLauncher = ok?.launcher ?? DEFAULT_LAUNCHER
       if (!sameLauncher(launcher.value, nextLauncher)) launcher.value = nextLauncher
       notification.value = ok?.notification ?? DEFAULT_NOTIFICATION
+      focusOnDrop.value = ok?.focusOnDrop ?? DEFAULT_FOCUS_ON_DROP
     }
     report({
       path: read.path,
@@ -59,6 +61,7 @@ export function createConfig(first: ConfigRead, report: (r: ConfigReport) => voi
     layout: readonly(layout),
     launcher: readonly(launcher),
     notification: readonly(notification),
+    focusOnDrop: readonly(focusOnDrop),
     apply
   }
 }

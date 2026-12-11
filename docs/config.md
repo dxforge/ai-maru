@@ -30,6 +30,7 @@ commands = ["claude", "codex"]
 | `terminal.font-size` | `14` | 8–32 의 숫자(px). 소수도 받는다. |
 | `terminal.line-height` | `1.2` | 1–2 의 숫자. 글자 높이에 곱한 값이 행 높이다. 글자 높이는 글꼴이 정하고 글꼴 크기보다 조금 크다(기본 글꼴 14px 이면 15px). |
 | `terminal.theme` | 없음(Ghostty 의 기본 색) | 테마 이름, 또는 라이트·다크 모드마다 다른 테마를 적는 `{ light = "…", dark = "…" }`. |
+| `terminal.focus-on-drop` | `false` | `true` 또는 `false`. `true` 면 터미널에 파일을 끌어다 놓을 때 AI Maru 를 활성화해, 놓은 뒤 바로 친 키가 드롭한 pane 에 간다. |
 | `layout.header` | `"bottom"` | `"bottom"` 또는 `"top"`. pane 헤더와 cell 띠를 pane·cell 의 아래에 둘지 위에 둘지. |
 | `layout.palette` | `"bottom"` | `"bottom"` 또는 `"top"`. 명령 팔레트와 런처를 창의 아래에 띄울지 위에 띄울지. |
 | `layout.column-cols` | `80` | 20–500 의 정수(열 수). columns 보기에서 pane 하나가 받는 터미널 열 수. |
@@ -107,10 +108,16 @@ theme = { light = "Catppuccin Latte", dark = "Catppuccin Mocha" }
 
 모르는 이름을 적거나, `light`·`dark` 가운데 하나만 적거나, 이름도 `{ light, dark }` 표도 아닌 값을 적으면 기본 색을 쓰고 토스트로 알린다.
 
+### `focus-on-drop`
+
+터미널에 파일을 끌어다 놓으면 경로가 붙고 그 pane 이 포커스를 받는다. 다른 앱에서 끌어 왔으면 AI Maru 가 활성이 되지 않을 수 있고, 그러면 바로 친 키가 다른 앱으로 간다. `true` 면 경로가 붙은 드롭에서 AI Maru 를 활성화하고 그 창을 key 창으로 만든다. 놓은 뒤 바로 친 키가 드롭한 pane 에 간다.
+
+기본값이 `false` 인 것은 끌어 온 앱이 활성으로 남는 macOS 관례를 따르기 때문이다. 그래야 Finder 창에서 파일을 여러 번 끌어 놓을 수 있다. 붙일 경로가 없는 드롭(브라우저에서 끈 이미지 등)과 터미널 밖(헤더·Canvas)에 놓은 드롭은 이 설정과 상관없이 앱을 활성화하지 않는다.
+
 ### 범위를 벗어나거나 잘못 적은 값
 
 - 범위를 벗어난 숫자는 가까운 끝값으로 맞춘다(`font-size = 40` 이면 32, `column-cols = 10` 이면 20).
-- 숫자 자리에 숫자가 아닌 값을 적거나 `font-family` 에 문자열이 아닌 값을 적으면 그 키는 기본값을 쓴다. `column-cols`·`column-step` 에 정수가 아닌 값(`100.5`)을 적어도 기본값을 쓴다. `header`·`palette` 에 `"top"`·`"bottom"` 이 아닌 값을 적거나 `theme` 에 모르는 이름을 적어도 기본값을 쓴다. `launcher.commands` 가 배열이 아니거나 비었거나, 문자열이 아닌 항목이나 빈(공백뿐인) 문자열이 있어도 기본값을 쓴다. `notification.seen-ms` 에 정수도 `false` 도 아닌 값을 적어도 기본값을 쓰고, 음수는 0 으로 맞춘다.
+- 숫자 자리에 숫자가 아닌 값을 적거나 `font-family` 에 문자열이 아닌 값을 적으면 그 키는 기본값을 쓴다. `column-cols`·`column-step` 에 정수가 아닌 값(`100.5`)을 적어도 기본값을 쓴다. `header`·`palette` 에 `"top"`·`"bottom"` 이 아닌 값을 적거나 `theme` 에 모르는 이름을 적어도 기본값을 쓴다. `launcher.commands` 가 배열이 아니거나 비었거나, 문자열이 아닌 항목이나 빈(공백뿐인) 문자열이 있어도 기본값을 쓴다. `notification.seen-ms` 에 정수도 `false` 도 아닌 값을 적어도 기본값을 쓰고, 음수는 0 으로 맞춘다. `terminal.focus-on-drop` 에 `true`·`false` 가 아닌 값을 적어도 기본값을 쓴다.
 - 모르는 키는 무시한다.
 
 ## 고치면 바로 적용된다

@@ -2,7 +2,17 @@ import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
-import { activePane, canvasSettled, canvasTitles, expect, panes, screen, split, test } from './app'
+import {
+  activePane,
+  canvasSettled,
+  canvasTitles,
+  expect,
+  panes,
+  screen,
+  split,
+  test,
+  writeConfig
+} from './app'
 
 /** 경로를 셸 인자로 감싸는 규칙의 케이스는 `paths.test.ts` 가 sh·bash·zsh 를 실제로 돌려 잰다. 여기서는 드롭하거나 붙여넣은 경로를 셸이 경로마다 인자 하나로 읽는지만 본다. */
 function makeFiles(dataDir: string): string[] {
@@ -93,6 +103,20 @@ test('파일을 터미널이나 그 왼쪽 여백에 드롭하면 셸이 경로�
   })
 })
 
+/**
+ * e2e 창은 OS 포커스를 받지 않아 앱 활성화를 잴 수 없고, 실제로 활성화하면 사용자의 화면에서 포커스를 가져간다. 그래서 main 의
+ * `app.focus` 와 창의 `focus` 를 부른 것만 기록하는 함수로 바꾼다.
+ */
+async function recordActivation(app: ElectronApplication): Promise<() => Promise<string[]>> {
+  await app.evaluate(({ app, BrowserWindow }) => {
+    const calls: string[] = []
+    ;(globalThis as unknown as { activations: string[] }).activations = calls
+    app.focus = (options) => void calls.push(`app.focus ${JSON.stringify(options)}`)
+    BrowserWindow.getAllWindows()[0].focus = () => void calls.push('win.focus')
+  })
+  return () => app.evaluate(() => (globalThis as unknown as { activations: string[] }).activations)
+}
+
 test('포커스가 없는 pane 에 드롭하면 그 pane 에 붙고 그 pane 이 포커스를 받는다', async ({
   launch,
   dataDir
@@ -108,6 +132,46 @@ test('포커스가 없는 pane 에 드롭하면 그 pane 에 붙고 그 pane 이
   await expect(activePane(page)).toHaveCount(1)
   await expect(panes(page).nth(0).locator('.terminal-view')).toHaveClass(/active/)
   expect(await readArgs(page, out)).toEqual([files[0], 'END'])
+})
+
+/** 디스크 경로가 없는 File(브라우저에서 끈 이미지 등)을 `i` 번째 pane 의 터미널에 드롭한다. */
+async function dropFileWithoutPath(page: Page, i: number): Promise<void> {
+  await panes(page)
+    .nth(i)
+    .locator('.terminal-view')
+    .evaluate((el) => {
+      const data = new DataTransfer()
+      data.items.add(new File(['x'], 'shot.png', { type: 'image/png' }))
+      el.dispatchEvent(
+        new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true })
+      )
+    })
+}
+
+test('terminal.focus-on-drop 을 켜면 경로가 붙은 드롭이 앱을 활성화하고, 끈 동안과 경로가 없는 드롭은 활성화하지 않는다', async ({
+  launch,
+  dataDir
+}) => {
+  const { app, page } = await launch()
+  const activations = await recordActivation(app)
+  const files = makeFiles(dataDir)
+  await split(app, page, 'split-right', 2)
+
+  await dropFiles(page, 0, files.slice(0, 1))
+  await expect(panes(page).nth(0).locator('.terminal-view')).toHaveClass(/active/)
+  expect(await activations()).toEqual([])
+
+  // 다시 읽기를 마쳤는지 알 길이 없으므로, 활성화할 때까지 드롭한다.
+  writeConfig(dataDir, '[terminal]\nfocus-on-drop = true\n')
+  await expect
+    .poll(async () => {
+      await dropFiles(page, 0, files.slice(0, 1))
+      return activations()
+    })
+    .toEqual(['app.focus {"steal":true}', 'win.focus'])
+
+  await dropFileWithoutPath(page, 0)
+  expect(await activations()).toEqual(['app.focus {"steal":true}', 'win.focus'])
 })
 
 test('Finder 에서 복사한 파일을 붙여넣으면 경로로 붙고, 텍스트는 그대로 붙는다', async ({

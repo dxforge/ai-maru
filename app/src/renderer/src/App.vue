@@ -1540,6 +1540,7 @@ void window.maru.restoreScreen().then((r) => {
                   :shown="!p.background && (selected || viewMode === 'columns')"
                   :font="font"
                   :theme="terminalTheme"
+                  :focus-on-drop="config.focusOnDrop.value"
                   :cols="size?.cols"
                   :rows="size?.rows"
                   @exit="removePane(p.key)"

@@ -18,6 +18,8 @@ export const DEFAULT_FONT: TerminalFont = {
   lineHeight: LINE_HEIGHT
 }
 
+export const DEFAULT_FOCUS_ON_DROP = false
+
 /** `names` 는 사용자가 적은 글꼴 이름이다. `missingFonts`(`fonts.ts`)가 쓸 수 있는지 잴 때 쓴다. */
 export type ConfigResult =
   | { ok: false; problem: string }
@@ -28,6 +30,7 @@ export type ConfigResult =
       layout: LayoutConfig
       launcher: LauncherConfig
       notification: NotificationConfig
+      focusOnDrop: boolean
       names: string[]
       warnings: string[]
     }
@@ -39,7 +42,7 @@ const RANGES = {
 } as const
 
 const TABLES = {
-  terminal: new Set<string>(['font-family', 'theme', ...Object.keys(RANGES)]),
+  terminal: new Set<string>(['font-family', 'theme', 'focus-on-drop', ...Object.keys(RANGES)]),
   layout: new Set<string>(LAYOUT_KEYS),
   launcher: new Set<string>(LAUNCHER_KEYS),
   notification: new Set<string>(NOTIFICATION_KEYS)
@@ -115,10 +118,18 @@ export function parseConfig(text: string): ConfigResult {
   const terminal = table(doc, 'terminal', warnings)
   const { font, names } = parseTerminal(terminal, warnings)
   const theme = parseTheme(terminal.theme, warnings)
+  const focusOnDrop = parseFocusOnDrop(terminal['focus-on-drop'], warnings)
   const layout = parseLayout(table(doc, 'layout', warnings), warnings)
   const launcher = parseLauncher(table(doc, 'launcher', warnings), warnings)
   const notification = parseNotification(table(doc, 'notification', warnings), warnings)
-  return { ok: true, font, theme, layout, launcher, notification, names, warnings }
+  return { ok: true, font, theme, layout, launcher, notification, focusOnDrop, names, warnings }
+}
+
+function parseFocusOnDrop(value: unknown, warnings: string[]): boolean {
+  if (value === undefined) return DEFAULT_FOCUS_ON_DROP
+  if (typeof value === 'boolean') return value
+  warnings.push(`terminal.focus-on-drop must be true or false, using ${DEFAULT_FOCUS_ON_DROP}.`)
+  return DEFAULT_FOCUS_ON_DROP
 }
 
 function table(doc: Table, name: keyof typeof TABLES, warnings: string[]): Table {
