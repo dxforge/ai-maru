@@ -268,6 +268,7 @@ function onTransition(e: TransitionEvent): void {
 .bar {
   position: relative;
   z-index: 4;
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   border-bottom: 1px solid var(--line);
@@ -298,9 +299,11 @@ button {
   border-bottom: 1px solid var(--line);
 }
 
+/* 폭이 모자라면 왼쪽의 보기 버튼부터 잘려 ⋮·× 가 오른쪽 끝에 남는다. */
 .picker {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--space-2);
   min-width: 0;
   padding: var(--space-2) var(--space-4) var(--space-2) var(--space-3);
@@ -321,6 +324,15 @@ button {
 .expand-all:hover,
 .collapse-all:hover {
   color: var(--fg);
+}
+
+/* 좁은 Canvas 에서는 Expand all·Collapse all 버튼을 숨겨 ⋮·× 와 보기 이름이 보일 자리를 남긴다. 200px 는 네 버튼과
+   보기 버튼의 "This cell" 이 다 들어가는 폭이다. */
+@container (width < 200px) {
+  .expand-all,
+  .collapse-all {
+    display: none;
+  }
 }
 
 .more {

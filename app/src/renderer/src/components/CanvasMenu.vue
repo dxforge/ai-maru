@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useTemplateRef } from 'vue'
+import { ArrowLeftToLine, ArrowRightToLine } from '@lucide/vue'
 import { usePopupDismiss } from '../popupDismiss'
 
 const { side, toggle } = defineProps<{
@@ -29,7 +30,9 @@ function move(): void {
 <template>
   <div ref="menu" class="canvas-menu popup-menu" role="menu">
     <button class="move" role="menuitem" @mousedown.prevent @click="move">
-      {{ side === 'right' ? 'Move Canvas Left' : 'Move Canvas Right' }}
+      <component :is="side === 'right' ? ArrowLeftToLine : ArrowRightToLine" class="icon" />{{
+        side === 'right' ? 'Move Canvas Left' : 'Move Canvas Right'
+      }}
     </button>
   </div>
 </template>
@@ -48,5 +51,18 @@ button {
   background: none;
   border: none;
   cursor: pointer;
+}
+
+.popup-menu .move {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.icon {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--muted);
 }
 </style>

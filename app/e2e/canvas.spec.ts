@@ -1062,6 +1062,51 @@ test('single 에서 cell 을 바꾸면 그 cell 의 Canvas 를 보이고 Toggle 
   })
 })
 
+async function resizeWindowBy(app: ElectronApplication, dx: number): Promise<void> {
+  await app.evaluate(({ BrowserWindow }, dx) => {
+    const win = BrowserWindow.getAllWindows()[0]
+    const b = win.getBounds()
+    win.setBounds({ ...b, width: b.width + dx })
+  }, dx)
+}
+
+test('cell Canvas 가 좁아지면 헤더의 Expand all·Collapse all 을 숨기고 ⋮·× 는 Canvas 안에 보이며, 다시 넓어지면 둘이 돌아온다', async ({
+  launch
+}) => {
+  const launched = await launch()
+  const { app, page } = launched
+  await openCanvas(launched)
+  const box = async (name: string) =>
+    (await panel(page).getByRole('button', { name }).boundingBox())!
+  const inside = async (name: string) => {
+    const b = await box(name)
+    return b.x >= (await left(panel(page))) && b.x + b.width <= (await right(panel(page)))
+  }
+
+  // single 에서 창이 좁아지면 터미널 영역이 pane 최소 폭까지 줄고 나서 Canvas 가 준다.
+  const grid = page.locator('.panes.selected .grid')
+  const spare =
+    (await gridWidth(page)) - parseFloat(await grid.evaluate((e) => getComputedStyle(e).minWidth))
+  const narrow = (await canvasWidth(page)) - 100 + spare
+  await resizeWindowBy(app, -narrow)
+  await expect.poll(() => canvasWidth(page)).toBeLessThan(110)
+
+  await test.step('좁으면 Expand all·Collapse all 은 숨고 ⋮·× 는 Canvas 안에 보인다', async () => {
+    await expect(panel(page).getByRole('button', { name: 'Expand all' })).toBeHidden()
+    await expect(panel(page).getByRole('button', { name: 'Collapse all' })).toBeHidden()
+    expect(await inside('Canvas menu')).toBe(true)
+    expect(await inside('Close Canvas')).toBe(true)
+  })
+
+  await test.step('넓어지면 Expand all·Collapse all 이 돌아온다', async () => {
+    await resizeWindowBy(app, narrow)
+    await expect.poll(() => canvasWidth(page)).toBeGreaterThan(200)
+    await expect(panel(page).getByRole('button', { name: 'Expand all' })).toBeVisible()
+    await expect(panel(page).getByRole('button', { name: 'Collapse all' })).toBeVisible()
+    expect(await inside('Close Canvas')).toBe(true)
+  })
+})
+
 test('columns 에서 다른 cell 의 Canvas 를 누르거나 그 버튼을 누르면 그 cell 을 고르고 키 입력이 그 cell 의 터미널로 가며, 글을 끌어 고르면 포커스를 옮기지 않는다', async ({
   launch
 }) => {

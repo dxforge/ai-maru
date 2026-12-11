@@ -110,9 +110,12 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeOutside, 
 </template>
 
 <style scoped>
+/* 좁은 Canvas 에서 보기 버튼이 줄어든 폭을 넘어 옆의 ⋮ 를 덮지 않게 자른다. 목록(`.menu`)은 위치 기준이 `.bar` 이므로 여기서
+   잘리지 않는다. */
 .views {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
   -webkit-app-region: no-drag;
 }
 
@@ -187,6 +190,7 @@ button {
 }
 
 .check {
+  display: flex;
   flex: none;
   width: 1.5em;
   color: var(--accent);

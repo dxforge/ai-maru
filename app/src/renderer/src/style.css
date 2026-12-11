@@ -322,6 +322,9 @@ body,
   border-radius: var(--radius-2);
   box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
   font-size: var(--text-3);
+  /* Canvas(`font: …/1.6`)처럼 줄 높이를 둔 곳에 뜬 메뉴도 사이드바의 메뉴와 같은 항목 높이로 보이게 줄 높이를 물려받지
+     않는다. */
+  line-height: normal;
   color: var(--fg);
 }
 
