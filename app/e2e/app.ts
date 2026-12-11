@@ -118,24 +118,33 @@ export type CanvasItem =
   | { id: string; kind: 'image'; name: string; mime: string; svg: string }
 
 /** main 을 거치지 않고 renderer 에 문서를 보낸다. main 이 붙이는 cell 은 여기서 보낼 때 선택된 cell 로 붙인다. */
-export async function putCanvas(app: ElectronApplication, item: CanvasItem): Promise<void> {
-  await app.evaluate(async ({ BrowserWindow }, item) => {
-    const contents = BrowserWindow.getAllWindows()[0].webContents
-    const cell: string | undefined = await contents.executeJavaScript(
-      `document.querySelector('.panes.selected')?.dataset.cell`
-    )
-    const msg =
-      item.kind === 'image'
-        ? {
-            id: item.id,
-            kind: item.kind,
-            name: item.name,
-            mime: item.mime,
-            bytes: Buffer.from(item.svg)
-          }
-        : item
-    contents.send('canvas:put', { ...msg, cell })
-  }, item)
+export async function putCanvas(
+  app: ElectronApplication,
+  item: CanvasItem,
+  at?: number
+): Promise<void> {
+  await app.evaluate(
+    async ({ BrowserWindow }, [item, at]) => {
+      const contents = BrowserWindow.getAllWindows()[0].webContents
+      const cell: string | undefined = await contents.executeJavaScript(
+        at === undefined
+          ? `document.querySelector('.panes.selected')?.dataset.cell`
+          : `document.querySelectorAll('.terminals .panes')[${at}]?.dataset.cell`
+      )
+      const msg =
+        item.kind === 'image'
+          ? {
+              id: item.id,
+              kind: item.kind,
+              name: item.name,
+              mime: item.mime,
+              bytes: Buffer.from(item.svg)
+            }
+          : item
+      contents.send('canvas:put', { ...msg, cell })
+    },
+    [item, at] as const
+  )
 }
 
 type Fixtures = {
@@ -971,7 +980,7 @@ export function sidebarResizer(page: Page): Locator {
 }
 
 export function canvasPanel(page: Page): Locator {
-  return page.locator('.canvas')
+  return page.locator('.panes.selected .canvas')
 }
 
 export function canvasButton(page: Page): Locator {
@@ -979,15 +988,15 @@ export function canvasButton(page: Page): Locator {
 }
 
 export function canvasTitles(page: Page): Locator {
-  return page.locator('.canvas .cards .title')
+  return canvasPanel(page).locator('.cards .title')
 }
 
 export function toast(page: Page): Locator {
   return page.locator('.toast')
 }
 
-export function canvasResizer(page: Page): Locator {
-  return page.locator('.resizer:has(+ .canvas)')
+export function canvasGrip(page: Page): Locator {
+  return page.locator('.panes.selected').locator('.canvas .grip, .cell-canvas-edge')
 }
 
 /** Canvas 가 열리며 폭을 늘리는 transition 이 끝나 터미널 폭이 더 바뀌지 않을 때까지 기다린다. */
@@ -1025,9 +1034,38 @@ async function dragHandle(page: Page, handle: Locator, dx: number, grab: Grab = 
   await page.mouse.up({ button: grab.button ?? 'left' })
 }
 
+/** 창 오른쪽의 Canvas. cell 에 붙은 Canvas 는 `canvasPanel` 이다. */
+export function windowCanvas(page: Page): Locator {
+  return page.locator('.canvas.window')
+}
+
+export function windowCanvasResizer(page: Page): Locator {
+  return page.locator('.resizer.canvas-edge')
+}
+
+export async function windowCanvasWidth(page: Page): Promise<number> {
+  return (await windowCanvas(page).boundingBox())!.width
+}
+
+export async function openWindowCanvas({ app, page }: Launched): Promise<void> {
+  await clickMenu(app, 'toggle-canvas')
+  await expect(windowCanvas(page)).toBeVisible()
+  await expect.poll(() => windowCanvas(page).evaluate((el) => el.getAnimations().length)).toBe(0)
+}
+
+export async function dragWindowCanvas(page: Page, dx: number): Promise<number> {
+  const width = (await windowCanvasWidth(page)) - dx
+  await dragHandle(page, windowCanvasResizer(page), dx)
+  await expect.poll(() => windowCanvasWidth(page)).toBe(width)
+  return width
+}
+
 export async function dragCanvas(page: Page, dx: number): Promise<number> {
-  const width = (await canvasWidth(page)) - dx
-  await dragHandle(page, canvasResizer(page), dx)
+  const left = await canvasGrip(page).evaluate((el) => el.classList.contains('left'))
+  const width = (await canvasWidth(page)) + (left ? -dx : dx)
+  // columns 에서는 Canvas 가 열리며 넓어진 카드의 끝이 화면 밖에 있을 수 있다.
+  await canvasGrip(page).scrollIntoViewIfNeeded()
+  await dragHandle(page, canvasGrip(page), dx)
   await expect.poll(() => canvasWidth(page)).toBe(width)
   return width
 }
@@ -1074,4 +1112,16 @@ export function appRegionsAt(page: Page, points: { x: number; y: number }[]): Pr
       return region
     })
   }, points)
+}
+
+export function gapAfterLastCell(page: Page): Promise<number> {
+  return page.locator('.terminals').evaluate((el) => {
+    const end =
+      el.getBoundingClientRect().left +
+      el.clientLeft +
+      el.clientWidth -
+      parseFloat(getComputedStyle(el).paddingRight)
+    const panes = [...el.querySelectorAll(':scope > .panes')]
+    return end - Math.max(...panes.map((p) => p.getBoundingClientRect().right))
+  })
 }

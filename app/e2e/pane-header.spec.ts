@@ -184,15 +184,15 @@ for (const header of ['bottom', 'top'] as const) {
   })
 }
 
-test('사이드바나 Canvas 를 열고 닫아도 pane 경계는 행·열 격자에 놓인다. pane 을 닫으면 남은 pane 이 다시 행·열 격자에 놓이고 행을 채운다', async ({
+test('사이드바나 창·cell Canvas 를 열고 닫아도 pane 경계는 행·열 격자에 놓인다. pane 을 닫으면 남은 pane 이 다시 행·열 격자에 놓이고 행을 채운다', async ({
   launch
 }) => {
   const { app, page } = await launch()
   await split(app, page, 'split-right', 2)
   await split(app, page, 'split-down', 3)
 
-  await test.step('사이드바나 Canvas 를 열고 닫아도 pane 경계는 행·열 격자에 놓인다', async () => {
-    for (const id of ['toggle-sidebar', 'toggle-canvas'] as const) {
+  await test.step('사이드바나 창·cell Canvas 를 열고 닫아도 pane 경계는 행·열 격자에 놓인다', async () => {
+    for (const id of ['toggle-sidebar', 'toggle-canvas', 'toggle-cell-canvas'] as const) {
       const before = await measure(page)
       await clickMenu(app, id)
       await expect

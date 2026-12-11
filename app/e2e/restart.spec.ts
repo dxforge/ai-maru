@@ -16,8 +16,10 @@ import {
   newCell,
   newWorkspace,
   dragCanvas,
+  dragWindowCanvas,
   holdDialogs,
   openCanvas,
+  openWindowCanvas,
   openPalette,
   paneHeader,
   paneRows,
@@ -38,6 +40,8 @@ import {
   test,
   toast,
   keepWorkspace,
+  windowCanvas,
+  windowCanvasWidth,
   toggleView,
   typesInto,
   cellGroups,
@@ -84,6 +88,8 @@ test('재시작 뒤 배치·포커스·선택·사이드바·보기 모드와 �
   await expect(page.locator('.sidebar')).toHaveClass(/collapsed/)
   await openCanvas(first)
   const width = await dragCanvas(page, -70)
+  await openWindowCanvas(first)
+  const windowWidth = await dragWindowCanvas(page, -40)
 
   await restartWith(app)
   const restarted = await launch()
@@ -96,9 +102,13 @@ test('재시작 뒤 배치·포커스·선택·사이드바·보기 모드와 �
   await expect(panes(again)).toHaveCount(2)
   await expect(panes(again).nth(1).locator('.terminal-view')).toHaveClass(/active/)
   await run(again, 'echo $MARK', 'kept-2')
-  await test.step('Canvas 는 재시작 전에 끌어 정한 폭으로 열린다', async () => {
+  await test.step('cell Canvas 와 창 Canvas 는 재시작 전에 따로 끌어 정한 폭으로 열린다', async () => {
+    await expect(windowCanvas(again)).toBeHidden()
     await openCanvas(restarted)
     await expect.poll(() => canvasWidth(again)).toBe(width)
+    await openWindowCanvas(restarted)
+    expect(await windowCanvasWidth(again)).toBe(windowWidth)
+    expect(await canvasWidth(again)).toBe(width)
   })
 })
 
@@ -482,7 +492,7 @@ test('재시작 직후 남은 pty 가 곧바로 부른 maru canvas put 은 창�
   const { page: again } = await launch()
   await expect.poll(readResult(out), { timeout: 15_000 }).toBe('code=0')
   await expect(canvasTitles(again)).toHaveText(['restarted'])
-  await expect(again.locator('.canvas .markdown h1')).toHaveText('Restarted')
+  await expect(again.locator('.panes.selected .canvas .markdown h1')).toHaveText('Restarted')
 })
 
 test('재시작 전에 maru cell new 가 찍은 cell id 로 재시작 뒤에도 maru pane new --cell 이 그 cell 에 띄우고, --cell 없는 maru pane new 는 되살린 pane 을 나눈다', async ({

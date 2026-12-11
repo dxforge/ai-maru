@@ -6,7 +6,7 @@ import { createCanvas } from './store'
 const AT = Date.UTC(2026, 11, 8, 1, 2, 3)
 
 function canvasOf(...items: CanvasItem[]) {
-  const c = createCanvas(() => AT)
+  const c = createCanvas(undefined, () => AT)
   for (const item of items) c.put(item)
   return c
 }

@@ -49,12 +49,22 @@ import { fontSizeOverride, stepFontSize, type TerminalFont } from './config/term
 import { activeTheme, windowTheme } from './themes'
 import { restoreToast } from './toast/restore'
 import { createToasts } from './toast/store'
-import { fitCols, paneColsOf, stepPaneColsOverride, TERMINAL_PADDING } from './workspace/columns'
+import {
+  canvasGrip,
+  canvasWidthOf,
+  draggedCanvasWidth,
+  fitCols,
+  paneColsOf,
+  stepPaneColsOverride,
+  TERMINAL_PADDING
+} from './workspace/columns'
+import { edgeScrollStep, leadAfter } from './workspace/edgeScroll'
 import { tildePath } from './workspace/cwd'
 import {
   areaOf,
   columnsWidthOf,
   paneMin,
+  required,
   roomForLayout,
   roomForSplit,
   snapRects,
@@ -104,7 +114,13 @@ import {
   type PlaceError
 } from './workspace/store'
 
-const canvas = createCanvas()
+const canvas = createCanvas({
+  isOpen: (id) => workspaces.cellById(id)?.canvas?.open === true,
+  setOpen: (id, on) => {
+    const c = workspaces.cellById(id)
+    if (c) workspaces.setCanvas(c.key, { open: on })
+  }
+})
 window.maru.onCanvasPut(
   (item, request) =>
     void putAndCheck(item, request, canvas.put, { parse: parseMermaid, svgError }, (id, reply) =>
@@ -118,12 +134,17 @@ window.maru.onCanvasGet((query, request) =>
   window.maru.canvasReply(request, getDoc(canvas.entries(), canvas.knows, query))
 )
 
+const selectedCanvas = computed(() => {
+  const c = workspaces.selected()
+  return c ? canvas.of(c.id) : undefined
+})
+
 const barPanels = computed((): Panel[] => [
   {
     id: 'canvas',
     title: 'Canvas',
     icon: FileText,
-    open: canvas.open.value,
+    open: canvas.window.open.value,
     command: 'toggle-canvas'
   }
 ])
@@ -138,8 +159,8 @@ syncPtyStates((pty, entry) => {
 const home = window.maru.home
 const shell = window.maru.shell
 watch(
-  () => ({ cells: openCells(workspaces.list.value, home), current: workspaces.selected()?.id }),
-  canvas.sync,
+  () => [openCells(workspaces.list.value, home), workspaces.selected()?.id] as const,
+  ([cells, current]) => canvas.sync(cells, current),
   { immediate: true }
 )
 
@@ -259,11 +280,12 @@ async function focusSelected(): Promise<void> {
 
 // 선택이 그대로인 클릭에서는 TerminalView 의 active watch 와 아래의 스크롤 watch 가 돌지 않아,
 // 여기서 포커스를 주고 스크롤로 밀려난 pane 을 다시 보인다.
-function selectCell(key: number): void {
+function selectCell(key: number, reveal = true): void {
   const c = workspaces.cells().find((x) => x.key === key)
   if (c && !c.layout) return selectPane(key, c.focused)
+  if (!reveal) stayScroll = true
   workspaces.select(key)
-  void focusSelected().then(() => revealFocused(true))
+  void focusSelected().then(() => (reveal ? revealFocused(true) : (stayScroll = false)))
 }
 
 function stepCell(by: 1 | -1): void {
@@ -560,19 +582,90 @@ const toastWidth = computed(
 )
 // 신호등 버튼 묶음 폭에 양옆 12px 씩을 더한 폭이다.
 const RAIL_WIDTH = 85
-const resizing = ref<'side' | 'canvas' | null>(null)
+// 끌고 있는 경계다. 사이드바면 'side', 창 Canvas 면 'canvas', cell 에 붙은 Canvas 면 그 cell 의 key 다.
+const resizing = ref<'side' | 'canvas' | number | null>(null)
 const side = useTemplateRef<HTMLElement>('side')
 
+// columns 보기에서 끝까지 스크롤한 채 pane 이나 Canvas 를 좁히면 내용 폭이 줄어 브라우저가 스크롤을 당긴다. 그만큼 cell 이
+// 포인터 밑에서 옆으로 밀린다. 끄는 동안은 시작할 때의 스크롤 폭을 붙잡아 두고, 터미널 영역을 스크롤하며 넓혔으면 넓어진 폭을 붙잡는다.
+const scrollHold = ref(0)
+
+type EdgeFollow = { move(x: number): void; at(x: number): number; stop(): void }
+
+// columns 에서 cell 의 오른쪽 경계(`handle`)를 터미널 영역 오른쪽 끝까지 끌면, 터미널 영역을 스크롤하며 계속 넓힌다.
+// 포인터가 화면 끝에 닿으면 더 오른쪽으로 갈 수 없기 때문이다. 스크롤한 만큼 포인터를 더 끈 것으로 셈해 `apply` 에 그 x 를
+// 넘긴다. 경계가 옮겨 간 만큼 터미널 영역을 스크롤한다. 포인터가 움직일 때는 부르는 쪽이 `at(x)` 로 셈한 x 를 쓴다.
+function followEdge(
+  handle: Element,
+  start: number,
+  unit: number,
+  apply: (x: number) => void
+): EdgeFollow {
+  const area = terminalsArea.value
+  if (viewMode.value !== 'columns' || !area) return { move: () => {}, at: (x) => x, stop: () => {} }
+  const from = area.scrollLeft
+  // 포인터가 영역 오른쪽 밖에 있어도 경계는 영역의 오른쪽 여백 안쪽에 둔다. 포인터를 따라 영역 밖으로 나가면 경계가
+  // 보이지 않기 때문이다. 폭을 `unit` 으로 반올림하므로 반 `unit` 안쪽에서 멈춘다. 이미 그보다 오른쪽에 있는 경계는 잡은
+  // 자리에 둔다.
+  const box = area.getBoundingClientRect()
+  const inner =
+    box.left + area.clientLeft + area.clientWidth - parseFloat(getComputedStyle(area).paddingRight)
+  const cap = Math.max(start, inner - (handle.getBoundingClientRect().right - start) - unit / 2)
+  let x = start
+  let lead = 0
+  let stopped = false
+  const at = (to: number): number => Math.min(to, cap) + lead
+  const tick = async (): Promise<void> => {
+    const step = edgeScrollStep(area.getBoundingClientRect().right, start, x)
+    if (step > 0) {
+      lead = leadAfter(lead, step, area.scrollLeft - from, unit)
+      const before = handle.getBoundingClientRect().left
+      apply(at(x))
+      await nextTick()
+      if (stopped) return
+      scrollHold.value = Math.max(scrollHold.value, area.scrollWidth)
+      area.scrollLeft += Math.max(0, handle.getBoundingClientRect().left - before)
+    }
+    frame = requestAnimationFrame(() => void tick())
+  }
+  let frame = requestAnimationFrame(() => void tick())
+  return {
+    move: (to) => (x = to),
+    at,
+    stop: () => {
+      stopped = true
+      cancelAnimationFrame(frame)
+    }
+  }
+}
+
 // 드래그하는 도중 패널을 닫으면 `.resizer` 가 DOM 에서 빠져 `pointerup` 을 받지 못하므로, window 에서 받는다.
-function drag(e: PointerEvent, panel: 'side' | 'canvas', move: (m: PointerEvent) => void): void {
+function drag(e: PointerEvent, panel: 'side' | 'canvas' | Cell, move: (x: number) => void): void {
   if (e.button !== 0) return
-  resizing.value = panel
+  const inCell = typeof panel === 'object'
+  resizing.value = inCell ? panel.key : panel
+  const area = terminalsArea.value
+  if (inCell && viewMode.value === 'columns' && area) scrollHold.value = area.scrollWidth
   // 패널이 닫힌 뒤에도 포인터를 따라 폭을 바꾸면, 보이지 않는 폭이 바뀌어 저장된다.
-  const open = (): boolean => (panel === 'side' ? sidebarOpen.value : canvas.open.value)
-  const step = (m: PointerEvent): void => (open() ? move(m) : end())
+  const open = (): boolean =>
+    inCell
+      ? canvas.of(panel.id).open.value
+      : panel === 'side'
+        ? sidebarOpen.value
+        : canvas.window.open.value
+  const follow = inCell
+    ? followEdge(e.currentTarget as Element, e.clientX, 1, (x) => (open() ? move(x) : end()))
+    : undefined
+  const step = (m: PointerEvent): void => {
+    if (!open()) return end()
+    follow?.move(m.clientX)
+    move(follow ? follow.at(m.clientX) : m.clientX)
+  }
   const end = (): void => {
     off()
+    follow?.stop()
     resizing.value = null
+    scrollHold.value = 0
   }
   const off = listenWindowPointer(step, end)
 }
@@ -580,18 +673,46 @@ function drag(e: PointerEvent, panel: 'side' | 'canvas', move: (m: PointerEvent)
 function resizeSidebar(e: PointerEvent): void {
   // `max-width: 50vw` 로 줄어 있거나 펴지는 중이면 정한 폭(`sidebarWidth`)과 보이는 폭이 달라, 보이는 폭에서 시작한다.
   const from = side.value!.getBoundingClientRect().width - e.clientX
-  drag(e, 'side', (m) => (sidebarWidth.value = clampSidebarWidth(from + m.clientX)))
+  drag(e, 'side', (x) => (sidebarWidth.value = clampSidebarWidth(from + x)))
 }
 
 const canvasWidth = ref(prefs.canvas?.width)
 const canvasPanel = useTemplateRef<InstanceType<typeof CanvasPanel>>('canvasPanel')
 
-function resizeCanvas(e: PointerEvent): void {
+function resizeWindowCanvas(e: PointerEvent): void {
   const box = canvasPanel.value!.panel!.getBoundingClientRect()
   const from = box.width + e.clientX
   // 정한 폭(`canvasWidth`)이 보이는 폭보다 커지지 않게, 터미널 영역의 폭이 0 이 되는 데서 멈춘다.
   const max = box.width + terminalsArea.value!.getBoundingClientRect().width
-  drag(e, 'canvas', (m) => (canvasWidth.value = Math.min(max, clampCanvasWidth(from - m.clientX))))
+  drag(e, 'canvas', (x) => (canvasWidth.value = Math.min(max, clampCanvasWidth(from - x))))
+}
+
+// 폭을 정한 적 없는 cell Canvas 의 폭이다. 시작할 때 읽은 창 Canvas 의 폭이라, 창 Canvas 를 끌어도 cell Canvas 는 바뀌지 않는다.
+const startCanvasWidth = prefs.canvas?.width
+
+function resetCanvasWidth(c: Cell): void {
+  equalizing = c.key
+  workspaces.setCanvas(c.key, { width: undefined })
+  void nextTick(() => (equalizing = undefined))
+}
+
+function resizeCanvas(
+  e: PointerEvent,
+  c: Cell,
+  grip: 'left' | 'right' | 'cell',
+  room: number | undefined
+): void {
+  const from = (e.currentTarget as Element)
+    .closest('.panes')!
+    .querySelector('aside.canvas')!
+    .getBoundingClientRect().width
+  drag(e, c, (x) =>
+    workspaces.setCanvas(c.key, { width: draggedCanvasWidth(from, x - e.clientX, grip, room) })
+  )
+}
+
+function moveCanvas(to: 'left' | 'right', c = workspaces.selected()): void {
+  if (c) workspaces.setCanvas(c.key, { side: to })
 }
 
 const viewMode = ref<'single' | 'columns'>(prefs.viewMode ?? 'columns')
@@ -636,7 +757,10 @@ const gridEls = new Map<number, Element>()
 const gridKeys = new WeakMap<Element, number>()
 // 사이드바·Canvas 폭이 transition 으로 바뀌는 동안 pane 크기를 다시 재면 터미널이 프레임마다 맞춰져 PTY 크기가
 // 여러 번 바뀐다. 그동안은 재지 않고, 끝난 뒤 다시 잰다.
-const panels = (): Element[] => [side.value, canvasPanel.value?.panel].filter((el) => !!el)
+const panels = (): Element[] => [
+  ...[side.value, canvasPanel.value?.panel].filter((el) => !!el),
+  ...(terminalsArea.value?.querySelectorAll('aside.canvas') ?? [])
+]
 // `transitionrun` 은 transition 이 생긴 다음 프레임에 온다. 그래서 그것으로 움직임을 알면, 그 전 프레임의 크기로 터미널을
 // 한 번 더 맞춘다. transition 은 스타일을 계산할 때 생기므로, `gridObserver` 콜백이 돌 때는 `getAnimations()` 에 이미 있다.
 // 폭이 아닌 transition 은 보지 않는다. Canvas 가 닫힐 때의 visibility 는 늘 180ms 를 다 채워, 되돌아가느라 일찍 끝난
@@ -827,6 +951,10 @@ function boxesOf(c: Cell, layout: Layout): Map<number, Box> | undefined {
   )
 }
 
+function canvasWidthFor(c: Cell, cellWidth: number): number {
+  return canvasWidthOf(c.canvas?.width, startCanvasWidth, config.layout.value.columnCols, cellWidth)
+}
+
 function visibleCols(cellWidth: number): number {
   const area = terminalsArea.value
   if (!area) return PANE_MAX_COLS
@@ -856,10 +984,6 @@ function commitPreview(): void {
   if (c && p.layout !== c.layout) workspaces.resize(c.key, p.layout)
 }
 
-// columns 보기에서 끝까지 스크롤한 채 pane 을 좁히면 내용 폭이 줄어 브라우저가 스크롤을 당긴다. 그만큼 cell 이 포인터
-// 밑에서 옆으로 밀린다. 끄는 동안은 시작할 때의 스크롤 폭을 붙잡아 둔다.
-const scrollHold = ref(0)
-
 function dragDivider(e: PointerEvent, c: Cell, d: Target): void {
   if (e.button !== 0) return
   commitPreview()
@@ -877,7 +1001,7 @@ function dragDivider(e: PointerEvent, c: Cell, d: Target): void {
   if (viewMode.value === 'columns' && area) scrollHold.value = area.scrollWidth
   const handle = e.currentTarget as Element
   handle.setPointerCapture(e.pointerId)
-  const step = (m: PointerEvent): void => {
+  const follow = (at: number): void => {
     // 끄는 중에 ⌃⌘방향키로 바꾼 크기를 덮지 않도록 끌기를 그친다.
     if (preview.value?.cell !== c.key || preview.value.by !== 'drag') return end()
     // 끄는 동안 pane 이 닫히거나 나뉘면 끌던 경계가 없어진 것이라 버린다.
@@ -885,14 +1009,20 @@ function dragDivider(e: PointerEvent, c: Cell, d: Target): void {
       preview.value = null
       return end()
     }
-    const delta = Math.round((m[axis] - from) / unit)
+    const delta = Math.round((at - from) / unit)
     if (delta === last) return
     last = delta
     moved = true
     preview.value = { cell: c.key, layout: moveDivider(base, d, delta, ctx), by: 'drag' }
   }
+  const edgeFollow = d.kind === 'edge' ? followEdge(handle, from, unit, follow) : undefined
+  const step = (m: PointerEvent): void => {
+    edgeFollow?.move(m[axis])
+    follow(edgeFollow ? edgeFollow.at(m[axis]) : m[axis])
+  }
   const end = (u?: PointerEvent): void => {
     off()
+    edgeFollow?.stop()
     scrollHold.value = 0
     commitPreview()
     // `.split-handle` 이 경계 오른쪽 pane 의 왼쪽 여백을 덮는다. 끌지 않고 놓으면 그 여백을 누른 것처럼 밑의 pane 에 포커스를 준다.
@@ -981,6 +1111,11 @@ const views = computed(() =>
       const held = heldSizes.get(key)
       return held ? { ...at, size: held } : at
     }
+    const columns = viewMode.value === 'columns'
+    const canvasSide: 'left' | 'right' = c.canvas?.side ?? 'right'
+    const canvasOpen = c.canvas?.open === true
+    const grip = canvasGrip(columns, canvasSide)
+    const gridMin = !columns && shown ? required(shown, paneMin(cell)).width : undefined
     return {
       c,
       selected,
@@ -988,6 +1123,18 @@ const views = computed(() =>
       font,
       vars: gridVars(cell, font),
       width: width === undefined ? undefined : `${width}px`,
+      gridMin: gridMin === undefined ? undefined : `${gridMin}px`,
+      canvas: {
+        panel: canvas.of(c.id),
+        open: canvasOpen,
+        side: canvasSide,
+        width: canvasWidthFor(c, cell.width),
+        grip,
+        atCell: canvasOpen && grip === 'cell',
+        // single 에서 `room` 은 터미널 영역(`.grid`)이 pane 의 최소 크기(`gridMin`)까지 더 줄 수 있는 폭이다. Canvas 폭을
+        // 이보다 넓게 정해도 보이는 폭은 그대로라 끌개가 움직이지 않기 때문이다.
+        room: gridMin !== undefined && measured ? Math.max(0, measured.width - gridMin) : undefined
+      },
       handles: lines.filter((d) => d.kind === 'line'),
       edge: lines.find((d) => d.kind === 'edge'),
       panes: c.panes.map((p) => {
@@ -1077,9 +1224,52 @@ let settled = false
 const SCROLL_MS = 300
 let scrollFrame = 0
 let scrolling: Scrolling | undefined
+let holdFrame = 0
+// Canvas 를 눌러 cell 을 고를 때 true 다. 누른 Canvas 는 이미 보이는데, cell 과 Canvas 가 화면보다 넓으면 고른 cell 의 pane
+// 을 보이려고 스크롤할 때 누른 Canvas 가 화면 밖으로 밀리기 때문이다.
+let stayScroll = false
+
+// columns 에서 끝까지 스크롤한 채 cell 이나 Canvas 가 좁아지거나 cell 이 닫히면, 스크롤을 내용의 끝까지 당긴다.
+// `attachOverlayScroll` 이 터미널 영역 안에 그린 스크롤바는 스크롤한 만큼 옮겨 가므로 스크롤 폭을 지금 자리에 붙잡는다.
+// 그래서 브라우저가 스크롤을 당기지 않아 맨 끝 cell 오른쪽에 빈 자리가 남는다.
+function fitScroll(): void {
+  const area = terminalsArea.value
+  if (!area || viewMode.value !== 'columns') return
+  const origin = area.getBoundingClientRect().left + area.clientLeft - area.scrollLeft
+  const pad = parseFloat(getComputedStyle(area).paddingRight)
+  let end = scrollHold.value
+  for (const el of area.querySelectorAll(':scope > .panes'))
+    end = Math.max(end, el.getBoundingClientRect().right - origin + pad)
+  const max = Math.max(0, end - area.clientWidth)
+  if (area.scrollLeft > max) area.scrollLeft = max
+}
+const panesObserver = new ResizeObserver(fitScroll)
+const panesEls = new Map<number, Element>()
+function observePanes(key: number, el: unknown): void {
+  const old = panesEls.get(key)
+  if (old === el) return
+  if (old) panesObserver.unobserve(old)
+  if (el instanceof Element) {
+    panesEls.set(key, el)
+    panesObserver.observe(el)
+  } else {
+    panesEls.delete(key)
+    void nextTick(fitScroll)
+  }
+}
+onBeforeUnmount(() => panesObserver.disconnect())
+// 끄는 동안 붙잡아 둔 스크롤 폭을 놓을 때도 내용 폭이 줄 수 있다.
+watch(
+  scrollHold,
+  (hold) => {
+    if (!hold) fitScroll()
+  },
+  { flush: 'post' }
+)
 
 // cell 이 화면보다 넓을 수 있어, cell 이 아니라 포커스된 pane 이 보이게 한다.
 function revealFocused(smooth: boolean): void {
+  cancelAnimationFrame(holdFrame)
   const area = terminalsArea.value
   const target = focusedTerminal()?.$el as HTMLElement | undefined
   if (viewMode.value !== 'columns' || !area || !target) return
@@ -1116,6 +1306,7 @@ function cellX(key: number | undefined): number | undefined {
 
 // `x` 는 바뀌기 전에 `key` 의 cell 이 있던 화면 x 다. 같은 프레임 안에서 맞추므로 옮겨 가는 모습은 그려지지 않는다.
 function holdCell(key: number | undefined, x: number, take: boolean): void {
+  cancelAnimationFrame(holdFrame)
   const area = terminalsArea.value
   const now = cellX(key)
   if (!area || now === undefined) return
@@ -1126,6 +1317,14 @@ function holdCell(key: number | undefined, x: number, take: boolean): void {
     Object.assign(scrolling, shiftScrolling(scrolling, area.scrollLeft - from, area.scrollLeft))
   // 새로 포커스를 받은 cell 이 닫힌 cell 보다 넓어 포커스된 pane 이 화면 밖에 남으면 그것만 보이게 한다.
   if (take) revealFocused(false)
+  // 앞의 cell 의 Canvas 가 열리거나 닫히는 동안에는 Canvas 폭이 transition 으로 바뀌므로 `key` 의 cell 이 프레임마다 밀린다.
+  // 그래서 움직임이 끝날 때까지 프레임마다 다시 맞춘다.
+  if (!panelsMoving()) return
+  const last = area.scrollLeft
+  holdFrame = requestAnimationFrame(() => {
+    // 사용자가 그사이 스크롤했으면 그 자리를 뺏지 않는다.
+    if (scrolling || area.scrollLeft === last) holdCell(key, x, take)
+  })
 }
 
 const arrangement = computed(() => arrangementKey(views.value))
@@ -1140,10 +1339,12 @@ const scrollSources = [
   focusedShape,
   arrangement
 ] as const
-// 경계를 두 번 눌러 크기를 되돌리는 cell 이다. 끄는 cell 은 `preview` 가 알려 준다.
+// 경계를 두 번 눌러 크기를 되돌리는 cell 이다.
 let equalizing: number | undefined
 const grip = (): number | undefined =>
-  preview.value?.by === 'drag' ? preview.value.cell : equalizing
+  preview.value?.by === 'drag'
+    ? preview.value.cell
+    : (equalizing ?? (typeof resizing.value === 'number' ? resizing.value : undefined))
 let beforeX: number | undefined
 // cell 을 화면의 같은 x 에 두려면 배치가 바뀌기 전의 자리가 필요하므로, DOM 이 바뀌기 전에 잰다.
 // 포커스된 cell 이 닫힌 경우에도 그 자리를 쓰므로, 바뀌기 전에 선택돼 있던 cell 을 잰다.
@@ -1161,6 +1362,7 @@ watch(
   ([mode, cell, pane, shape], [prevMode, prevCell, prevPane, prevShape]) => {
     const x = beforeX
     beforeX = undefined
+    if (stayScroll && mode === prevMode) return
     const plan = scrollPlan({
       modeChanged: mode !== prevMode,
       settled,
@@ -1313,7 +1515,10 @@ const handlers: Record<CommandId, () => void> = {
     // 닫힌다.
     if (menuFor.value !== null) void focusSelected()
   },
-  'toggle-canvas': canvas.toggle,
+  'toggle-canvas': canvas.window.toggle,
+  'toggle-cell-canvas': () => selectedCanvas.value?.toggle(),
+  'move-canvas-left': () => moveCanvas('left'),
+  'move-canvas-right': () => moveCanvas('right'),
   'toggle-view-mode': () => {
     viewMode.value = viewMode.value === 'single' ? 'columns' : 'single'
   },
@@ -1490,101 +1695,141 @@ void window.maru.restoreScreen().then((r) => {
         @wheel.capture="keepHorizontalScroll"
       >
         <div
-          v-for="{ c, selected, empty, width, font, vars, panes, handles, edge } in views"
+          v-for="{
+            c,
+            selected,
+            empty,
+            width,
+            gridMin,
+            canvas: cv,
+            font,
+            vars,
+            panes,
+            handles,
+            edge
+          } in views"
           :key="c.key"
+          :ref="(el) => observePanes(c.key, el)"
           class="panes"
           :data-cell="c.id"
           :class="{ selected, empty }"
-          :style="{ width, ...vars }"
+          :style="vars"
         >
           <div class="cell-band" @mousedown.prevent="selectCell(c.key)" />
-          <div :ref="(el) => observeGrid(c.key, el)" class="grid">
+          <div class="cell-body" :class="`canvas-${cv.side}`">
             <div
-              v-for="{ p, active, style, size, at, badge } in panes"
-              :key="p.key"
-              class="pane"
-              :class="{
-                background: p.background,
-                focused: active,
-                'at-left': at.left,
-                'at-top': at.top,
-                'at-right': at.right,
-                'at-bottom': at.bottom
-              }"
-              :data-pty="p.ptyId"
-              :style="style"
-              @focusin="focusPane(c.key, p.key)"
+              :ref="(el) => observeGrid(c.key, el)"
+              class="grid"
+              :style="{ width, minWidth: gridMin }"
             >
-              <PaneHeader
-                :status="ptyStates.shown(p.ptyId)"
-                :command="ptyStates.command(p.ptyId)"
-                :notification="ptyStates.notification(p.ptyId)"
-                :pane="p"
-                :focused="active"
-                :now="ptyStates.command(p.ptyId)?.running ? now : 0"
-                :shell="shell"
-                @mousedown.prevent="terminals.get(p.key)?.focus()"
-              />
-              <div class="body" @mousedown="(e) => focusFromBody(e, p.key)">
-                <TerminalView
-                  :key="p.ptyId"
-                  :ref="(t) => setTerminal(p.key, t)"
-                  :pty-id="p.ptyId"
-                  :cell-id="c.id"
-                  :start-dir="p.startDir"
-                  :command="p.command"
-                  :attach="p.attach"
-                  :keep="p.keep"
-                  :retryable="!paneRequests.has(p.key)"
-                  :active="active"
-                  :shown="!p.background && (selected || viewMode === 'columns')"
-                  :font="font"
-                  :theme="terminalTheme"
-                  :focus-on-drop="config.focusOnDrop.value"
-                  :cols="size?.cols"
-                  :rows="size?.rows"
-                  @exit="removePane(p.key)"
-                  @gone="workspaces.respawned(p.key)"
-                  @failed="(message) => paneFailed(p.key, message)"
-                  @retry="reopenPane(p.key)"
-                  @spawned="(dir) => onSpawned(p.key, p.ptyId, dir)"
-                  @link-failed="linkFailed"
-                  @cell="(cell) => setCell(fontOf(c), cell)"
+              <div
+                v-for="{ p, active, style, size, at, badge } in panes"
+                :key="p.key"
+                class="pane"
+                :class="{
+                  background: p.background,
+                  focused: active,
+                  'at-left': at.left,
+                  'at-top': at.top,
+                  'at-right': at.right,
+                  'at-bottom': at.bottom
+                }"
+                :data-pty="p.ptyId"
+                :style="style"
+                @focusin="focusPane(c.key, p.key)"
+              >
+                <PaneHeader
+                  :status="ptyStates.shown(p.ptyId)"
+                  :command="ptyStates.command(p.ptyId)"
+                  :notification="ptyStates.notification(p.ptyId)"
+                  :pane="p"
+                  :focused="active"
+                  :now="ptyStates.command(p.ptyId)?.running ? now : 0"
+                  :shell="shell"
+                  @mousedown.prevent="terminals.get(p.key)?.focus()"
                 />
+                <div class="body" @mousedown="(e) => focusFromBody(e, p.key)">
+                  <TerminalView
+                    :key="p.ptyId"
+                    :ref="(t) => setTerminal(p.key, t)"
+                    :pty-id="p.ptyId"
+                    :cell-id="c.id"
+                    :start-dir="p.startDir"
+                    :command="p.command"
+                    :attach="p.attach"
+                    :keep="p.keep"
+                    :retryable="!paneRequests.has(p.key)"
+                    :active="active"
+                    :shown="!p.background && (selected || viewMode === 'columns')"
+                    :font="font"
+                    :theme="terminalTheme"
+                    :focus-on-drop="config.focusOnDrop.value"
+                    :cols="size?.cols"
+                    :rows="size?.rows"
+                    @exit="removePane(p.key)"
+                    @gone="workspaces.respawned(p.key)"
+                    @failed="(message) => paneFailed(p.key, message)"
+                    @retry="reopenPane(p.key)"
+                    @spawned="(dir) => onSpawned(p.key, p.ptyId, dir)"
+                    @link-failed="linkFailed"
+                    @cell="(cell) => setCell(fontOf(c), cell)"
+                  />
+                </div>
+                <div v-if="badge" class="size-badge">{{ badge }}</div>
               </div>
-              <div v-if="badge" class="size-badge">{{ badge }}</div>
+              <div
+                v-for="d in handles"
+                :key="handleKey(d)"
+                class="split-handle"
+                :class="d.split"
+                :style="handleStyle(d)"
+                @mousedown.prevent
+                @pointerdown="(e) => dragDivider(e, c, d)"
+                @dblclick="equalizeAt(c, d)"
+              />
             </div>
-            <div
-              v-for="d in handles"
-              :key="handleKey(d)"
-              class="split-handle"
-              :class="d.split"
-              :style="handleStyle(d)"
-              @mousedown.prevent
-              @pointerdown="(e) => dragDivider(e, c, d)"
-              @dblclick="equalizeAt(c, d)"
+            <CanvasPanel
+              :canvas="cv.panel"
+              :width="cv.width"
+              :side="cv.side"
+              :grip="cv.grip === 'cell' ? undefined : cv.grip"
+              :resizing="resizing === c.key"
+              @grip="(e) => resizeCanvas(e, c, cv.grip, cv.room)"
+              @reset-width="resetCanvasWidth(c)"
+              @move="(to) => moveCanvas(to, c)"
+              @select="selectCell(c.key, false)"
             />
           </div>
           <div
             v-if="edge"
             class="cell-edge"
+            :class="{ inner: cv.atCell }"
+            :style="cv.atCell ? { left: width } : undefined"
             @mousedown.prevent
             @pointerdown="(e) => dragDivider(e, c, edge)"
             @dblclick="equalizeAt(c, edge)"
+          />
+          <div
+            v-if="edge && cv.atCell"
+            class="cell-canvas-edge"
+            @mousedown.prevent
+            @pointerdown="(e) => resizeCanvas(e, c, 'cell', cv.room)"
+            @dblclick="resetCanvasWidth(c)"
+            @click="selectCell(c.key, false)"
           />
         </div>
         <div v-if="scrollHold" class="scroll-hold" :style="{ left: `${scrollHold - 1}px` }" />
       </div>
     </div>
     <div
-      v-if="canvas.open.value"
+      v-if="canvas.window.open.value"
       class="resizer canvas-edge"
       @mousedown.prevent
-      @pointerdown="resizeCanvas"
+      @pointerdown="resizeWindowCanvas"
     />
     <CanvasPanel
       ref="canvasPanel"
-      :canvas="canvas"
+      :canvas="canvas.window"
       :width="canvasWidth"
       :resizing="resizing === 'canvas'"
     />
@@ -1708,7 +1953,8 @@ void window.maru.restoreScreen().then((r) => {
     0 0 0 1px color-mix(in srgb, var(--line), var(--fg) 12%),
     inset 0 1px 0 color-mix(in srgb, var(--fg) 6%, transparent),
     0 8px 32px rgb(0 0 0 / 0.5);
-  background: color-mix(in srgb, var(--side), var(--ground));
+  --terminals-ground: color-mix(in srgb, var(--side), var(--ground));
+  background: var(--terminals-ground);
 }
 
 .light .terminals {
@@ -1759,11 +2005,24 @@ void window.maru.restoreScreen().then((r) => {
   order: 1;
 }
 
-.grid {
-  position: relative;
+.cell-body {
+  display: flex;
   flex: 1;
   min-height: 0;
   border-radius: var(--cell-radius);
+  overflow: clip;
+}
+
+.cell-body.canvas-left > .canvas {
+  order: -1;
+}
+
+/* 모서리는 `.cell-body` 가 둥글게 자른다. 여기서도 둥글리면 Canvas 와 맞닿은 모서리가 파인다. */
+.grid {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
   overflow: clip;
 }
 
@@ -1796,9 +2055,19 @@ void window.maru.restoreScreen().then((r) => {
   visibility: visible;
 }
 
-/* 고른 cell 의 테두리다. 띠는 테두리 밖에 두고, pane 영역(`.grid`)만 그 바깥 1px 로 감싼다. pane 영역 안쪽에 그리면
-   그 위에 놓인 pane 이 덮어 보이지 않기 때문이다. 띠 쪽 테두리는 띠 1px 위에 겹친다. single 은 고른 cell 하나만 보이므로 그리지 않는다. */
-.columns .panes.selected .grid {
+.columns .grid {
+  flex: none;
+}
+
+/* cell 의 테두리다. 띠는 테두리 밖에 두고, pane 영역과 Canvas(`.cell-body`)를 그 바깥 1px 로 감싼다. 안쪽에 그리면
+   그 위에 놓인 pane 이 덮어 보이지 않기 때문이다. 띠 쪽 테두리는 띠 1px 위에 겹친다. 고르지 않은 cell 도 옅게 그린다.
+   그리지 않으면 Canvas 의 경계선만 보여 cell 의 범위가 어긋나 보이기 때문이다. 고른 cell 은 진하게 그린다.
+   single 은 고른 cell 하나만 보이므로 그리지 않는다. */
+.columns .cell-body {
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.columns .panes.selected .cell-body {
   box-shadow: 0 0 0 1px var(--cell-edge);
 }
 
@@ -1852,7 +2121,8 @@ void window.maru.restoreScreen().then((r) => {
 }
 
 /* columns 의 cell 오른쪽 끝. `.grid` 가 자르지 않게 `.panes` 에 둔다. */
-.cell-edge {
+.cell-edge,
+.cell-canvas-edge {
   position: absolute;
   top: 0;
   bottom: 0;
@@ -1861,6 +2131,11 @@ void window.maru.restoreScreen().then((r) => {
   width: var(--split-grab);
   transform: translateX(50%);
   cursor: col-resize;
+}
+
+.cell-edge.inner {
+  right: auto;
+  transform: translateX(-50%);
 }
 
 .scroll-hold {

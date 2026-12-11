@@ -1,22 +1,24 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
-import { viewKey, type Canvas, type CanvasView } from '../canvas/store'
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { viewKey, type CanvasPanel, type CanvasView } from '../canvas/store'
 import { Check } from '@lucide/vue'
 import CellName from './CellName.vue'
 import FoldChevron from './FoldChevron.vue'
 
-const { canvas } = defineProps<{ canvas: Canvas }>()
+const { canvas } = defineProps<{ canvas: CanvasPanel }>()
 
 const root = useTemplateRef<HTMLElement>('root')
 const opened = ref(false)
 
 const checked = (v: CanvasView): boolean => viewKey(v) === viewKey(canvas.view.value)
 
-const fixed = [
-  { view: 'current', text: 'Current cell' },
-  { view: 'workspace', text: 'Current workspace' },
-  { view: 'all', text: 'All documents' }
-] as const
+const fixed = computed((): { key: string; view: CanvasView; text: string }[] => [
+  canvas.cell === undefined
+    ? { key: 'current', view: 'current', text: 'Current cell' }
+    : { key: 'self', view: { cell: canvas.cell }, text: 'This cell' },
+  { key: 'workspace', view: 'workspace', text: 'Current workspace' },
+  { key: 'all', view: 'all', text: 'All documents' }
+])
 
 function choose(v: CanvasView): void {
   canvas.choose(v)
@@ -48,7 +50,8 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeOutside, 
       @mousedown.prevent
       @click="opened = !opened"
     >
-      <span v-if="canvas.view.value === 'all'" class="label">All documents</span>
+      <span v-if="canvas.self.value" class="label">This cell</span>
+      <span v-else-if="canvas.view.value === 'all'" class="label">All documents</span>
       <span v-else-if="canvas.viewWorkspace.value !== null" class="label">{{
         canvas.workspaceName.value ?? 'Current workspace'
       }}</span>
@@ -65,8 +68,8 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeOutside, 
     <div v-if="opened" v-overlay-scroll="'y'" class="menu popup-menu" role="menu">
       <button
         v-for="it in fixed"
-        :key="it.view"
-        :class="it.view"
+        :key="it.key"
+        :class="it.key"
         role="menuitemradio"
         :aria-checked="checked(it.view)"
         @mousedown.prevent
@@ -107,9 +110,12 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeOutside, 
 </template>
 
 <style scoped>
+/* 좁은 Canvas 에서 보기 버튼이 줄어든 폭을 넘어 옆의 ⋮ 를 덮지 않게 자른다. 목록(`.menu`)은 위치 기준이 `.bar` 이므로 여기서
+   잘리지 않는다. */
 .views {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
   -webkit-app-region: no-drag;
 }
 
@@ -184,6 +190,7 @@ button {
 }
 
 .check {
+  display: flex;
   flex: none;
   width: 1.5em;
   color: var(--accent);

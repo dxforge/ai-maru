@@ -5,10 +5,12 @@ import {
   clickMenu,
   expect,
   expectCols,
+  gapAfterLastCell,
   newWorkspace,
   panes,
   run,
   screen,
+  settled,
   shellSize,
   split,
   test,
@@ -348,4 +350,33 @@ test('columns 에서 마우스 트래킹을 켠 터미널 위에서도 가로 �
     await page.mouse.wheel(0, 100)
     await expect(screen(page)).toShow('^[[B')
   })
+})
+
+test('고전 스크롤바 설정의 columns 에서 끝까지 스크롤한 채 맨 끝 cell 을 좁히거나 닫아도, 맨 끝 cell 오른쪽에 빈 자리가 남지 않는다', async ({
+  launch
+}) => {
+  const launched = await launch({}, undefined, CLASSIC_SCROLLBARS)
+  const { app, page } = launched
+  await toggleView(launched, 'columns')
+  await page.keyboard.type(openCells(2))
+  await expect(cellViews(page)).toHaveCount(3)
+  await cellItems(page).nth(2).click()
+  await expect(cellViews(page).nth(2)).toHaveClass(/selected/)
+  const area = page.locator('.terminals')
+  const toEnd = async () => {
+    await area.evaluate((el) => (el.scrollLeft = el.scrollWidth))
+    await settled(() => area.evaluate((el) => el.scrollLeft))
+  }
+  for (let i = 0; i < 3; i++) await clickMenu(app, 'widen-cell')
+  await expect.poll(async () => (await shellSize(page)).cols).toBeGreaterThan(100)
+  await toEnd()
+  for (let i = 0; i < 6; i++) await clickMenu(app, 'narrow-cell')
+  await expect.poll(async () => (await shellSize(page)).cols).toBeLessThan(40)
+  expect(await settled(() => gapAfterLastCell(page))).toBeLessThanOrEqual(1)
+
+  await toEnd()
+  await page.keyboard.type('exit\n')
+  await expect(cellViews(page)).toHaveCount(2)
+  expect(await overflows(page)).toBe(true)
+  expect(await settled(() => gapAfterLastCell(page))).toBeLessThanOrEqual(1)
 })

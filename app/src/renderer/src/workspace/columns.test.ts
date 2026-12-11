@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+  canvasGrip,
+  canvasWidthOf,
+  draggedCanvasWidth,
   columnWidth,
   fitCols,
   paneCells,
@@ -128,5 +131,53 @@ describe('stepPaneCols', () => {
     expect(stepPaneCols(600, 1, 20)).toBe(600)
     expect(stepPaneCols(10, 1, 20)).toBe(20)
     expect(stepPaneCols(10, -1, 20)).toBe(10)
+  })
+})
+
+describe('canvasWidthOf', () => {
+  it('끌어 정한 폭, 옛 창 하나의 Canvas 폭, pane 하나의 폭 순으로 쓴다', () => {
+    expect(canvasWidthOf(300, 500, 80, 7)).toBe(300)
+    expect(canvasWidthOf(undefined, 500, 80, 7)).toBe(500)
+    expect(canvasWidthOf(undefined, undefined, 80, 7)).toBe(columnWidth(80, 7))
+  })
+
+  it('pane 하나의 폭이 Canvas 최소 폭보다 좁거나 글자 칸 폭을 모르면 최소 폭이다', () => {
+    expect(canvasWidthOf(undefined, undefined, 20, 7)).toBe(240)
+    expect(canvasWidthOf(undefined, undefined, 80, 0)).toBe(240)
+  })
+})
+
+describe('canvasGrip', () => {
+  it('columns 는 Canvas 의 오른쪽 끝을 끌고, 오른쪽에 붙으면 그 끝이 cell 의 오른쪽 끝이다', () => {
+    expect(canvasGrip(true, 'right')).toBe('cell')
+    expect(canvasGrip(true, 'left')).toBe('right')
+  })
+
+  it('single 은 터미널 영역과 맞닿은 끝을 끈다', () => {
+    expect(canvasGrip(false, 'right')).toBe('left')
+    expect(canvasGrip(false, 'left')).toBe('right')
+  })
+})
+
+describe('draggedCanvasWidth', () => {
+  it('잡이가 오른쪽 끝(cell 끝 포함)이면 오른쪽으로, 왼쪽 끝이면 왼쪽으로 끌 때 넓어진다', () => {
+    expect(draggedCanvasWidth(400, 50, 'right', undefined)).toBe(450)
+    expect(draggedCanvasWidth(400, -50, 'right', undefined)).toBe(350)
+    expect(draggedCanvasWidth(400, 50, 'cell', undefined)).toBe(450)
+    expect(draggedCanvasWidth(400, -50, 'cell', undefined)).toBe(350)
+    expect(draggedCanvasWidth(400, -50, 'left', undefined)).toBe(450)
+    expect(draggedCanvasWidth(400, 50, 'left', undefined)).toBe(350)
+  })
+
+  it('single 은 터미널 영역이 더 줄 수 있는 폭(room)에서 멈춘다', () => {
+    expect(draggedCanvasWidth(400, -300, 'left', 100)).toBe(500)
+    expect(draggedCanvasWidth(400, 30, 'left', 100)).toBe(370)
+  })
+
+  it('최소 폭 아래로는 저장하지 않는다', () => {
+    expect(draggedCanvasWidth(400, -300, 'right', undefined)).toBe(240)
+    // 영역이 좁아 Canvas 가 최소 폭보다 좁게 보이고 터미널 영역이 더 줄 수 없을 때다.
+    expect(draggedCanvasWidth(150, -10, 'left', 0)).toBe(240)
+    expect(draggedCanvasWidth(150, 10, 'left', 0)).toBe(240)
   })
 })

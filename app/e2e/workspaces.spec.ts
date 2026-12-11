@@ -5,6 +5,7 @@ import {
   expect,
   hostPid,
   newWorkspace,
+  openWindowCanvas,
   putCanvas,
   resizeBy,
   rows,
@@ -162,11 +163,13 @@ test('보이지 않는 cell 의 셸이 끝나면 그것만 닫고, 선택과 입
 test('다른 곳을 눌러 터미널의 포커스가 빠진 뒤 선택된 cell 을 누르면 키 입력이 다시 터미널로 간다', async ({
   launch
 }) => {
-  const { app, page } = await launch()
+  const launched = await launch()
+  const { app, page } = launched
   await putCanvas(app, { id: 'a', kind: 'markdown', text: '# 문서\n\n본문\n' })
+  await openWindowCanvas(launched)
   const sidebar = page.locator('.sidebar')
   const blurs = [
-    () => page.locator('.canvas .markdown p').click(),
+    () => page.locator('.canvas.window .markdown p').click(),
     async () => {
       const box = (await sidebar.boundingBox())!
       await sidebar.click({ position: { x: box.width / 2, y: box.height - 10 } })

@@ -18,6 +18,8 @@ import {
   openCells,
   viewKey,
   type Canvas,
+  type CanvasPanel,
+  type CellCanvas,
   type CellChoice,
   type OpenCell
 } from './store'
@@ -48,23 +50,31 @@ const k = (id: string, cell?: string): string => docKey(id, cell)
 const keys = (...ids: string[]): string[] => ids.map((id) => k(id))
 const urlOf = (c: Canvas, id: string): string => (docOf(c, id) as { url: string }).url
 
+function allPanel(now?: () => number) {
+  const c = createCanvas(undefined, now)
+  c.sync([A])
+  const p = c.of('c-a')
+  p.choose('all')
+  return { c, p }
+}
+
 describe('createCanvas', () => {
-  it('처음엔 문서도 없고 패널도 닫혀 있다', () => {
+  it('처음엔 문서도 없고 Canvas 도 닫혀 있다', () => {
     const c = createCanvas()
+    c.sync([A])
     expect(c.docs.value).toEqual([])
-    expect(c.open.value).toBe(false)
+    expect(c.of('c-a').open.value).toBe(false)
     expect([...c.expanded]).toEqual([])
   })
 
-  it('새 문서는 펼친 채 맨 위에 들어가고 패널이 열린다', () => {
-    const c = createCanvas()
-    c.choose('all')
+  it('새 문서는 펼친 채 맨 위에 들어가고 Canvas 가 열린다', () => {
+    const { c, p } = allPanel()
     c.put(md('a', 'A'))
     c.expand(k('a'), false)
     c.put(md('b', 'B'))
     expect(c.docs.value.map((d) => d.id)).toEqual(['b', 'a'])
     expect([...c.expanded]).toEqual(keys('b'))
-    expect(c.open.value).toBe(true)
+    expect(p.open.value).toBe(true)
   })
 
   it('같은 id 가 다시 오면 자리와 펼침 상태를 지킨 채 내용만 바뀐다', () => {
@@ -104,13 +114,14 @@ describe('createCanvas', () => {
   it('코드 문서는 강조를 기다렸다 넣고, 기다리는 시간이 지나면 강조 없이 넣는다', async () => {
     vi.useFakeTimers()
     vi.spyOn(CodeBody.prototype, 'highlighted').mockReturnValue(new Promise(() => {}))
-    const c = createCanvas()
+    const { c, p } = allPanel()
     c.put(code())
     await vi.advanceTimersByTimeAsync(CODE_WAIT_MS - 1)
     expect(c.docs.value).toEqual([])
-    expect(c.open.value).toBe(false)
+    expect(p.open.value).toBe(false)
     await vi.advanceTimersByTimeAsync(1)
     expect(c.docs.value.map((d) => d.id)).toEqual(['/r/a.ts'])
+    expect(p.open.value).toBe(true)
     vi.useRealTimers()
     vi.restoreAllMocks()
   })
@@ -134,7 +145,7 @@ describe('createCanvas', () => {
 
   it('받은 시각을 붙이고, 같은 id 로 고치면 고친 시각으로 바꾼다', () => {
     let t = 1000
-    const c = createCanvas(() => t)
+    const c = createCanvas(undefined, () => t)
     c.put(md('a', 'A'))
     t = 2000
     c.put(md('b', 'B'))
@@ -212,118 +223,128 @@ describe('createCanvas', () => {
     expect(c.zoomOf(k('a'))).toBe(1)
   })
 
-  it('여러 문서를 함께 펼치고, 모두 접기·모두 펼치기는 모든 문서를 접고 펼친다', () => {
-    const c = createCanvas()
-    c.choose('all')
+  it('여러 문서를 함께 펼치고, 모두 접기·모두 펼치기는 보기의 모든 문서를 접고 펼친다', () => {
+    const { c, p } = allPanel()
     c.put(md('a', 'A'))
     c.put(md('b', 'B'))
     c.expand(k('a'), false)
     c.expand(k('a'), true)
     expect([...c.expanded].toSorted()).toEqual(keys('a', 'b'))
-    c.collapseAll()
+    p.collapseAll()
     expect([...c.expanded]).toEqual([])
     expect(c.docs.value).toHaveLength(2)
-    c.expandAll()
+    p.expandAll()
     expect([...c.expanded].toSorted()).toEqual(keys('a', 'b'))
   })
 
   it('붙잡은 동안 온 문서는 새 문서도 고친 문서도 넣지 않고 수만 세며, 놓으면 받은 순서와 받은 시각으로 넣는다', () => {
     let t = 1000
-    const c = createCanvas(() => t)
-    c.choose('all')
+    const { c, p } = allPanel(() => t)
     c.put(md('a', '# A'))
-    c.hold(true)
+    p.hold(true)
     t = 2000
     c.put(md('b', 'B'))
     c.put(md('a', '# A2'))
     c.put(md('c', 'C'))
     expect(c.docs.value.map((d) => d.id)).toEqual(['a'])
     expect(docOf(c, 'a')?.title).toBe('A')
-    expect(c.held.value).toBe(3)
+    expect(p.held.value).toBe(3)
     t = 3000
-    c.hold(false)
+    p.hold(false)
     expect(c.docs.value.map((d) => d.id)).toEqual(['c', 'b', 'a'])
     expect(docOf(c, 'a')?.title).toBe('A2')
     expect(docOf(c, 'a')?.at).toBe(2000)
     expect([...c.expanded].toSorted()).toEqual(keys('a', 'b', 'c'))
-    expect(c.held.value).toBe(0)
+    expect(p.held.value).toBe(0)
   })
 
   it('쌓인 문서를 지금 넣어도 붙잡은 채라, 그 뒤에 온 문서는 다시 쌓인다', () => {
-    const c = createCanvas()
-    c.choose('all')
+    const { c, p } = allPanel()
     c.put(md('a', 'A'))
-    c.hold(true)
+    p.hold(true)
     c.put(md('b', 'B'))
-    c.flush()
+    p.flush()
     expect(c.docs.value.map((d) => d.id)).toEqual(['b', 'a'])
-    expect(c.held.value).toBe(0)
+    expect(p.held.value).toBe(0)
     c.put(md('c', 'C'))
     expect(c.docs.value.map((d) => d.id)).toEqual(['b', 'a'])
-    expect(c.held.value).toBe(1)
+    expect(p.held.value).toBe(1)
   })
 
-  it('닫으면 쌓인 문서를 넣고 다시 열지 않으며, 닫힌 패널은 붙잡지 않는다', () => {
-    const c = createCanvas()
-    c.choose('all')
+  it('닫으면 쌓인 문서를 넣고 다시 열지 않으며, 닫힌 Canvas 는 붙잡지 않는다', () => {
+    const { c, p } = allPanel()
     c.put(md('a', 'A'))
-    c.hold(true)
+    p.hold(true)
     c.put(md('b', 'B'))
-    c.close()
+    p.close()
     expect(c.docs.value.map((d) => d.id)).toEqual(['b', 'a'])
-    expect(c.open.value).toBe(false)
-    c.hold(true)
+    expect(p.open.value).toBe(false)
+    p.hold(true)
     c.put(md('c', 'C'))
     expect(c.docs.value.map((d) => d.id)).toEqual(['c', 'b', 'a'])
-    expect(c.open.value).toBe(true)
+    expect(p.open.value).toBe(true)
   })
 
   it('붙잡은 동안 지운 문서가 쌓여 있었으면 놓을 때 새 문서처럼 들어간다', () => {
-    const c = createCanvas()
-    c.choose('all')
+    const { c, p } = allPanel()
     c.put(md('a', 'A'))
     c.put(md('b', 'B'))
-    c.hold(true)
+    p.hold(true)
     c.put(md('a', 'A2'))
     c.remove(k('a'))
     expect(c.docs.value.map((d) => d.id)).toEqual(['b'])
-    c.hold(false)
+    p.hold(false)
     expect(c.docs.value.map((d) => d.id)).toEqual(['a', 'b'])
   })
 
   it('닫은 뒤 문서가 오면 다시 열린다', () => {
-    const c = createCanvas()
-    c.choose('all')
+    const { c, p } = allPanel()
     c.put(md('a', 'A'))
-    c.close()
-    expect(c.open.value).toBe(false)
+    p.close()
+    expect(p.open.value).toBe(false)
     c.put(md('a', 'A2'))
-    expect(c.open.value).toBe(true)
+    expect(p.open.value).toBe(true)
   })
 
-  it('닫은 패널을 다시 열면 펼침 상태가 그대로다', () => {
-    const c = createCanvas()
+  it('닫은 Canvas 를 다시 열면 펼침 상태가 그대로다', () => {
+    const { c, p } = allPanel()
     c.put(md('a', 'A'))
     c.put(md('b', 'B'))
     c.expand(k('b'), false)
-    c.close()
-    c.toggle()
-    expect(c.open.value).toBe(true)
+    p.close()
+    p.toggle()
+    expect(p.open.value).toBe(true)
     expect([...c.expanded]).toEqual(keys('a'))
   })
 
-  it('toggle 은 열린 패널을 닫고 닫힌 패널을 연다 — 문서가 없어도 연다', () => {
-    const c = createCanvas()
-    c.choose('all')
-    c.toggle()
-    expect(c.open.value).toBe(true)
-    c.toggle()
-    expect(c.open.value).toBe(false)
+  it('toggle 은 열린 Canvas 를 닫고 닫힌 Canvas 를 연다 — 문서가 없어도 연다', () => {
+    const { c, p } = allPanel()
+    p.toggle()
+    expect(p.open.value).toBe(true)
+    p.toggle()
+    expect(p.open.value).toBe(false)
     c.put(md('a', 'A'))
-    c.toggle()
-    expect(c.open.value).toBe(false)
-    c.toggle()
-    expect(c.open.value).toBe(true)
+    p.toggle()
+    expect(p.open.value).toBe(false)
+    p.toggle()
+    expect(p.open.value).toBe(true)
+  })
+
+  it('Canvas 의 열림은 받은 Opener 에 두고 읽는다', () => {
+    const calls: [string, boolean][] = []
+    const opened = new Set(['c-b'])
+    const c = createCanvas({
+      isOpen: (cell) => opened.has(cell),
+      setOpen: (cell, on) => void calls.push([cell, on])
+    })
+    c.sync([A, B])
+    expect([c.of('c-a').open.value, c.of('c-b').open.value]).toEqual([false, true])
+    c.put(owned('a', 'c-a'))
+    c.of('c-b').close()
+    expect(calls).toEqual([
+      ['c-a', true],
+      ['c-b', false]
+    ])
   })
 })
 
@@ -416,7 +437,7 @@ const owned = (id: string, cell?: string, text = id): CanvasItem => ({
   ...(cell === undefined ? {} : { cell })
 })
 
-const shownTexts = (c: Canvas): [string | undefined, string][] =>
+const shownTexts = (c: CellCanvas): [string | undefined, string][] =>
   c.shown.value.map((d) => [d.cell, d.title])
 
 const named = (id: string, workspace: string, cell: string, branch?: string): OpenCell => ({
@@ -429,11 +450,11 @@ const A = named('c-a', 'ws', 'app', 'main')
 const B = named('c-b', 'ws', 'core')
 const C = named('c-c', 'other', 'docs')
 
-const flat = (c: Canvas): CellChoice[] => c.choices.value.flatMap((g) => g.cells)
+const flat = (c: CanvasPanel): CellChoice[] => c.choices.value.flatMap((g) => g.cells)
 
-const shownIds = (c: Canvas): string[] => c.shown.value.map((d) => d.id)
+const shownIds = (c: CanvasPanel): string[] => c.shown.value.map((d) => d.id)
 
-describe('cell 별 보기', () => {
+describe('cell 별 Canvas', () => {
   it('문서에 보낸 pty 와 cell 을 붙이고, 소속이 없으면 붙이지 않는다', () => {
     const c = createCanvas()
     c.put(owned('a', 'c-a'))
@@ -443,298 +464,374 @@ describe('cell 별 보기', () => {
     expect(docOf(c, 'n')).not.toHaveProperty('cell')
   })
 
-  it('처음 보기는 현재 cell 이고, 선택된 cell 을 따라 그 cell 의 문서만 보인다', () => {
+  it('처음 보기는 This cell 이라, cell 마다 그 cell 의 문서만 보인다', () => {
     const c = createCanvas()
-    c.sync({ cells: [A, B], current: 'c-a' })
+    c.sync([A, B])
     c.put(owned('a', 'c-a'))
     c.put(owned('b', 'c-b'))
     c.put(owned('n'))
-    expect(c.view.value).toBe('current')
-    expect(c.viewCell.value).toBe('c-a')
-    expect(shownIds(c)).toEqual(['a'])
-    c.sync({ cells: [A, B], current: 'c-b' })
-    expect(c.viewCell.value).toBe('c-b')
-    expect(shownIds(c)).toEqual(['b'])
+    const a = c.of('c-a')
+    expect(a.view.value).toEqual({ cell: 'c-a' })
+    expect(a.self.value).toBe(true)
+    expect(shownIds(a)).toEqual(['a'])
+    expect(shownIds(c.of('c-b'))).toEqual(['b'])
+  })
+
+  it('같은 cell 이면 같은 Canvas 를 돌려주고, 보기는 Canvas 마다 따로다', () => {
+    const c = createCanvas()
+    c.sync([A, B])
+    expect(c.of('c-a')).toBe(c.of('c-a'))
+    c.of('c-a').choose('all')
+    expect(c.of('c-a').view.value).toBe('all')
+    expect(c.of('c-b').view.value).toEqual({ cell: 'c-b' })
+  })
+
+  it('문서는 그 문서가 보기에 드는 Canvas 만 열고, 다른 cell 의 Canvas 는 닫힌 채다', () => {
+    const c = createCanvas()
+    c.sync([A, B])
+    const [a, b] = [c.of('c-a'), c.of('c-b')]
+    c.put(owned('b', 'c-b'))
+    expect([a.open.value, b.open.value]).toEqual([false, true])
+    c.put(owned('n'))
+    expect([a.open.value, b.open.value]).toEqual([false, true])
+    b.close()
+    a.choose({ cell: 'c-b' })
+    c.put(owned('b', 'c-b'))
+    expect([a.open.value, b.open.value]).toEqual([true, true])
+  })
+
+  it('All documents 보기의 Canvas 는 어느 cell 의 문서든, 소속 없는 문서도 연다', () => {
+    const c = createCanvas()
+    c.sync([A, B])
+    const [a, b] = [c.of('c-a'), c.of('c-b')]
+    a.choose('all')
+    c.put(owned('n'))
+    expect([a.open.value, b.open.value]).toEqual([true, false])
+    a.close()
+    c.put(owned('b', 'c-b'))
+    expect([a.open.value, b.open.value]).toEqual([true, true])
+  })
+
+  it('보기에 드는 Canvas 가 없는 문서도 목록에는 넣는다', () => {
+    const c = createCanvas()
+    c.sync([A])
+    c.put(owned('n'))
+    expect(c.of('c-a').open.value).toBe(false)
+    expect(c.docs.value.map((d) => d.id)).toEqual(['n'])
   })
 
   it('같은 이름의 cell 목록을 다시 받으면 고를 목록을 새로 만들지 않고, 이름이 바뀌면 새로 만든다', () => {
     const c = createCanvas()
-    c.sync({ cells: [A, B], current: 'c-a' })
-    const before = c.choices.value
-    c.sync({ cells: [{ ...A }, { ...B }], current: 'c-b' })
-    expect(c.choices.value).toBe(before)
-    expect(c.viewCell.value).toBe('c-b')
-    c.sync({ cells: [A, named('c-b', 'ws', 'renamed')], current: 'c-b' })
-    expect(flat(c).map((x) => x.name.cell.name)).toEqual(['app', 'renamed'])
+    c.sync([A, B])
+    const a = c.of('c-a')
+    const before = a.choices.value
+    c.sync([{ ...A }, { ...B }])
+    expect(a.choices.value).toBe(before)
+    c.sync([A, named('c-b', 'ws', 'renamed')])
+    expect(flat(a).map((x) => x.name.cell.name)).toEqual(['renamed'])
   })
 
-  it('선택된 cell 이 없으면 현재 cell 보기에는 아무 문서도 없다', () => {
+  it('This cell 보기는 고를 cell 목록에 자기 cell 을 넣지 않는다', () => {
     const c = createCanvas()
-    c.sync({ cells: [] })
-    c.put(owned('a', 'c-a'))
-    c.put(owned('n'))
-    expect(c.viewCell.value).toBeUndefined()
-    expect(shownIds(c)).toEqual([])
+    c.sync([A, B, C])
+    expect(flat(c.of('c-a')).map((x) => x.id)).toEqual(['c-b', 'c-c'])
+    expect(flat(c.of('c-b')).map((x) => x.id)).toEqual(['c-a', 'c-c'])
   })
 
-  it('모든 문서 보기는 소속이 없는 문서까지 모두 보이고, 선택이 바뀌어도 그대로다', () => {
+  it('모든 문서 보기는 소속이 없는 문서까지 모두 보인다', () => {
     const c = createCanvas()
-    c.sync({ cells: [A, B], current: 'c-a' })
+    c.sync([A, B])
     c.put(owned('a', 'c-a'))
     c.put(owned('b', 'c-b'))
     c.put(owned('n'))
-    c.choose('all')
-    expect(c.viewCell.value).toBeNull()
-    expect(shownIds(c)).toEqual(['n', 'b', 'a'])
-    c.sync({ cells: [A, B], current: 'c-b' })
-    expect(c.view.value).toBe('all')
-    expect(shownIds(c)).toEqual(['n', 'b', 'a'])
+    const a = c.of('c-a')
+    a.choose('all')
+    expect(a.viewCell.value).toBeNull()
+    expect(a.self.value).toBe(false)
+    expect(shownIds(a)).toEqual(['n', 'b', 'a'])
   })
 
-  it('고른 cell 의 보기는 선택이 바뀌어도 그 cell 의 문서만 보인다', () => {
+  it('다른 cell 을 고른 보기는 그 cell 의 문서만 보인다', () => {
     const c = createCanvas()
-    c.sync({ cells: [A, B], current: 'c-a' })
+    c.sync([A, B])
     c.put(owned('a', 'c-a'))
     c.put(owned('b', 'c-b'))
-    c.choose({ cell: 'c-b' })
-    expect(shownIds(c)).toEqual(['b'])
-    c.sync({ cells: [A, B], current: 'c-a' })
-    expect(c.viewCell.value).toBe('c-b')
-    expect(shownIds(c)).toEqual(['b'])
+    const a = c.of('c-a')
+    a.choose({ cell: 'c-b' })
+    expect(a.viewCell.value).toBe('c-b')
+    expect(a.self.value).toBe(false)
+    expect(shownIds(a)).toEqual(['b'])
   })
 
   it('새 문서가 와도 보기는 바뀌지 않는다', () => {
     const c = createCanvas()
-    c.sync({ cells: [A, B], current: 'c-a' })
-    c.choose({ cell: 'c-a' })
+    c.sync([A, B])
+    const a = c.of('c-a')
     c.put(owned('b', 'c-b'))
-    expect(c.view.value).toEqual({ cell: 'c-a' })
-    expect(shownIds(c)).toEqual([])
+    expect(a.view.value).toEqual({ cell: 'c-a' })
+    expect(shownIds(a)).toEqual([])
     expect(c.docs.value.map((d) => d.id)).toEqual(['b'])
   })
 
   it('고를 cell 은 workspace 로 묶어 열린 cell 을 모두 두고, 그 뒤에 문서가 남은 닫힌 cell 을 둔다', () => {
     const c = createCanvas()
-    c.sync({ cells: [A, B, C], current: 'c-a' })
+    const D = named('c-d', 'ws', 'docs')
+    c.sync([A, B, C, D])
     c.put(owned('b', 'c-b'))
     c.put(owned('c', 'c-c'))
-    c.sync({ cells: [A], current: 'c-a' })
-    expect(c.choices.value).toEqual([
+    c.sync([A, D])
+    const a = c.of('c-a')
+    expect(a.choices.value).toEqual([
       {
         id: 'w-ws',
         workspace: 'ws',
         cells: [
-          { ...A, closed: false },
+          { ...D, closed: false },
           { ...B, closed: true }
         ]
       },
       { id: 'w-other', workspace: 'other', cells: [{ ...C, closed: true }] }
     ])
     c.remove(k('b', 'c-b'))
-    expect(flat(c).map((x) => x.id)).toEqual(['c-a', 'c-c'])
+    expect(flat(a).map((x) => x.id)).toEqual(['c-d', 'c-c'])
   })
 
   it('닫힌 cell 은 닫히기 직전의 이름을 쓰고, 다시 열리면 닫힌 cell 이 아니다', () => {
     const c = createCanvas()
-    c.sync({ cells: [A, B], current: 'c-a' })
+    c.sync([A, B])
+    const a = c.of('c-a')
     c.put(owned('b', 'c-b'))
     const moved = named('c-b', 'other', 'core', 'fix')
-    c.sync({ cells: [A, moved], current: 'c-a' })
-    c.sync({ cells: [A], current: 'c-a' })
+    c.sync([A, moved])
+    c.sync([A])
     expect(c.nameOf('c-b')).toEqual(moved.name)
-    expect(c.choices.value.map((g) => g.workspace)).toEqual(['ws', 'other'])
-    expect(flat(c).find((x) => x.id === 'c-b')).toEqual({ ...moved, closed: true })
+    expect(a.choices.value.map((g) => g.workspace)).toEqual(['other'])
+    expect(flat(a).find((x) => x.id === 'c-b')).toEqual({ ...moved, closed: true })
     expect(c.isClosed('c-b')).toBe(true)
     expect(c.isClosed('c-a')).toBe(false)
-    c.sync({ cells: [A, B], current: 'c-a' })
+    c.sync([A, B])
     expect(c.nameOf('c-b')).toEqual(B.name)
-    expect(flat(c).filter((x) => x.closed)).toEqual([])
+    expect(flat(a).filter((x) => x.closed)).toEqual([])
     expect(c.isClosed('c-b')).toBe(false)
   })
 
   it('닫힌 cell 을 고른 보기는 그 cell 에 남은 문서를 보인다', () => {
     const c = createCanvas()
-    c.sync({ cells: [A, B], current: 'c-a' })
+    c.sync([A, B])
     c.put(owned('b', 'c-b'))
-    c.sync({ cells: [A], current: 'c-a' })
-    c.choose({ cell: 'c-b' })
-    expect(shownIds(c)).toEqual(['b'])
+    c.sync([A])
+    const a = c.of('c-a')
+    a.choose({ cell: 'c-b' })
+    expect(shownIds(a)).toEqual(['b'])
   })
 
   it('고른 닫힌 cell 은 문서가 모두 지워져도 고를 cell 에 남고, 다른 보기로 바꾸면 빠진다', () => {
     const c = createCanvas()
-    c.sync({ cells: [A, B], current: 'c-a' })
+    c.sync([A, B])
     c.put(owned('b', 'c-b'))
-    c.sync({ cells: [A], current: 'c-a' })
-    c.choose({ cell: 'c-b' })
+    c.sync([A])
+    const a = c.of('c-a')
+    a.choose({ cell: 'c-b' })
     c.remove(k('b', 'c-b'))
-    expect(flat(c)).toEqual([
-      { ...A, closed: false },
-      { ...B, closed: true }
-    ])
-    c.choose('all')
-    expect(flat(c).map((x) => x.id)).toEqual(['c-a'])
+    expect(flat(a)).toEqual([{ ...B, closed: true }])
+    a.choose('all')
+    expect(flat(a)).toEqual([])
   })
 
-  it('현재 workspace 보기는 선택된 cell 의 workspace 를 따라가, 그 workspace 의 cell 문서만 보인다', () => {
+  it('cell 이 닫히면 그 Canvas 는 붙잡은 것을 놓고, 다시 열린 cell 은 처음 보기의 새 Canvas 를 받는다', () => {
     const c = createCanvas()
-    c.sync({ cells: [A, B, C], current: 'c-a' })
+    c.sync([A, B])
+    const a = c.of('c-a')
+    a.choose('all')
+    a.toggle()
+    a.hold(true)
+    c.put(owned('n'))
+    expect(c.docs.value).toEqual([])
+    c.sync([B])
+    expect(c.docs.value.map((d) => d.id)).toEqual(['n'])
+    c.sync([A, B])
+    expect(c.of('c-a')).not.toBe(a)
+    expect(c.of('c-a').view.value).toEqual({ cell: 'c-a' })
+  })
+
+  it('Current workspace 보기는 Canvas 가 붙은 cell 의 workspace 문서만 보이고, 그 cell 이 다른 workspace 로 옮겨지면 따라간다', () => {
+    const c = createCanvas()
+    c.sync([A, B, C])
     c.put(owned('a', 'c-a'))
     c.put(owned('b', 'c-b'))
     c.put(owned('c', 'c-c'))
     c.put(owned('n'))
-    c.choose('workspace')
-    expect(c.viewWorkspace.value).toBe('w-ws')
-    expect(c.viewCell.value).toBeNull()
-    expect(shownIds(c)).toEqual(['b', 'a'])
-    c.sync({ cells: [A, B, C], current: 'c-c' })
-    expect(c.viewWorkspace.value).toBe('w-other')
-    expect(shownIds(c)).toEqual(['c'])
+    const a = c.of('c-a')
+    a.choose('workspace')
+    expect(a.viewWorkspace.value).toBe('w-ws')
+    expect(a.viewCell.value).toBeNull()
+    expect(shownIds(a)).toEqual(['b', 'a'])
+    const movedA = { ...A, group: 'w-other', name: { ...A.name, workspace: 'other' } }
+    c.sync([movedA, B, C])
+    expect(a.viewWorkspace.value).toBe('w-other')
+    expect(a.workspaceName.value).toBe('other')
+    expect(shownIds(a)).toEqual(['c', 'a'])
   })
 
-  it('현재 workspace 보기는 그 workspace 의 닫힌 cell 에 남은 문서도 보인다', () => {
+  it('Current workspace 보기는 그 workspace 의 닫힌 cell 에 남은 문서도 보인다', () => {
     const c = createCanvas()
-    c.sync({ cells: [A, B], current: 'c-a' })
+    c.sync([A, B])
     c.put(owned('b', 'c-b'))
-    c.sync({ cells: [A], current: 'c-a' })
-    c.choose('workspace')
-    expect(shownIds(c)).toEqual(['b'])
+    c.sync([A])
+    const a = c.of('c-a')
+    a.choose('workspace')
+    expect(shownIds(a)).toEqual(['b'])
   })
 
-  it('선택된 cell 이 없으면 현재 workspace 보기에는 아무 문서도 없다', () => {
+  it('모르는 cell 의 Canvas 는 Current workspace 보기에 아무 문서도 없다', () => {
     const c = createCanvas()
-    c.sync({ cells: [A] })
+    c.sync([A])
     c.put(owned('a', 'c-a'))
     c.put(owned('n'))
-    c.choose('workspace')
-    expect(c.viewWorkspace.value).toBeUndefined()
-    expect(shownIds(c)).toEqual([])
+    const x = c.of('c-x')
+    x.choose('workspace')
+    expect(x.viewWorkspace.value).toBeUndefined()
+    expect(x.workspaceName.value).toBeUndefined()
+    expect(shownIds(x)).toEqual([])
   })
 
-  it('고른 workspace 의 보기는 선택이 바뀌어도 그 workspace 의 문서만 보인다', () => {
+  it('고른 workspace 의 보기는 그 workspace 의 문서만 보인다', () => {
     const c = createCanvas()
-    c.sync({ cells: [A, B, C], current: 'c-a' })
+    c.sync([A, B, C])
     c.put(owned('a', 'c-a'))
     c.put(owned('c', 'c-c'))
-    c.choose({ workspace: 'w-other' })
-    expect(shownIds(c)).toEqual(['c'])
-    c.sync({ cells: [A, B, C], current: 'c-b' })
-    expect(c.viewWorkspace.value).toBe('w-other')
-    expect(shownIds(c)).toEqual(['c'])
+    const a = c.of('c-a')
+    a.choose({ workspace: 'w-other' })
+    expect(a.viewWorkspace.value).toBe('w-other')
+    expect(shownIds(a)).toEqual(['c'])
   })
 
   it('고른 workspace 의 cell 이 모두 닫혀 문서가 없어도 빈 묶음과 이름이 남고, 다른 보기로 바꾸면 빠진다', () => {
     const c = createCanvas()
-    c.sync({ cells: [A, B, C], current: 'c-a' })
-    c.choose({ workspace: 'w-other' })
-    c.sync({ cells: [A, B], current: 'c-a' })
-    expect(c.choices.value.map((g) => [g.id, g.cells.length])).toEqual([
-      ['w-ws', 2],
+    c.sync([A, B, C])
+    const a = c.of('c-a')
+    a.choose({ workspace: 'w-other' })
+    c.sync([A, B])
+    expect(a.choices.value.map((g) => [g.id, g.cells.length])).toEqual([
+      ['w-ws', 1],
       ['w-other', 0]
     ])
-    expect(c.workspaceName.value).toBe('other')
-    c.choose('workspace')
-    expect(c.choices.value.map((g) => g.id)).toEqual(['w-ws'])
+    expect(a.workspaceName.value).toBe('other')
+    a.choose('workspace')
+    expect(a.choices.value.map((g) => g.id)).toEqual(['w-ws'])
   })
 
   it('workspace 를 고정해도 문서 없는 닫힌 cell 은 고정 전에 닫혔든 고정 중에 닫혔든 고를 cell 에 넣지 않는다', () => {
     const c = createCanvas()
     const D = named('c-d', 'ws', 'docs')
     const E = named('c-e', 'ws', 'e2e')
-    c.sync({ cells: [A, B, D, E], current: 'c-a' })
-    c.sync({ cells: [A, D, E], current: 'c-a' })
-    c.choose({ workspace: 'w-ws' })
+    c.sync([A, B, D, E])
+    c.sync([A, D, E])
+    const a = c.of('c-a')
+    a.choose({ workspace: 'w-ws' })
     c.put(owned('d', 'c-d'))
-    c.sync({ cells: [A], current: 'c-a' })
-    expect(flat(c)).toEqual([
-      { ...A, closed: false },
-      { ...D, closed: true }
-    ])
+    c.sync([A])
+    expect(flat(a)).toEqual([{ ...D, closed: true }])
   })
 
   it('고정한 workspace 의 마지막 cell 이 다른 workspace 로 옮겨지면 빈 묶음과 이름이 남고, 다른 보기로 바꾸면 빠진다', () => {
     const c = createCanvas()
-    c.sync({ cells: [A, C], current: 'c-a' })
+    c.sync([A, C])
     c.put(owned('c', 'c-c'))
-    c.choose({ workspace: 'w-other' })
-    c.sync({
-      cells: [A, { ...C, group: 'w-ws', name: { ...C.name, workspace: 'ws' } }],
-      current: 'c-a'
-    })
-    expect(c.choices.value.map((g) => [g.id, g.cells.length])).toEqual([
-      ['w-ws', 2],
+    const a = c.of('c-a')
+    a.choose({ workspace: 'w-other' })
+    c.sync([A, { ...C, group: 'w-ws', name: { ...C.name, workspace: 'ws' } }])
+    expect(a.choices.value.map((g) => [g.id, g.cells.length])).toEqual([
+      ['w-ws', 1],
       ['w-other', 0]
     ])
-    expect(c.workspaceName.value).toBe('other')
-    expect(shownIds(c)).toEqual([])
-    c.choose('all')
-    expect(c.choices.value.map((g) => g.id)).toEqual(['w-ws'])
+    expect(a.workspaceName.value).toBe('other')
+    expect(shownIds(a)).toEqual([])
+    a.choose('all')
+    expect(a.choices.value.map((g) => g.id)).toEqual(['w-ws'])
   })
 
-  it('workspace 이름은 workspace 보기에서 그 workspace 의 것이고, 다른 보기나 선택된 cell 이 없으면 없다', () => {
+  it('workspace 이름은 workspace 보기에서 그 workspace 의 것이고, 다른 보기에서는 없다', () => {
     const c = createCanvas()
-    c.sync({ cells: [A, C] })
-    c.choose('workspace')
-    expect(c.workspaceName.value).toBeUndefined()
-    c.sync({ cells: [A, C], current: 'c-c' })
-    expect(c.workspaceName.value).toBe('other')
-    c.choose({ workspace: 'w-ws' })
-    expect(c.workspaceName.value).toBe('ws')
-    c.choose({ cell: 'c-a' })
-    expect(c.workspaceName.value).toBeUndefined()
-    c.choose('all')
-    expect(c.workspaceName.value).toBeUndefined()
+    c.sync([A, C])
+    const p = c.of('c-c')
+    p.choose('workspace')
+    expect(p.workspaceName.value).toBe('other')
+    p.choose({ workspace: 'w-ws' })
+    expect(p.workspaceName.value).toBe('ws')
+    p.choose({ cell: 'c-a' })
+    expect(p.workspaceName.value).toBeUndefined()
+    p.choose('all')
+    expect(p.workspaceName.value).toBeUndefined()
   })
 
-  it('workspace 보기에서는 그 workspace 의 문서만 닫힌 패널을 열고, 붙잡은 동안의 개수와 모두 접기도 그 문서에만 미친다', () => {
+  it('workspace 이름이 바뀌면 그 workspace 를 따라가는 보기와 고정한 보기 모두 새 이름을 보인다', () => {
     const c = createCanvas()
-    c.sync({ cells: [A, B, C], current: 'c-a' })
-    c.choose('workspace')
+    c.sync([A, C])
+    const following = c.of('c-c')
+    following.choose('workspace')
+    const fixed = c.of('c-a')
+    fixed.choose({ workspace: 'w-other' })
+    expect([following.workspaceName.value, fixed.workspaceName.value]).toEqual(['other', 'other'])
+    c.sync([A, { ...C, name: { ...C.name, workspace: 'renamed' } }])
+    expect([following.workspaceName.value, fixed.workspaceName.value]).toEqual([
+      'renamed',
+      'renamed'
+    ])
+  })
+
+  it('workspace 보기에서는 그 workspace 의 문서만 그 Canvas 를 열고, 붙잡은 동안의 개수와 모두 접기도 그 문서에만 미친다', () => {
+    const c = createCanvas()
+    c.sync([A, B, C])
+    const a = c.of('c-a')
+    a.choose('workspace')
     c.put(owned('c', 'c-c'))
     c.put(owned('n'))
-    expect(c.open.value).toBe(false)
+    expect(a.open.value).toBe(false)
     c.put(owned('b', 'c-b'))
-    expect(c.open.value).toBe(true)
-    c.collapseAll()
+    expect(a.open.value).toBe(true)
+    a.collapseAll()
     expect([...c.expanded].toSorted()).toEqual([k('c', 'c-c'), k('n')].toSorted())
-    c.hold(true)
+    a.hold(true)
     c.put(owned('a', 'c-a'))
     c.put(owned('c2', 'c-c'))
     c.put(owned('n2'))
-    expect(c.held.value).toBe(1)
+    expect(a.held.value).toBe(1)
   })
 
-  it('보이는 문서의 key 는 따라가는 보기와 그 대상에 고정한 보기가 같고, 선택이 바뀌면 따라 바뀐다', () => {
+  it('보이는 문서의 key 는 따라가는 보기와 그 대상에 고정한 보기가 같고, 따라가는 대상이 바뀌면 따라 바뀐다', () => {
     const c = createCanvas()
-    c.sync({ cells: [A, B, C], current: 'c-a' })
-    expect(c.shownKey.value).toBe('cell:c-a')
-    c.choose({ cell: 'c-a' })
-    expect(c.shownKey.value).toBe('cell:c-a')
-    c.choose('workspace')
-    expect(c.shownKey.value).toBe('workspace:w-ws')
-    c.sync({ cells: [A, B, C], current: 'c-c' })
-    expect(c.shownKey.value).toBe('workspace:w-other')
-    c.choose({ workspace: 'w-ws' })
-    expect(c.shownKey.value).toBe('workspace:w-ws')
-    c.choose('all')
-    expect(c.shownKey.value).toBe('all')
+    c.sync([A, B, C])
+    const a = c.of('c-a')
+    expect(a.shownKey.value).toBe('cell:c-a')
+    a.choose({ cell: 'c-a' })
+    expect(a.shownKey.value).toBe('cell:c-a')
+    a.choose('workspace')
+    expect(a.shownKey.value).toBe('workspace:w-ws')
+    c.sync([{ ...A, group: 'w-other' }, B, C])
+    expect(a.shownKey.value).toBe('workspace:w-other')
+    a.choose({ workspace: 'w-ws' })
+    expect(a.shownKey.value).toBe('workspace:w-ws')
+    a.choose('all')
+    expect(a.shownKey.value).toBe('all')
   })
 
-  it('모두 펼치기·모두 접기는 지금 보기의 문서에만 미친다', () => {
+  it('모두 펼치기·모두 접기는 그 Canvas 보기의 문서에만 미친다', () => {
     const c = createCanvas()
-    c.sync({ cells: [A, B], current: 'c-a' })
+    c.sync([A, B])
     c.put(owned('a', 'c-a'))
     c.put(owned('b', 'c-b'))
-    c.collapseAll()
+    const a = c.of('c-a')
+    a.collapseAll()
     expect([...c.expanded]).toEqual([k('b', 'c-b')])
     c.expand(k('b', 'c-b'), false)
-    c.expandAll()
+    a.expandAll()
     expect([...c.expanded]).toEqual([k('a', 'c-a')])
   })
 
   it('소속이 없거나 모르는 cell 은 이름이 없다', () => {
     const c = createCanvas()
-    c.sync({ cells: [A], current: 'c-a' })
+    c.sync([A])
     expect(c.nameOf('c-a')).toEqual(A.name)
     expect(c.nameOf(undefined)).toBeUndefined()
     expect(c.nameOf('c-x')).toBeUndefined()
@@ -742,81 +839,188 @@ describe('cell 별 보기', () => {
 
   it('같은 id 라도 보낸 cell 이 다르면 따로 두고, 같은 cell 이면 고친다', () => {
     const c = createCanvas()
-    c.sync({ cells: [A, B], current: 'c-a' })
+    c.sync([A, B])
+    const a = c.of('c-a')
     c.put(owned('f', 'c-a', 'A'))
     c.put(owned('f', 'c-b', 'B'))
     c.put(owned('f', undefined, 'N'))
-    c.choose('all')
-    expect(shownTexts(c)).toEqual([
+    a.choose('all')
+    expect(shownTexts(a)).toEqual([
       [undefined, 'N'],
       ['c-b', 'B'],
       ['c-a', 'A']
     ])
     c.put(owned('f', 'c-a', 'A2'))
     c.put(owned('f', undefined, 'N2'))
-    expect(shownTexts(c)).toEqual([
+    expect(shownTexts(a)).toEqual([
       [undefined, 'N2'],
       ['c-b', 'B'],
       ['c-a', 'A2']
     ])
-    c.choose('current')
-    expect(shownTexts(c)).toEqual([['c-a', 'A2']])
+    a.choose({ cell: 'c-a' })
+    expect(shownTexts(a)).toEqual([['c-a', 'A2']])
   })
 
   it('펼침 상태와 지우기는 (cell, id) 의 그 문서에만 미친다', () => {
     const c = createCanvas()
-    c.sync({ cells: [A, B], current: 'c-a' })
+    c.sync([A, B])
     c.put(owned('f', 'c-a'))
     c.put(owned('f', 'c-b'))
     c.expand(k('f', 'c-a'), false)
     expect([...c.expanded]).toEqual([k('f', 'c-b')])
     c.remove(k('f', 'c-b'))
     expect(c.docs.value.map((d) => d.cell)).toEqual(['c-a'])
-    c.choose({ cell: 'c-b' })
     c.put(owned('f', 'c-b'))
     expect([...c.expanded].toSorted()).toEqual([k('f', 'c-b')])
   })
 
-  it('지금 보기에 드는 문서만 닫힌 패널을 연다', () => {
+  it('붙잡은 Canvas 의 보기에 들지 않는 문서는 쌓지 않고 넣는다', () => {
     const c = createCanvas()
-    c.sync({ cells: [A, B], current: 'c-a' })
-    c.put(owned('b', 'c-b'))
-    c.put(owned('n'))
-    expect(c.open.value).toBe(false)
-    expect(c.docs.value.map((d) => d.id)).toEqual(['n', 'b'])
+    c.sync([A, B])
+    const a = c.of('c-a')
     c.put(owned('a', 'c-a'))
-    expect(c.open.value).toBe(true)
-    c.close()
-    c.choose({ cell: 'c-b' })
+    a.hold(true)
     c.put(owned('a2', 'c-a'))
-    expect(c.open.value).toBe(false)
     c.put(owned('b', 'c-b'))
-    expect(c.open.value).toBe(true)
-    c.close()
-    c.choose('all')
     c.put(owned('n'))
-    expect(c.open.value).toBe(true)
+    expect(a.held.value).toBe(1)
+    expect(c.docs.value.map((d) => d.id)).toEqual(['n', 'b', 'a'])
+    expect(c.of('c-b').held.value).toBe(0)
   })
 
-  it('붙잡은 동안 쌓인 문서는 지금 보기에 드는 것만 센다', () => {
+  it('쌓인 문서와 같은 문서는 붙잡은 Canvas 의 보기에 들지 않게 되어도 쌓아, 놓을 때 뒤에 온 것이 남는다', () => {
     const c = createCanvas()
-    c.sync({ cells: [A, B], current: 'c-a' })
+    c.sync([A, B])
+    const a = c.of('c-a')
+    a.choose('all')
+    c.put(owned('n'))
+    a.hold(true)
+    c.put(owned('b', 'c-b', 'B1'))
+    a.choose({ cell: 'c-a' })
+    c.put(owned('b', 'c-b', 'B2'))
+    expect(c.docs.value.map((d) => d.id)).toEqual(['n'])
+    a.hold(false)
+    expect(c.docs.value.map((d) => d.title)).toEqual(['B2', 'n'])
+  })
+
+  it('붙잡는 Canvas 는 하나라, 다른 Canvas 를 붙잡으면 앞 것이 쌓은 문서를 넣는다', () => {
+    const c = createCanvas()
+    c.sync([A, B])
+    const [a, b] = [c.of('c-a'), c.of('c-b')]
+    a.toggle()
+    b.toggle()
+    a.hold(true)
     c.put(owned('a', 'c-a'))
-    c.hold(true)
-    c.put(owned('a2', 'c-a'))
+    expect(a.held.value).toBe(1)
+    b.hold(true)
+    expect(a.held.value).toBe(0)
+    expect(c.docs.value.map((d) => d.id)).toEqual(['a'])
+    a.hold(false)
+    c.put(owned('b', 'c-b'))
+    expect(b.held.value).toBe(1)
+  })
+})
+
+describe('창 Canvas', () => {
+  it('처음 보기는 Current cell 이라 선택된 cell 을 따라가고, 선택된 cell 이 없으면 아무 문서도 없다', () => {
+    const c = createCanvas()
+    c.sync([A, B])
+    c.put(owned('a', 'c-a'))
     c.put(owned('b', 'c-b'))
     c.put(owned('n'))
-    expect(c.held.value).toBe(1)
-    c.choose('all')
-    expect(c.held.value).toBe(3)
+    const w = c.window
+    expect(w.view.value).toBe('current')
+    expect(w.viewCell.value).toBeUndefined()
+    expect(shownIds(w)).toEqual([])
+    c.sync([A, B], 'c-a')
+    expect([w.viewCell.value, w.self.value]).toEqual(['c-a', false])
+    expect(shownIds(w)).toEqual(['a'])
+    c.sync([A, B], 'c-b')
+    expect(shownIds(w)).toEqual(['b'])
+  })
+
+  it('문서가 와도 창 Canvas 는 열리지 않고 cell Canvas 만 열리며, 손으로 연 창 Canvas 는 보기에 드는 문서를 보인다', () => {
+    const c = createCanvas()
+    c.sync([A, B], 'c-a')
+    const w = c.window
+    w.choose('all')
+    c.put(owned('a', 'c-a'))
+    expect([w.open.value, c.of('c-a').open.value]).toEqual([false, true])
+    w.toggle()
+    c.put(owned('n'))
+    expect(w.open.value).toBe(true)
+    expect(shownIds(w)).toEqual(['n', 'a'])
+    w.close()
+    expect(w.open.value).toBe(false)
+  })
+
+  it('보기는 cell Canvas 와 따로이고, 고를 cell 목록에 열린 cell 을 모두 넣는다', () => {
+    const c = createCanvas()
+    c.sync([A, B], 'c-a')
+    c.window.choose({ cell: 'c-b' })
+    expect(c.of('c-a').view.value).toEqual({ cell: 'c-a' })
+    expect(c.of('c-b').view.value).toEqual({ cell: 'c-b' })
+    expect(flat(c.window).map((x) => x.id)).toEqual(['c-a', 'c-b'])
+    c.put(owned('b', 'c-b'))
+    c.sync([A, B], 'c-a')
+    expect(shownIds(c.window)).toEqual(['b'])
+  })
+
+  it('Current workspace 보기는 선택된 cell 의 workspace 를 따라가고, 선택된 cell 이 없으면 아무 문서도 없다', () => {
+    const c = createCanvas()
+    c.sync([A, B, C], 'c-a')
+    c.put(owned('a', 'c-a'))
+    c.put(owned('b', 'c-b'))
+    c.put(owned('x', 'c-c'))
+    const w = c.window
+    w.choose('workspace')
+    expect(shownIds(w)).toEqual(['b', 'a'])
+    c.sync([A, B, C], 'c-c')
+    expect(shownIds(w)).toEqual(['x'])
+    c.sync([A, B, C])
+    expect(w.viewWorkspace.value).toBeUndefined()
+    expect(shownIds(w)).toEqual([])
+  })
+
+  it('붙잡은 동안 보기에 드는 문서는 쌓고, 놓거나 닫으면 넣으며, cell Canvas 를 붙잡으면 앞 것을 놓는다', () => {
+    const c = createCanvas()
+    c.sync([A, B], 'c-a')
+    const w = c.window
+    w.toggle()
+    w.hold(true)
+    c.put(owned('a', 'c-a'))
+    c.put(owned('b', 'c-b'))
+    expect(w.held.value).toBe(1)
+    expect(c.docs.value.map((d) => d.id)).toEqual(['b'])
+    w.hold(false)
+    expect(c.docs.value.map((d) => d.id)).toEqual(['a', 'b'])
+    w.hold(true)
+    c.put(owned('a2', 'c-a'))
+    w.close()
+    expect(c.docs.value.map((d) => d.id)).toEqual(['a2', 'a', 'b'])
+    w.toggle()
+    w.hold(true)
+    c.put(owned('a3', 'c-a'))
+    c.of('c-b').hold(true)
+    expect([w.held.value, c.of('c-b').held.value]).toEqual([0, 0])
+    expect(c.docs.value[0].id).toBe('a3')
+  })
+
+  it('닫힌 창 Canvas 는 붙잡지 않는다', () => {
+    const c = createCanvas()
+    c.sync([A], 'c-a')
+    c.window.hold(true)
+    c.put(owned('a', 'c-a'))
+    expect(c.window.held.value).toBe(0)
+    expect(c.docs.value.map((d) => d.id)).toEqual(['a'])
   })
 })
 
 describe('viewKey', () => {
   it('따라가는 보기, 고정한 cell, 고정한 workspace 를 서로 다른 key 로 가른다', () => {
-    expect(
-      (['current', 'workspace', 'all', { cell: 'x' }, { workspace: 'x' }] as const).map(viewKey)
-    ).toEqual(['current', 'workspace', 'all', 'cell:x', 'workspace:x'])
+    expect((['workspace', 'all', { cell: 'x' }, { workspace: 'x' }] as const).map(viewKey)).toEqual(
+      ['workspace', 'all', 'cell:x', 'workspace:x']
+    )
   })
 })
 
@@ -1000,17 +1204,16 @@ describe('entries', () => {
   const ids = (c: Canvas) => c.entries().map((e) => `${e.cell ?? '-'}/${e.id}:${e.title}`)
 
   it('붙잡혀 아직 넣지 않은 문서를 넣을 때와 같은 자리·같은 key 한 번으로 든다', () => {
-    const c = createCanvas()
-    c.choose('all')
+    const { c, p } = allPanel()
     c.put(md('a', '# A'))
     c.put({ ...md('a', '# Other'), cell: 'c-1' })
-    c.hold(true)
+    p.hold(true)
     c.put(md('b', '# B'))
     c.put(md('a', '# A2'))
     c.put(md('a', '# A3'))
     expect(ids(c)).toEqual(['-/b:B', 'c-1/a:Other', '-/a:A3'])
     expect(c.docs.value.map((d) => d.title)).toEqual(['Other', 'A'])
-    c.hold(false)
+    p.hold(false)
     expect(ids(c)).toEqual(['-/b:B', 'c-1/a:Other', '-/a:A3'])
   })
 
@@ -1018,10 +1221,9 @@ describe('entries', () => {
     vi.useFakeTimers()
     vi.spyOn(CodeBody.prototype, 'highlighted').mockReturnValue(new Promise(() => {}))
     try {
-      const c = createCanvas()
-      c.choose('all')
+      const { c, p } = allPanel()
       c.put(md('m', '# M'))
-      c.hold(true)
+      p.hold(true)
       c.put({ id: '/r/a.ts', kind: 'code', name: 'a.ts', text: 'a', title: 'old', path: '/r/a.ts' })
       await vi.advanceTimersByTimeAsync(CODE_WAIT_MS)
       c.put({ id: '/r/a.ts', kind: 'code', name: 'a.ts', text: 'b', line: 3, path: '/r/a.ts' })
@@ -1050,8 +1252,8 @@ describe('knows', () => {
   it('열린 cell 과 닫혀서 이름을 기억하는 cell 을 안다', () => {
     const c = createCanvas()
     expect(c.knows('c-a')).toBe(false)
-    c.sync({ cells: [A, B], current: 'c-a' })
-    c.sync({ cells: [A], current: 'c-a' })
+    c.sync([A, B])
+    c.sync([A])
     expect([c.knows('c-a'), c.knows('c-b'), c.knows('c-c')]).toEqual([true, true, false])
   })
 })
