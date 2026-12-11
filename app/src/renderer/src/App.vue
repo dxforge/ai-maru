@@ -52,14 +52,13 @@ import { createToasts } from './toast/store'
 import {
   canvasGrip,
   canvasWidthOf,
-  columnsCanvasRoom,
   draggedCanvasWidth,
   fitCols,
   paneColsOf,
   stepPaneColsOverride,
-  TERMINAL_PADDING,
-  visiblePaneCols
+  TERMINAL_PADDING
 } from './workspace/columns'
+import { edgeScrollStep, leadAfter } from './workspace/edgeScroll'
 import { tildePath } from './workspace/cwd'
 import {
   areaOf,
@@ -584,11 +583,60 @@ const resizing = ref<'side' | number | null>(null)
 const side = useTemplateRef<HTMLElement>('side')
 
 // columns 보기에서 끝까지 스크롤한 채 pane 이나 Canvas 를 좁히면 내용 폭이 줄어 브라우저가 스크롤을 당긴다. 그만큼 cell 이
-// 포인터 밑에서 옆으로 밀린다. 끄는 동안은 시작할 때의 스크롤 폭을 붙잡아 둔다.
+// 포인터 밑에서 옆으로 밀린다. 끄는 동안은 시작할 때의 스크롤 폭을 붙잡아 두고, 터미널 영역을 스크롤하며 넓혔으면 넓어진 폭을 붙잡는다.
 const scrollHold = ref(0)
 
+type EdgeFollow = { move(x: number): void; at(x: number): number; stop(): void }
+
+// columns 에서 cell 의 오른쪽 경계(`handle`)를 터미널 영역 오른쪽 끝까지 끌면, 터미널 영역을 스크롤하며 계속 넓힌다.
+// 포인터가 화면 끝에 닿으면 더 오른쪽으로 갈 수 없기 때문이다. 스크롤한 만큼 포인터를 더 끈 것으로 셈해 `apply` 에 그 x 를
+// 넘긴다. 경계가 옮겨 간 만큼 터미널 영역을 스크롤한다. 포인터가 움직일 때는 부르는 쪽이 `at(x)` 로 셈한 x 를 쓴다.
+function followEdge(
+  handle: Element,
+  start: number,
+  unit: number,
+  apply: (x: number) => void
+): EdgeFollow {
+  const area = terminalsArea.value
+  if (viewMode.value !== 'columns' || !area) return { move: () => {}, at: (x) => x, stop: () => {} }
+  const from = area.scrollLeft
+  // 포인터가 영역 오른쪽 밖에 있어도 경계는 영역의 오른쪽 여백 안쪽에 둔다. 포인터를 따라 영역 밖으로 나가면 경계가
+  // 보이지 않기 때문이다. 폭을 `unit` 으로 반올림하므로 반 `unit` 안쪽에서 멈춘다. 이미 그보다 오른쪽에 있는 경계는 잡은
+  // 자리에 둔다.
+  const box = area.getBoundingClientRect()
+  const inner =
+    box.left + area.clientLeft + area.clientWidth - parseFloat(getComputedStyle(area).paddingRight)
+  const cap = Math.max(start, inner - (handle.getBoundingClientRect().right - start) - unit / 2)
+  let x = start
+  let lead = 0
+  let stopped = false
+  const at = (to: number): number => Math.min(to, cap) + lead
+  const tick = async (): Promise<void> => {
+    const step = edgeScrollStep(area.getBoundingClientRect().right, start, x)
+    if (step > 0) {
+      lead = leadAfter(lead, step, area.scrollLeft - from, unit)
+      const before = handle.getBoundingClientRect().left
+      apply(at(x))
+      await nextTick()
+      if (stopped) return
+      scrollHold.value = Math.max(scrollHold.value, area.scrollWidth)
+      area.scrollLeft += Math.max(0, handle.getBoundingClientRect().left - before)
+    }
+    frame = requestAnimationFrame(() => void tick())
+  }
+  let frame = requestAnimationFrame(() => void tick())
+  return {
+    move: (to) => (x = to),
+    at,
+    stop: () => {
+      stopped = true
+      cancelAnimationFrame(frame)
+    }
+  }
+}
+
 // 드래그하는 도중 패널을 닫으면 `.resizer` 가 DOM 에서 빠져 `pointerup` 을 받지 못하므로, window 에서 받는다.
-function drag(e: PointerEvent, panel: 'side' | Cell, move: (m: PointerEvent) => void): void {
+function drag(e: PointerEvent, panel: 'side' | Cell, move: (x: number) => void): void {
   if (e.button !== 0) return
   resizing.value = panel === 'side' ? panel : panel.key
   const area = terminalsArea.value
@@ -596,9 +644,18 @@ function drag(e: PointerEvent, panel: 'side' | Cell, move: (m: PointerEvent) => 
   // 패널이 닫힌 뒤에도 포인터를 따라 폭을 바꾸면, 보이지 않는 폭이 바뀌어 저장된다.
   const open = (): boolean =>
     panel === 'side' ? sidebarOpen.value : canvas.of(panel.id).open.value
-  const step = (m: PointerEvent): void => (open() ? move(m) : end())
+  const follow =
+    panel === 'side'
+      ? undefined
+      : followEdge(e.currentTarget as Element, e.clientX, 1, (x) => (open() ? move(x) : end()))
+  const step = (m: PointerEvent): void => {
+    if (!open()) return end()
+    follow?.move(m.clientX)
+    move(follow ? follow.at(m.clientX) : m.clientX)
+  }
   const end = (): void => {
     off()
+    follow?.stop()
     resizing.value = null
     scrollHold.value = 0
   }
@@ -608,7 +665,7 @@ function drag(e: PointerEvent, panel: 'side' | Cell, move: (m: PointerEvent) => 
 function resizeSidebar(e: PointerEvent): void {
   // `max-width: 50vw` 로 줄어 있거나 펴지는 중이면 정한 폭(`sidebarWidth`)과 보이는 폭이 달라, 보이는 폭에서 시작한다.
   const from = side.value!.getBoundingClientRect().width - e.clientX
-  drag(e, 'side', (m) => (sidebarWidth.value = clampSidebarWidth(from + m.clientX)))
+  drag(e, 'side', (x) => (sidebarWidth.value = clampSidebarWidth(from + x)))
 }
 
 const legacyCanvasWidth = prefs.canvas?.width
@@ -625,18 +682,9 @@ function resizeCanvas(
   grip: 'left' | 'right',
   room: number | undefined
 ): void {
-  const panel = (e.currentTarget as Element).closest('.canvas')!
-  const from = panel.getBoundingClientRect().width
-  const area = viewMode.value === 'columns' ? areaWidth() : undefined
-  const terminals = panel.parentElement!.querySelector(':scope > .grid')
-  const max =
-    area !== undefined && terminals
-      ? columnsCanvasRoom(area, terminals.getBoundingClientRect().width, from)
-      : room
-  drag(e, c, (m) =>
-    workspaces.setCanvas(c.key, {
-      width: draggedCanvasWidth(from, m.clientX - e.clientX, grip, max)
-    })
+  const from = (e.currentTarget as Element).closest('.canvas')!.getBoundingClientRect().width
+  drag(e, c, (x) =>
+    workspaces.setCanvas(c.key, { width: draggedCanvasWidth(from, x - e.clientX, grip, room) })
   )
 }
 
@@ -889,17 +937,12 @@ function canvasWidthFor(c: Cell, cellWidth: number): number {
   )
 }
 
-function areaWidth(): number | undefined {
+function visibleCols(cellWidth: number): number {
   const area = terminalsArea.value
-  if (!area) return undefined
+  if (!area) return PANE_MAX_COLS
   const style = getComputedStyle(area)
-  return area.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
-}
-
-function visibleCols(c: Cell, cellWidth: number): number {
-  const width = areaWidth()
-  if (width === undefined) return PANE_MAX_COLS
-  return visiblePaneCols(width, c.canvas?.open ? canvasWidthFor(c, cellWidth) : 0, cellWidth)
+  const width = area.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+  return Math.min(PANE_MAX_COLS, fitCols(width, cellWidth))
 }
 
 function resizeContext(c: Cell, layout: Layout): ResizeContext | undefined {
@@ -911,7 +954,7 @@ function resizeContext(c: Cell, layout: Layout): ResizeContext | undefined {
     cell,
     min: paneMin(cell),
     widths: widthsOf(columnColsOf(c)),
-    maxCols: visibleCols(c, cell.width)
+    maxCols: visibleCols(cell.width)
   }
 }
 
@@ -940,7 +983,7 @@ function dragDivider(e: PointerEvent, c: Cell, d: Target): void {
   if (viewMode.value === 'columns' && area) scrollHold.value = area.scrollWidth
   const handle = e.currentTarget as Element
   handle.setPointerCapture(e.pointerId)
-  const step = (m: PointerEvent): void => {
+  const follow = (at: number): void => {
     // 끄는 중에 ⌃⌘방향키로 바꾼 크기를 덮지 않도록 끌기를 그친다.
     if (preview.value?.cell !== c.key || preview.value.by !== 'drag') return end()
     // 끄는 동안 pane 이 닫히거나 나뉘면 끌던 경계가 없어진 것이라 버린다.
@@ -948,14 +991,20 @@ function dragDivider(e: PointerEvent, c: Cell, d: Target): void {
       preview.value = null
       return end()
     }
-    const delta = Math.round((m[axis] - from) / unit)
+    const delta = Math.round((at - from) / unit)
     if (delta === last) return
     last = delta
     moved = true
     preview.value = { cell: c.key, layout: moveDivider(base, d, delta, ctx), by: 'drag' }
   }
+  const edgeFollow = d.kind === 'edge' ? followEdge(handle, from, unit, follow) : undefined
+  const step = (m: PointerEvent): void => {
+    edgeFollow?.move(m[axis])
+    follow(edgeFollow ? edgeFollow.at(m[axis]) : m[axis])
+  }
   const end = (u?: PointerEvent): void => {
     off()
+    edgeFollow?.stop()
     scrollHold.value = 0
     commitPreview()
     // `.split-handle` 이 경계 오른쪽 pane 의 왼쪽 여백을 덮는다. 끌지 않고 놓으면 그 여백을 누른 것처럼 밑의 pane 에 포커스를 준다.

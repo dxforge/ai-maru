@@ -9,6 +9,7 @@ import {
   canvasSettled,
   canvasWidth,
   cellItems,
+  cellSize,
   CLASSIC_SCROLLBARS,
   clickMenu,
   dragCanvas,
@@ -866,7 +867,7 @@ test('columns 에서 Canvas 는 문서를 보낸 cell 에만 붙어 카드를 �
 
   let width = 0
   await test.step('끌개를 끌면 Canvas 폭만 바뀌고 터미널 영역의 폭은 그대로다', async () => {
-    // 테스트 창에서는 cell 과 Canvas 가 이미 터미널 영역보다 넓어, 끌개로 넓히지 못하고 좁히기만 한다.
+    // 끌개가 터미널 영역 오른쪽 끝에 있어, 넓히는 쪽으로 끌면 포인터가 영역 밖에 놓여 터미널 영역을 스크롤하며 더 넓어진다.
     width = await dragCanvas(page, -60)
     expect(await gridWidth(page)).toBe(grid)
   })
@@ -1053,31 +1054,82 @@ test('columns 에서 끝까지 스크롤한 채 맨 끝 cell 의 Canvas 끌개�
   await page.mouse.up()
 })
 
-test('columns 에서 Canvas 끌개를 터미널 영역 오른쪽 밖까지 끌어도 cell 과 Canvas 를 합친 폭이 터미널 영역 폭에서 멈춘다', async ({
+const scrollToEnd = async (page: Page): Promise<void> => {
+  const area = page.locator('.terminals')
+  await area.evaluate((el) => (el.scrollLeft = el.scrollWidth))
+  await settled(() => area.evaluate((el) => el.scrollLeft))
+}
+
+async function holdPastArea(page: Page, handle: Locator): Promise<{ x: number; y: number }> {
+  const box = (await handle.boundingBox())!
+  const y = box.y + box.height / 2
+  const a = (await page.locator('.terminals').boundingBox())!
+  const x = a.x + a.width + 20
+  await page.mouse.move(box.x + box.width / 2, y)
+  await page.mouse.down()
+  await page.mouse.move(x, y, { steps: 4 })
+  return { x, y }
+}
+
+const centerX = async (el: Locator): Promise<number> => {
+  const b = (await el.boundingBox())!
+  return b.x + b.width / 2
+}
+
+test('columns 에서 맨 끝 cell 의 Canvas 끌개를 터미널 영역 오른쪽 끝 밖에 두고 있으면 터미널 영역을 스크롤하며 계속 넓히고, 끌개는 영역 안에 보이다가 되돌린 포인터 밑에 온다', async ({
+  launch
+}) => {
+  const launched = await launch()
+  const { page } = launched
+  await toggleView(launched, 'columns')
+  await newCell(launched, 2)
+  await openCanvas(launched)
+  await scrollToEnd(page)
+  const area = page.locator('.terminals')
+  const before = await canvasWidth(page)
+  const scrolled = await area.evaluate((el) => el.scrollLeft)
+
+  const { x, y } = await holdPastArea(page, canvasGrip(page))
+  // 포인터는 터미널 영역 끝에서 20px 밖까지만 옮겼으므로, Canvas 가 200px 넘게 넓어진 것은 터미널 영역을 스크롤하며 넓힌 폭이다.
+  await expect.poll(() => canvasWidth(page)).toBeGreaterThan(before + 200)
+  expect(await area.evaluate((el) => el.scrollLeft)).toBeGreaterThan(scrolled + 150)
+  // 포인터가 영역 밖에 있는 동안 끌개는 영역 오른쪽 끝 안에 보인다.
+  expect(await right(canvasGrip(page))).toBeLessThanOrEqual(await right(area))
+
+  await page.mouse.move(x - 150, y, { steps: 4 })
+  const grip = await settled(() => centerX(canvasGrip(page)))
+  expect(Math.abs(grip - (x - 150))).toBeLessThanOrEqual(1)
+  await page.mouse.up()
+})
+
+test('columns 에서 Canvas 가 열린 맨 끝 cell 도 터미널 경계를 영역 오른쪽 끝 밖에 두고 있으면 터미널 영역을 스크롤하며 화면 폭까지 넓어진다', async ({
   launch,
   dataDir
 }) => {
-  // 테스트 창은 좁아, pane 이 기본 열 수면 cell 과 Canvas 가 처음부터 영역보다 넓다.
+  // pane 을 좁게 두어 넓힐 자리를 남긴다.
   writeConfig(dataDir, '[layout]\ncolumn-cols = 30\n')
   const launched = await launch()
   const { page } = launched
   await toggleView(launched, 'columns')
   await newCell(launched, 2)
   await openCanvas(launched)
-  const inner = await page.locator('.terminals').evaluate((el) => {
+  await scrollToEnd(page)
+  const area = page.locator('.terminals')
+  const inner = await area.evaluate((el) => {
     const s = getComputedStyle(el)
     return el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)
   })
-  const card = () =>
-    page.locator('.panes.selected .cell-body').evaluate((el) => el.getBoundingClientRect().width)
-  const before = await card()
-  expect(before).toBeLessThan(inner)
+  const before = await gridWidth(page)
+  const scrolled = await area.evaluate((el) => el.scrollLeft)
 
-  await canvasGrip(page).scrollIntoViewIfNeeded()
-  await grabHandle(page, canvasGrip(page), 3000)
-  const widened = await settled(card)
+  await holdPastArea(page, page.locator('.panes.selected .cell-edge'))
+  await expect.poll(() => gridWidth(page)).toBeGreaterThan(before + 200)
+  const widest = await settled(() => gridWidth(page))
+  expect(widest).toBeLessThanOrEqual(inner)
+  expect(inner - widest).toBeLessThan((await cellSize(page)).width)
+  expect(await area.evaluate((el) => el.scrollLeft)).toBeGreaterThan(scrolled + 150)
+  expect(await right(page.locator('.panes.selected .cell-edge'))).toBeLessThanOrEqual(
+    await right(area)
+  )
   await page.mouse.up()
-  expect(widened).toBeGreaterThan(before)
-  expect(widened).toBeLessThanOrEqual(inner)
-  expect(inner - widened).toBeLessThan(1)
 })

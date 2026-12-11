@@ -1,17 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { PANE_MAX_COLS } from '../../../shared/layout'
 import {
   canvasGrip,
   canvasWidthOf,
   draggedCanvasWidth,
-  columnsCanvasRoom,
   columnWidth,
   fitCols,
   paneCells,
   paneColsOf,
   stepPaneCols,
-  stepPaneColsOverride,
-  visiblePaneCols
+  stepPaneColsOverride
 } from './columns'
 
 const CELL_WIDTHS = [7.82666, 7.8, 7.5, 8, 8.4296875, 9, 10.83]
@@ -25,18 +22,6 @@ describe('fitCols', () => {
 
   it('여백과 스크롤바보다 좁으면 0 이다', () => {
     expect(fitCols(10, 9)).toBe(0)
-  })
-})
-
-describe('visiblePaneCols', () => {
-  it('터미널 영역에서 열린 Canvas 폭을 뺀 폭에 들어가는 열 수다', () => {
-    expect(visiblePaneCols(12 + 120 * 9, 0, 9)).toBe(120)
-    expect(visiblePaneCols(12 + 120 * 9, 40 * 9, 9)).toBe(80)
-  })
-
-  it('Canvas 가 영역보다 넓으면 0 이고, 넓은 영역에서도 PANE_MAX_COLS 를 넘지 않는다', () => {
-    expect(visiblePaneCols(300, 400, 9)).toBe(0)
-    expect(visiblePaneCols(100_000, 0, 9)).toBe(PANE_MAX_COLS)
   })
 })
 
@@ -171,19 +156,6 @@ describe('canvasGrip', () => {
   it('single 은 터미널 영역과 맞닿은 끝을 끈다', () => {
     expect(canvasGrip(false, 'right')).toBe('left')
     expect(canvasGrip(false, 'left')).toBe('right')
-  })
-})
-
-describe('columnsCanvasRoom', () => {
-  it('cell 의 터미널 영역과 Canvas 를 합친 폭이 터미널 영역 안쪽 폭에 닿을 때까지 넓어질 수 있다', () => {
-    expect(columnsCanvasRoom(1200, 600, 400)).toBe(200)
-    expect(draggedCanvasWidth(400, 5000, 'right', columnsCanvasRoom(1200, 600, 400))).toBe(600)
-  })
-
-  it('이미 영역 폭을 넘었으면 더 넓어지지 않고 좁히기만 한다', () => {
-    expect(columnsCanvasRoom(1200, 1000, 400)).toBe(0)
-    expect(draggedCanvasWidth(400, 100, 'right', 0)).toBe(400)
-    expect(draggedCanvasWidth(400, -100, 'right', 0)).toBe(300)
   })
 })
 
