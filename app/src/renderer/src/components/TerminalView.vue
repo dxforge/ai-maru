@@ -45,6 +45,7 @@ const {
   shown,
   font,
   theme,
+  focusOnDrop,
   cols = undefined,
   rows = undefined
 } = defineProps<{
@@ -62,6 +63,7 @@ const {
   shown: boolean
   font: TerminalFont
   theme: ITheme
+  focusOnDrop: boolean
   /** `App` 이 pane 배치와 함께 정한 열 수. 처음 받은 열·행 수로 pty 에 붙고, 그 뒤에는 primary 일 때만 이 값으로 크기를 바꾼다. */
   cols?: number
   /** `App` 이 pane 배치와 함께 정한 행 수. */
@@ -314,7 +316,9 @@ function onDragOver(e: DragEvent): void {
 function onDrop(e: DragEvent): void {
   if (!e.dataTransfer?.types.includes('Files')) return
   e.preventDefault()
-  if (pasteFiles(e.dataTransfer.files)) term.focus()
+  if (!pasteFiles(e.dataTransfer.files)) return
+  if (focusOnDrop) window.maru.activateWindow()
+  term.focus()
 }
 // xterm 은 클립보드의 text/plain 만 붙이므로 `onPaste` 가 xterm 의 listener 보다 먼저 Finder 에서 복사한 파일을 받아 경로로 붙인다.
 // 경로가 없으면 막지 않는다. 이미지만 든 클립보드에서 xterm 이 보내는 빈 bracketed paste 를 받아야 Claude Code 가
