@@ -29,6 +29,7 @@ import { baseLayoutKeySequence, kittyFlags } from '../terminal/kitty'
 import { createLinkHandler, keepLinkClicks, registerLinkProvider } from '../terminal/links'
 import { hasImage, isImagePasteKey } from '../terminal/canvas-paste'
 import { diskPaths, pastePaths } from '../terminal/paths'
+import { WebglRetry } from '../terminal/webgl-retry'
 import { answerXtVersion } from '../terminal/xtversion'
 import { SCROLLBAR_WIDTH } from '../workspace/columns'
 import type { Size } from '../workspace/grid'
@@ -237,8 +238,10 @@ watch([() => cols, () => rows], applySize)
 // Chromium 이 동시에 유지하는 WebGL context 는 16개뿐이라, 보이는 터미널만 WebGL 로 그리고 나머지는 DOM 으로 둔다.
 let webgl: WebglAddon | undefined
 let inView = false
-// context 를 잃은 원인(한도 초과·GPU 리셋)이 남아 있으면 다시 적용해도 또 잃으므로, 한 번 숨었다 보일 때까지 기다린다.
-let lost = false
+// WebGL 을 잃거나 붙이지 못한 터미널은 DOM 으로 그리다가, 보이는 동안에도 `retry` 가 정한 시간 뒤에 다시 붙인다.
+// DOM renderer 는 box-drawing 문자를 글꼴 글리프로 그려 줄 사이가 비기 때문이다. 원인(한도 초과·GPU 리셋)이
+// 남아 있으면 다시 붙여도 또 잃으므로 횟수를 제한하고, 그 뒤로는 한 번 숨었다 보일 때까지 기다린다.
+const retry = new WebglRetry(() => updateRenderer())
 // `@xterm/addon-webgl` 은 링크 레이어 캔버스에 `xterm-<id>-layer` class 를 붙인다. 그 class 가 없는 캔버스가 WebGL renderer 의 것이다.
 const webglCanvas = (): HTMLCanvasElement | undefined =>
   (webgl &&
@@ -255,13 +258,14 @@ function disposeWebgl(): void {
   canvas?.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext()
 }
 function updateRenderer(): void {
-  if (!(shown && inView)) lost = false
-  const want = shown && inView && !lost
+  if (!(shown && inView)) retry.reset()
+  const want = shown && inView && !retry.blocked
   if (want === (webgl !== undefined)) return
   if (!want) return disposeWebgl()
   const addon = new WebglAddon()
   addon.onContextLoss(() => {
-    lost = true
+    console.warn(`maru: WebGL context lost (${ptyId})`)
+    retry.failed()
     updateRenderer()
   })
   try {
@@ -271,7 +275,7 @@ function updateRenderer(): void {
     webglUnavailable.value = false
   } catch {
     addon.dispose()
-    lost = true
+    retry.failed()
     if (!webglLoaded) webglUnavailable.value = true
   }
 }
@@ -432,6 +436,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   clearTimeout(tick)
+  retry.reset()
   intersection?.disconnect()
   if (resyncFrame !== undefined) cancelAnimationFrame(resyncFrame)
   textLinks.dispose()
