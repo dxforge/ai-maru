@@ -13,8 +13,8 @@ const { canvas, width, side, grip, resizing } = defineProps<{
   canvas: CellCanvas
   width: number
   side: 'left' | 'right'
-  /** 폭 잡이가 Canvas 의 어느 끝에 있는가. */
-  grip: 'left' | 'right'
+  /** 폭 잡이가 Canvas 의 어느 끝에 있는가. 없으면 Canvas 안에 그리지 않는다(`App.vue` 가 cell 끝에 둔다). */
+  grip: 'left' | 'right' | undefined
   resizing: boolean
 }>()
 
@@ -166,6 +166,7 @@ function onTransition(e: TransitionEvent): void {
       /></template>
     </CardStream>
     <div
+      v-if="grip"
       class="grip"
       :class="grip"
       @pointerdown.prevent="emit('grip', $event)"

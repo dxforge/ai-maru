@@ -679,10 +679,13 @@ function resetCanvasWidth(c: Cell): void {
 function resizeCanvas(
   e: PointerEvent,
   c: Cell,
-  grip: 'left' | 'right',
+  grip: 'left' | 'right' | 'cell',
   room: number | undefined
 ): void {
-  const from = (e.currentTarget as Element).closest('.canvas')!.getBoundingClientRect().width
+  const from = (e.currentTarget as Element)
+    .closest('.panes')!
+    .querySelector('aside.canvas')!
+    .getBoundingClientRect().width
   drag(e, c, (x) =>
     workspaces.setCanvas(c.key, { width: draggedCanvasWidth(from, x - e.clientX, grip, room) })
   )
@@ -1095,6 +1098,8 @@ const views = computed(() =>
     }
     const columns = viewMode.value === 'columns'
     const canvasSide: 'left' | 'right' = c.canvas?.side ?? 'right'
+    const canvasOpen = c.canvas?.open === true
+    const grip = canvasGrip(columns, canvasSide)
     const gridMin = !columns && shown ? required(shown, paneMin(cell)).width : undefined
     return {
       c,
@@ -1106,10 +1111,11 @@ const views = computed(() =>
       gridMin: gridMin === undefined ? undefined : `${gridMin}px`,
       canvas: {
         panel: canvas.of(c.id),
-        open: c.canvas?.open === true,
+        open: canvasOpen,
         side: canvasSide,
         width: canvasWidthFor(c, cell.width),
-        grip: canvasGrip(columns, canvasSide),
+        grip,
+        atCell: canvasOpen && grip === 'cell',
         // single 에서 `room` 은 터미널 영역(`.grid`)이 pane 의 최소 크기(`gridMin`)까지 더 줄 수 있는 폭이다. Canvas 폭을
         // 이보다 넓게 정해도 보이는 폭은 그대로라 끌개가 움직이지 않기 때문이다.
         room: gridMin !== undefined && measured ? Math.max(0, measured.width - gridMin) : undefined
@@ -1770,7 +1776,7 @@ void window.maru.restoreScreen().then((r) => {
               :canvas="cv.panel"
               :width="cv.width"
               :side="cv.side"
-              :grip="cv.grip"
+              :grip="cv.grip === 'cell' ? undefined : cv.grip"
               :resizing="resizing === c.key"
               @grip="(e) => resizeCanvas(e, c, cv.grip, cv.room)"
               @reset-width="resetCanvasWidth(c)"
@@ -1781,9 +1787,19 @@ void window.maru.restoreScreen().then((r) => {
           <div
             v-if="edge"
             class="cell-edge"
+            :class="{ inner: cv.atCell }"
+            :style="cv.atCell ? { left: width } : undefined"
             @mousedown.prevent
             @pointerdown="(e) => dragDivider(e, c, edge)"
             @dblclick="equalizeAt(c, edge)"
+          />
+          <div
+            v-if="edge && cv.atCell"
+            class="canvas-edge"
+            @mousedown.prevent
+            @pointerdown="(e) => resizeCanvas(e, c, 'cell', cv.room)"
+            @dblclick="resetCanvasWidth(c)"
+            @click="selectCell(c.key, false)"
           />
         </div>
         <div v-if="scrollHold" class="scroll-hold" :style="{ left: `${scrollHold - 1}px` }" />
@@ -2072,7 +2088,8 @@ void window.maru.restoreScreen().then((r) => {
 }
 
 /* columns 의 cell 오른쪽 끝. `.grid` 가 자르지 않게 `.panes` 에 둔다. */
-.cell-edge {
+.cell-edge,
+.canvas-edge {
   position: absolute;
   top: 0;
   bottom: 0;
@@ -2083,9 +2100,9 @@ void window.maru.restoreScreen().then((r) => {
   cursor: col-resize;
 }
 
-/* columns 의 오른쪽 끝은 `.cell-edge` 가 잡는다. Canvas 의 폭 잡이는 그 바로 안쪽에 둔다. */
-.columns .cell-body.canvas-right :deep(.grip.right) {
-  right: calc(var(--split-grab) / 2);
+.cell-edge.inner {
+  right: auto;
+  transform: translateX(-50%);
 }
 
 .scroll-hold {

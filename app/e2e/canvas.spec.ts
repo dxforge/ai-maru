@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { PANE_MIN } from '../src/shared/layout'
 import {
+  appRegionAt,
   canvasButton,
   canvasGrip,
   canvasPanel,
@@ -897,6 +898,69 @@ test('columns 에서 Canvas 는 문서를 보낸 cell 에만 붙어 카드를 �
       await left(again.locator('.panes.selected .grid'))
     )
   })
+})
+
+test('columns 에서 Canvas 가 오른쪽에 열린 cell 은 터미널과 Canvas 사이 경계가 터미널 폭을, cell 오른쪽 끝이 Canvas 폭을 바꾸고, Canvas 를 닫으면 cell 오른쪽 끝이 다시 터미널 폭을 바꾼다', async ({
+  launch,
+  dataDir
+}) => {
+  // pane 을 좁게 두어 cell 과 Canvas 가 화면 안에 들고 터미널을 넓힐 자리를 남긴다.
+  writeConfig(dataDir, '[layout]\ncolumn-cols = 30\n')
+  const launched = await launch()
+  const { app, page } = launched
+  await toggleView(launched, 'columns')
+  await openCanvas(launched)
+  const grid = page.locator('.panes.selected .grid')
+  const cellEnd = () => right(page.locator('.panes.selected .cell-body'))
+  const unit = (await cellSize(page)).width
+  // 잡이 요소를 찾지 않고 경계의 좌표를 끈다. 사용자는 요소가 아니라 경계의 자리를 잡으므로, 그 자리에 놓인 잡이가 무엇을 바꾸는지 재야 하기 때문이다.
+  const dragAt = async (x: number, dx: number) => {
+    const box = (await grid.boundingBox())!
+    const y = box.y + box.height / 2
+    expect(await appRegionAt(page, x, y)).not.toBe('drag')
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + dx, y, { steps: 4 })
+    await page.mouse.up()
+  }
+
+  await test.step('cell 오른쪽 끝을 끌면 Canvas 폭만 바뀐다', async () => {
+    const [g, w] = [await gridWidth(page), await canvasWidth(page)]
+    await dragAt(await cellEnd(), 60)
+    await expect.poll(() => canvasWidth(page)).toBe(w + 60)
+    expect(await gridWidth(page)).toBe(g)
+  })
+
+  await test.step('터미널과 Canvas 사이 경계를 끌면 터미널이 넓어지고 Canvas 는 같은 폭으로 밀린다', async () => {
+    const [g, w, end] = [await gridWidth(page), await canvasWidth(page), await cellEnd()]
+    await dragAt(await right(grid), unit * 5)
+    await expect.poll(() => gridWidth(page)).toBeCloseTo(g + unit * 5, 0)
+    expect(await canvasWidth(page)).toBe(w)
+    expect(await cellEnd()).toBeCloseTo(end + unit * 5, 0)
+  })
+
+  await test.step('Canvas 를 닫으면 cell 오른쪽 끝이 터미널 폭을 바꾼다', async () => {
+    await clickMenu(app, 'toggle-canvas')
+    await expect(panel(page)).toBeHidden()
+    await expect(page.locator('.panes.selected .canvas-edge')).toHaveCount(0)
+    const g = await gridWidth(page)
+    await dragAt(await cellEnd(), -unit * 3)
+    await expect.poll(() => gridWidth(page)).toBeCloseTo(g - unit * 3, 0)
+  })
+})
+
+test('columns 에서 다른 cell 의 오른쪽 끝 Canvas 잡이를 누르면 그 cell 을 고른다', async ({
+  launch
+}) => {
+  const launched = await launch()
+  const { page } = launched
+  await toggleView(launched, 'columns')
+  await openCanvas(launched)
+  await newCell(launched, 2)
+  const cells = page.locator('.terminals .panes')
+  await expect(cells.nth(1)).toHaveClass(/selected/)
+  await cells.nth(0).locator('.canvas-edge').click()
+  await expect(cells.nth(0)).toHaveClass(/selected/)
 })
 
 test('single 에서 cell 을 바꾸면 그 cell 의 Canvas 를 보이고 ⌥⌘B 는 고른 cell 의 Canvas 만 여닫으며, 끌개는 터미널을 pane 최소 폭 아래로 줄이지 않는다', async ({

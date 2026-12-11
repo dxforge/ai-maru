@@ -996,7 +996,7 @@ export function toast(page: Page): Locator {
 }
 
 export function canvasGrip(page: Page): Locator {
-  return canvasPanel(page).locator('.grip')
+  return page.locator('.panes.selected').locator('.canvas .grip, .canvas-edge')
 }
 
 /** Canvas 가 열리며 폭을 늘리는 transition 이 끝나 터미널 폭이 더 바뀌지 않을 때까지 기다린다. */

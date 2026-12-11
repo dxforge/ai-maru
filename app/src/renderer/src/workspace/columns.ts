@@ -61,11 +61,15 @@ export function canvasWidthOf(
 }
 
 /**
- * Canvas 의 폭 잡이가 Canvas 의 어느 끝에 있는가. columns 는 Canvas 의 오른쪽 끝을 끌어 카드 폭을 바꾼다. single 은 터미널
- * 영역과 맞닿은 끝을 끈다.
+ * Canvas 의 폭 잡이 자리. `left`·`right` 는 Canvas 의 그 끝 안쪽이고, `cell` 은 cell 의 오른쪽 끝이다. columns 는 Canvas 의
+ * 오른쪽 끝을 끌어 카드 폭을 바꾼다. Canvas 가 오른쪽에 붙으면 그 끝이 cell 의 오른쪽 끝이므로, cell 끝에는 이 잡이만 두고
+ * 터미널 경계(`.cell-edge`)는 터미널과 Canvas 사이로 옮긴다. columns 는 경계마다 잡이를 하나만 두고, 끌면 그 경계 바로 왼쪽
+ * 것을 넓힌다. pane 경계도 왼쪽 pane 을 넓히고 나머지를 미는(`pushCols`) 규칙이기 때문이다. single 은 터미널 영역과 맞닿은
+ * 끝을 끈다.
  */
-export function canvasGrip(columns: boolean, side: 'left' | 'right'): 'left' | 'right' {
-  return columns || side === 'left' ? 'right' : 'left'
+export function canvasGrip(columns: boolean, side: 'left' | 'right'): 'left' | 'right' | 'cell' {
+  if (columns) return side === 'right' ? 'cell' : 'right'
+  return side === 'left' ? 'right' : 'left'
 }
 
 /**
@@ -77,9 +81,9 @@ export function canvasGrip(columns: boolean, side: 'left' | 'right'): 'left' | '
 export function draggedCanvasWidth(
   from: number,
   dx: number,
-  grip: 'left' | 'right',
+  grip: 'left' | 'right' | 'cell',
   room: number | undefined
 ): number {
   const max = room === undefined ? Infinity : from + room
-  return clampCanvasWidth(Math.min(max, from + (grip === 'right' ? dx : -dx)))
+  return clampCanvasWidth(Math.min(max, from + (grip === 'left' ? -dx : dx)))
 }

@@ -148,8 +148,8 @@ describe('canvasWidthOf', () => {
 })
 
 describe('canvasGrip', () => {
-  it('columns 는 붙은 쪽과 상관없이 Canvas 의 오른쪽 끝을 끈다', () => {
-    expect(canvasGrip(true, 'right')).toBe('right')
+  it('columns 는 Canvas 의 오른쪽 끝을 끌고, 오른쪽에 붙으면 그 끝이 cell 의 오른쪽 끝이다', () => {
+    expect(canvasGrip(true, 'right')).toBe('cell')
     expect(canvasGrip(true, 'left')).toBe('right')
   })
 
@@ -160,9 +160,11 @@ describe('canvasGrip', () => {
 })
 
 describe('draggedCanvasWidth', () => {
-  it('잡이가 오른쪽 끝이면 오른쪽으로, 왼쪽 끝이면 왼쪽으로 끌 때 넓어진다', () => {
+  it('잡이가 오른쪽 끝(cell 끝 포함)이면 오른쪽으로, 왼쪽 끝이면 왼쪽으로 끌 때 넓어진다', () => {
     expect(draggedCanvasWidth(400, 50, 'right', undefined)).toBe(450)
     expect(draggedCanvasWidth(400, -50, 'right', undefined)).toBe(350)
+    expect(draggedCanvasWidth(400, 50, 'cell', undefined)).toBe(450)
+    expect(draggedCanvasWidth(400, -50, 'cell', undefined)).toBe(350)
     expect(draggedCanvasWidth(400, -50, 'left', undefined)).toBe(450)
     expect(draggedCanvasWidth(400, 50, 'left', undefined)).toBe(350)
   })
