@@ -1087,3 +1087,15 @@ export function appRegionsAt(page: Page, points: { x: number; y: number }[]): Pr
     })
   }, points)
 }
+
+export function gapAfterLastCell(page: Page): Promise<number> {
+  return page.locator('.terminals').evaluate((el) => {
+    const end =
+      el.getBoundingClientRect().left +
+      el.clientLeft +
+      el.clientWidth -
+      parseFloat(getComputedStyle(el).paddingRight)
+    const panes = [...el.querySelectorAll(':scope > .panes')]
+    return end - Math.max(...panes.map((p) => p.getBoundingClientRect().right))
+  })
+}

@@ -1208,6 +1208,44 @@ let holdFrame = 0
 // 을 보이려고 스크롤할 때 누른 Canvas 가 화면 밖으로 밀리기 때문이다.
 let stayScroll = false
 
+// columns 에서 끝까지 스크롤한 채 cell 이나 Canvas 가 좁아지거나 cell 이 닫히면, 스크롤을 내용의 끝까지 당긴다.
+// `attachOverlayScroll` 이 터미널 영역 안에 그린 스크롤바는 스크롤한 만큼 옮겨 가므로 스크롤 폭을 지금 자리에 붙잡는다.
+// 그래서 브라우저가 스크롤을 당기지 않아 맨 끝 cell 오른쪽에 빈 자리가 남는다.
+function fitScroll(): void {
+  const area = terminalsArea.value
+  if (!area || viewMode.value !== 'columns') return
+  const origin = area.getBoundingClientRect().left + area.clientLeft - area.scrollLeft
+  const pad = parseFloat(getComputedStyle(area).paddingRight)
+  let end = scrollHold.value
+  for (const el of area.querySelectorAll(':scope > .panes'))
+    end = Math.max(end, el.getBoundingClientRect().right - origin + pad)
+  const max = Math.max(0, end - area.clientWidth)
+  if (area.scrollLeft > max) area.scrollLeft = max
+}
+const panesObserver = new ResizeObserver(fitScroll)
+const panesEls = new Map<number, Element>()
+function observePanes(key: number, el: unknown): void {
+  const old = panesEls.get(key)
+  if (old === el) return
+  if (old) panesObserver.unobserve(old)
+  if (el instanceof Element) {
+    panesEls.set(key, el)
+    panesObserver.observe(el)
+  } else {
+    panesEls.delete(key)
+    void nextTick(fitScroll)
+  }
+}
+onBeforeUnmount(() => panesObserver.disconnect())
+// 끄는 동안 붙잡아 둔 스크롤 폭을 놓을 때도 내용 폭이 줄 수 있다.
+watch(
+  scrollHold,
+  (hold) => {
+    if (!hold) fitScroll()
+  },
+  { flush: 'post' }
+)
+
 // cell 이 화면보다 넓을 수 있어, cell 이 아니라 포커스된 pane 이 보이게 한다.
 function revealFocused(smooth: boolean): void {
   cancelAnimationFrame(holdFrame)
@@ -1649,6 +1687,7 @@ void window.maru.restoreScreen().then((r) => {
             edge
           } in views"
           :key="c.key"
+          :ref="(el) => observePanes(c.key, el)"
           class="panes"
           :data-cell="c.id"
           :class="{ selected, empty }"

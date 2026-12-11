@@ -14,6 +14,7 @@ import {
   clickMenu,
   dragCanvas,
   expect,
+  gapAfterLastCell,
   grabHandle,
   newCell,
   openCanvas,
@@ -1132,4 +1133,31 @@ test('columns 에서 Canvas 가 열린 맨 끝 cell 도 터미널 경계를 영�
     await right(area)
   )
   await page.mouse.up()
+})
+
+test('고전 스크롤바 설정의 columns 에서 끝까지 스크롤한 채 맨 끝 cell 의 Canvas 를 넓혔다가 끌개를 두 번 눌러 되돌리거나 Canvas 를 닫아도, 맨 끝 cell 오른쪽에 빈 자리가 남지 않는다', async ({
+  launch
+}) => {
+  const launched = await launch({}, undefined, CLASSIC_SCROLLBARS)
+  const { app, page } = launched
+  await toggleView(launched, 'columns')
+  await newCell(launched, 2)
+  await openCanvas(launched)
+  await scrollToEnd(page)
+  const before = await canvasWidth(page)
+
+  await holdPastArea(page, canvasGrip(page))
+  await expect.poll(() => canvasWidth(page)).toBeGreaterThan(before + 300)
+  await page.mouse.up()
+  await canvasGrip(page).dblclick()
+  await expect.poll(() => canvasWidth(page)).toBe(before)
+  await canvasSettled(page)
+  expect(await settled(() => gapAfterLastCell(page))).toBeLessThanOrEqual(1)
+
+  await holdPastArea(page, canvasGrip(page))
+  await expect.poll(() => canvasWidth(page)).toBeGreaterThan(before + 300)
+  await page.mouse.up()
+  await clickMenu(app, 'toggle-canvas')
+  await expect(panel(page)).toBeHidden()
+  expect(await settled(() => gapAfterLastCell(page))).toBeLessThanOrEqual(1)
 })
