@@ -996,7 +996,7 @@ export function toast(page: Page): Locator {
 }
 
 export function canvasGrip(page: Page): Locator {
-  return page.locator('.panes.selected').locator('.canvas .grip, .canvas-edge')
+  return page.locator('.panes.selected').locator('.canvas .grip, .cell-canvas-edge')
 }
 
 /** Canvas 가 열리며 폭을 늘리는 transition 이 끝나 터미널 폭이 더 바뀌지 않을 때까지 기다린다. */
@@ -1032,6 +1032,32 @@ export async function grabHandle(
 async function dragHandle(page: Page, handle: Locator, dx: number, grab: Grab = {}): Promise<void> {
   await grabHandle(page, handle, dx, grab)
   await page.mouse.up({ button: grab.button ?? 'left' })
+}
+
+/** 창 오른쪽의 Canvas. cell 에 붙은 Canvas 는 `canvasPanel` 이다. */
+export function windowCanvas(page: Page): Locator {
+  return page.locator('.canvas.window')
+}
+
+export function windowCanvasResizer(page: Page): Locator {
+  return page.locator('.resizer.canvas-edge')
+}
+
+export async function windowCanvasWidth(page: Page): Promise<number> {
+  return (await windowCanvas(page).boundingBox())!.width
+}
+
+export async function openWindowCanvas({ app, page }: Launched): Promise<void> {
+  await clickMenu(app, 'toggle-canvas')
+  await expect(windowCanvas(page)).toBeVisible()
+  await expect.poll(() => windowCanvas(page).evaluate((el) => el.getAnimations().length)).toBe(0)
+}
+
+export async function dragWindowCanvas(page: Page, dx: number): Promise<number> {
+  const width = (await windowCanvasWidth(page)) - dx
+  await dragHandle(page, windowCanvasResizer(page), dx)
+  await expect.poll(() => windowCanvasWidth(page)).toBe(width)
+  return width
 }
 
 export async function dragCanvas(page: Page, dx: number): Promise<number> {

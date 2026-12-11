@@ -18,6 +18,7 @@ import {
   openCells,
   viewKey,
   type Canvas,
+  type CanvasPanel,
   type CellCanvas,
   type CellChoice,
   type OpenCell
@@ -449,9 +450,9 @@ const A = named('c-a', 'ws', 'app', 'main')
 const B = named('c-b', 'ws', 'core')
 const C = named('c-c', 'other', 'docs')
 
-const flat = (c: CellCanvas): CellChoice[] => c.choices.value.flatMap((g) => g.cells)
+const flat = (c: CanvasPanel): CellChoice[] => c.choices.value.flatMap((g) => g.cells)
 
-const shownIds = (c: CellCanvas): string[] => c.shown.value.map((d) => d.id)
+const shownIds = (c: CanvasPanel): string[] => c.shown.value.map((d) => d.id)
 
 describe('cell 별 Canvas', () => {
   it('문서에 보낸 pty 와 cell 을 붙이고, 소속이 없으면 붙이지 않는다', () => {
@@ -917,6 +918,101 @@ describe('cell 별 Canvas', () => {
     a.hold(false)
     c.put(owned('b', 'c-b'))
     expect(b.held.value).toBe(1)
+  })
+})
+
+describe('창 Canvas', () => {
+  it('처음 보기는 Current cell 이라 선택된 cell 을 따라가고, 선택된 cell 이 없으면 아무 문서도 없다', () => {
+    const c = createCanvas()
+    c.sync([A, B])
+    c.put(owned('a', 'c-a'))
+    c.put(owned('b', 'c-b'))
+    c.put(owned('n'))
+    const w = c.window
+    expect(w.view.value).toBe('current')
+    expect(w.viewCell.value).toBeUndefined()
+    expect(shownIds(w)).toEqual([])
+    c.sync([A, B], 'c-a')
+    expect([w.viewCell.value, w.self.value]).toEqual(['c-a', false])
+    expect(shownIds(w)).toEqual(['a'])
+    c.sync([A, B], 'c-b')
+    expect(shownIds(w)).toEqual(['b'])
+  })
+
+  it('문서가 와도 창 Canvas 는 열리지 않고 cell Canvas 만 열리며, 손으로 연 창 Canvas 는 보기에 드는 문서를 보인다', () => {
+    const c = createCanvas()
+    c.sync([A, B], 'c-a')
+    const w = c.window
+    w.choose('all')
+    c.put(owned('a', 'c-a'))
+    expect([w.open.value, c.of('c-a').open.value]).toEqual([false, true])
+    w.toggle()
+    c.put(owned('n'))
+    expect(w.open.value).toBe(true)
+    expect(shownIds(w)).toEqual(['n', 'a'])
+    w.close()
+    expect(w.open.value).toBe(false)
+  })
+
+  it('보기는 cell Canvas 와 따로이고, 고를 cell 목록에 열린 cell 을 모두 넣는다', () => {
+    const c = createCanvas()
+    c.sync([A, B], 'c-a')
+    c.window.choose({ cell: 'c-b' })
+    expect(c.of('c-a').view.value).toEqual({ cell: 'c-a' })
+    expect(c.of('c-b').view.value).toEqual({ cell: 'c-b' })
+    expect(flat(c.window).map((x) => x.id)).toEqual(['c-a', 'c-b'])
+    c.put(owned('b', 'c-b'))
+    c.sync([A, B], 'c-a')
+    expect(shownIds(c.window)).toEqual(['b'])
+  })
+
+  it('Current workspace 보기는 선택된 cell 의 workspace 를 따라가고, 선택된 cell 이 없으면 아무 문서도 없다', () => {
+    const c = createCanvas()
+    c.sync([A, B, C], 'c-a')
+    c.put(owned('a', 'c-a'))
+    c.put(owned('b', 'c-b'))
+    c.put(owned('x', 'c-c'))
+    const w = c.window
+    w.choose('workspace')
+    expect(shownIds(w)).toEqual(['b', 'a'])
+    c.sync([A, B, C], 'c-c')
+    expect(shownIds(w)).toEqual(['x'])
+    c.sync([A, B, C])
+    expect(w.viewWorkspace.value).toBeUndefined()
+    expect(shownIds(w)).toEqual([])
+  })
+
+  it('붙잡은 동안 보기에 드는 문서는 쌓고, 놓거나 닫으면 넣으며, cell Canvas 를 붙잡으면 앞 것을 놓는다', () => {
+    const c = createCanvas()
+    c.sync([A, B], 'c-a')
+    const w = c.window
+    w.toggle()
+    w.hold(true)
+    c.put(owned('a', 'c-a'))
+    c.put(owned('b', 'c-b'))
+    expect(w.held.value).toBe(1)
+    expect(c.docs.value.map((d) => d.id)).toEqual(['b'])
+    w.hold(false)
+    expect(c.docs.value.map((d) => d.id)).toEqual(['a', 'b'])
+    w.hold(true)
+    c.put(owned('a2', 'c-a'))
+    w.close()
+    expect(c.docs.value.map((d) => d.id)).toEqual(['a2', 'a', 'b'])
+    w.toggle()
+    w.hold(true)
+    c.put(owned('a3', 'c-a'))
+    c.of('c-b').hold(true)
+    expect([w.held.value, c.of('c-b').held.value]).toEqual([0, 0])
+    expect(c.docs.value[0].id).toBe('a3')
+  })
+
+  it('닫힌 창 Canvas 는 붙잡지 않는다', () => {
+    const c = createCanvas()
+    c.sync([A], 'c-a')
+    c.window.hold(true)
+    c.put(owned('a', 'c-a'))
+    expect(c.window.held.value).toBe(0)
+    expect(c.docs.value.map((d) => d.id)).toEqual(['a'])
   })
 })
 

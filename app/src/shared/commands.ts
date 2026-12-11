@@ -31,6 +31,7 @@ export type CommandId =
   | 'go-to-pane'
   | 'toggle-sidebar'
   | 'toggle-canvas'
+  | 'toggle-cell-canvas'
   | 'move-canvas-left'
   | 'move-canvas-right'
   | 'toggle-view-mode'
@@ -99,6 +100,7 @@ export const commands: readonly Command[] = [
   { id: 'go-to-pane', title: 'Go to Pane or Favorite…', group: 'Go to', menu: 'view' },
   { id: 'toggle-sidebar', title: 'Toggle Sidebar', group: 'View', menu: 'view' },
   { id: 'toggle-canvas', title: 'Toggle Canvas', group: 'View', menu: 'view' },
+  { id: 'toggle-cell-canvas', title: 'Toggle Cell Canvas', group: 'View', menu: 'view' },
   { id: 'move-canvas-left', title: 'Move Canvas Left', group: 'View', menu: 'view' },
   { id: 'move-canvas-right', title: 'Move Canvas Right', group: 'View', menu: 'view' },
   { id: 'toggle-view-mode', title: 'Toggle View Mode', group: 'View', menu: 'view' },

@@ -44,6 +44,7 @@ describe('filterCommands', () => {
       'Go to Pane or Favorite…',
       'Toggle Sidebar',
       'Toggle Canvas',
+      'Toggle Cell Canvas',
       'Move Canvas Left',
       'Move Canvas Right',
       'Toggle View Mode',
@@ -62,7 +63,12 @@ describe('filterCommands', () => {
   })
 
   it('단어가 이름에 모두 들어 있는 명령만 남기고 대소문자를 가리지 않는다', () => {
-    expect(titles('CANV')).toEqual(['Toggle Canvas', 'Move Canvas Left', 'Move Canvas Right'])
+    expect(titles('CANV')).toEqual([
+      'Toggle Canvas',
+      'Toggle Cell Canvas',
+      'Move Canvas Left',
+      'Move Canvas Right'
+    ])
     expect(titles('canvas left')).toEqual(['Move Canvas Left'])
     expect(titles('view')).toEqual(['Toggle View Mode'])
     expect(titles('space new')).toEqual(['New Workspace', 'Launch in New Workspace…'])
@@ -143,6 +149,7 @@ describe('menuSections', () => {
       [
         'toggle-sidebar',
         'toggle-canvas',
+        'toggle-cell-canvas',
         'move-canvas-left',
         'move-canvas-right',
         'toggle-view-mode'

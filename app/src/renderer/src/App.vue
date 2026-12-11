@@ -16,7 +16,7 @@ import { PANE_MAX_COLS, PANE_MIN } from '../../shared/layout'
 import { cellLabel, windowTitle, workspaceName } from '../../shared/names'
 import type { JobView } from '../../shared/job'
 import type { PaneReply, PaneTarget } from '../../shared/pane'
-import { clampSidebarWidth, type ScreenState } from '../../shared/screen'
+import { clampCanvasWidth, clampSidebarWidth, type ScreenState } from '../../shared/screen'
 import { chords, commandKeys, matchesKeys, secondaryCommand } from '../../shared/shortcuts'
 import { isLight, uiColors, xtermTheme } from '../../shared/theme'
 import { putAndCheck } from './canvas/blockCheck'
@@ -144,7 +144,7 @@ const barPanels = computed((): Panel[] => [
     id: 'canvas',
     title: 'Canvas',
     icon: FileText,
-    open: selectedCanvas.value?.open.value ?? false,
+    open: canvas.window.open.value,
     command: 'toggle-canvas'
   }
 ])
@@ -158,7 +158,11 @@ syncPtyStates((pty, entry) => {
 
 const home = window.maru.home
 const shell = window.maru.shell
-watch(() => openCells(workspaces.list.value, home), canvas.sync, { immediate: true })
+watch(
+  () => [openCells(workspaces.list.value, home), workspaces.selected()?.id] as const,
+  ([cells, current]) => canvas.sync(cells, current),
+  { immediate: true }
+)
 
 const jobs = shallowRef<JobView[]>([])
 syncJobs((list) => (jobs.value = list), window.maru)
@@ -578,8 +582,8 @@ const toastWidth = computed(
 )
 // 신호등 버튼 묶음 폭에 양옆 12px 씩을 더한 폭이다.
 const RAIL_WIDTH = 85
-// 끌고 있는 경계다. 사이드바면 'side', cell 에 붙은 Canvas 면 그 cell 의 key 다.
-const resizing = ref<'side' | number | null>(null)
+// 끌고 있는 경계다. 사이드바면 'side', 창 Canvas 면 'canvas', cell 에 붙은 Canvas 면 그 cell 의 key 다.
+const resizing = ref<'side' | 'canvas' | number | null>(null)
 const side = useTemplateRef<HTMLElement>('side')
 
 // columns 보기에서 끝까지 스크롤한 채 pane 이나 Canvas 를 좁히면 내용 폭이 줄어 브라우저가 스크롤을 당긴다. 그만큼 cell 이
@@ -636,18 +640,22 @@ function followEdge(
 }
 
 // 드래그하는 도중 패널을 닫으면 `.resizer` 가 DOM 에서 빠져 `pointerup` 을 받지 못하므로, window 에서 받는다.
-function drag(e: PointerEvent, panel: 'side' | Cell, move: (x: number) => void): void {
+function drag(e: PointerEvent, panel: 'side' | 'canvas' | Cell, move: (x: number) => void): void {
   if (e.button !== 0) return
-  resizing.value = panel === 'side' ? panel : panel.key
+  const inCell = typeof panel === 'object'
+  resizing.value = inCell ? panel.key : panel
   const area = terminalsArea.value
-  if (panel !== 'side' && viewMode.value === 'columns' && area) scrollHold.value = area.scrollWidth
+  if (inCell && viewMode.value === 'columns' && area) scrollHold.value = area.scrollWidth
   // 패널이 닫힌 뒤에도 포인터를 따라 폭을 바꾸면, 보이지 않는 폭이 바뀌어 저장된다.
   const open = (): boolean =>
-    panel === 'side' ? sidebarOpen.value : canvas.of(panel.id).open.value
-  const follow =
-    panel === 'side'
-      ? undefined
-      : followEdge(e.currentTarget as Element, e.clientX, 1, (x) => (open() ? move(x) : end()))
+    inCell
+      ? canvas.of(panel.id).open.value
+      : panel === 'side'
+        ? sidebarOpen.value
+        : canvas.window.open.value
+  const follow = inCell
+    ? followEdge(e.currentTarget as Element, e.clientX, 1, (x) => (open() ? move(x) : end()))
+    : undefined
   const step = (m: PointerEvent): void => {
     if (!open()) return end()
     follow?.move(m.clientX)
@@ -668,7 +676,19 @@ function resizeSidebar(e: PointerEvent): void {
   drag(e, 'side', (x) => (sidebarWidth.value = clampSidebarWidth(from + x)))
 }
 
-const legacyCanvasWidth = prefs.canvas?.width
+const canvasWidth = ref(prefs.canvas?.width)
+const canvasPanel = useTemplateRef<InstanceType<typeof CanvasPanel>>('canvasPanel')
+
+function resizeWindowCanvas(e: PointerEvent): void {
+  const box = canvasPanel.value!.panel!.getBoundingClientRect()
+  const from = box.width + e.clientX
+  // 정한 폭(`canvasWidth`)이 보이는 폭보다 커지지 않게, 터미널 영역의 폭이 0 이 되는 데서 멈춘다.
+  const max = box.width + terminalsArea.value!.getBoundingClientRect().width
+  drag(e, 'canvas', (x) => (canvasWidth.value = Math.min(max, clampCanvasWidth(from - x))))
+}
+
+// 폭을 정한 적 없는 cell Canvas 의 폭이다. 시작할 때 읽은 창 Canvas 의 폭이라, 창 Canvas 를 끌어도 cell Canvas 는 바뀌지 않는다.
+const startCanvasWidth = prefs.canvas?.width
 
 function resetCanvasWidth(c: Cell): void {
   equalizing = c.key
@@ -738,7 +758,7 @@ const gridKeys = new WeakMap<Element, number>()
 // 사이드바·Canvas 폭이 transition 으로 바뀌는 동안 pane 크기를 다시 재면 터미널이 프레임마다 맞춰져 PTY 크기가
 // 여러 번 바뀐다. 그동안은 재지 않고, 끝난 뒤 다시 잰다.
 const panels = (): Element[] => [
-  ...(side.value ? [side.value] : []),
+  ...[side.value, canvasPanel.value?.panel].filter((el) => !!el),
   ...(terminalsArea.value?.querySelectorAll('aside.canvas') ?? [])
 ]
 // `transitionrun` 은 transition 이 생긴 다음 프레임에 온다. 그래서 그것으로 움직임을 알면, 그 전 프레임의 크기로 터미널을
@@ -932,12 +952,7 @@ function boxesOf(c: Cell, layout: Layout): Map<number, Box> | undefined {
 }
 
 function canvasWidthFor(c: Cell, cellWidth: number): number {
-  return canvasWidthOf(
-    c.canvas?.width,
-    legacyCanvasWidth,
-    config.layout.value.columnCols,
-    cellWidth
-  )
+  return canvasWidthOf(c.canvas?.width, startCanvasWidth, config.layout.value.columnCols, cellWidth)
 }
 
 function visibleCols(cellWidth: number): number {
@@ -1500,7 +1515,8 @@ const handlers: Record<CommandId, () => void> = {
     // 닫힌다.
     if (menuFor.value !== null) void focusSelected()
   },
-  'toggle-canvas': () => selectedCanvas.value?.toggle(),
+  'toggle-canvas': canvas.window.toggle,
+  'toggle-cell-canvas': () => selectedCanvas.value?.toggle(),
   'move-canvas-left': () => moveCanvas('left'),
   'move-canvas-right': () => moveCanvas('right'),
   'toggle-view-mode': () => {
@@ -1597,7 +1613,7 @@ function screen(): ScreenState {
     ...workspaces.snapshot(),
     sidebar: { open: sidebarOpen.value, width: sidebarWidth.value, folded: openFolded() },
     viewMode: viewMode.value,
-    ...(legacyCanvasWidth === undefined ? {} : { canvas: { width: legacyCanvasWidth } })
+    ...(canvasWidth.value === undefined ? {} : { canvas: { width: canvasWidth.value } })
   }
 }
 
@@ -1795,7 +1811,7 @@ void window.maru.restoreScreen().then((r) => {
           />
           <div
             v-if="edge && cv.atCell"
-            class="canvas-edge"
+            class="cell-canvas-edge"
             @mousedown.prevent
             @pointerdown="(e) => resizeCanvas(e, c, 'cell', cv.room)"
             @dblclick="resetCanvasWidth(c)"
@@ -1805,6 +1821,18 @@ void window.maru.restoreScreen().then((r) => {
         <div v-if="scrollHold" class="scroll-hold" :style="{ left: `${scrollHold - 1}px` }" />
       </div>
     </div>
+    <div
+      v-if="canvas.window.open.value"
+      class="resizer canvas-edge"
+      @mousedown.prevent
+      @pointerdown="resizeWindowCanvas"
+    />
+    <CanvasPanel
+      ref="canvasPanel"
+      :canvas="canvas.window"
+      :width="canvasWidth"
+      :resizing="resizing === 'canvas'"
+    />
     <PanelBar :panels="barPanels" @run="runCommand" />
     <ToastStack
       :toasts="toasts.list.value"
@@ -1879,17 +1907,22 @@ void window.maru.restoreScreen().then((r) => {
   transition: none;
 }
 
-/* `.resizer` 는 터미널 영역 옆 여백과 사이드바 쪽에만 겹친다. 카드에 걸치면 맨 끝 터미널의 스크롤바를 가린다. */
+/* `.resizer` 는 터미널 영역 옆 여백과 패널 쪽에만 겹친다. 카드에 걸치면 맨 끝 터미널의 스크롤바를 가린다. */
 .resizer {
   -webkit-app-region: no-drag;
   flex: none;
+  /* Canvas 쪽 경계는 DOM 에서 뒤에 오는 Canvas 보다 위에 그려야 포인터 이벤트를 받는다. */
   z-index: 2;
   width: var(--resizer-width);
   margin: 0 calc(-1 * var(--resizer-in-gap)) 0 calc(var(--resizer-in-gap) - var(--resizer-width));
   cursor: col-resize;
 }
 
-/* 사이드바·panel bar 맨 위 줄의 아래 선을 여백에도 그어, 두 패널이 터미널 영역 밑으로 이어져 보이게 한다. */
+.resizer.canvas-edge {
+  margin: 0 calc(var(--resizer-in-gap) - var(--resizer-width)) 0 calc(-1 * var(--resizer-in-gap));
+}
+
+/* 사이드바·Canvas·panel bar 맨 위 줄의 아래 선을 여백에도 그어, 세 패널이 터미널 영역 밑으로 이어져 보이게 한다. */
 .main {
   position: relative;
   flex: 1;
@@ -2089,7 +2122,7 @@ void window.maru.restoreScreen().then((r) => {
 
 /* columns 의 cell 오른쪽 끝. `.grid` 가 자르지 않게 `.panes` 에 둔다. */
 .cell-edge,
-.canvas-edge {
+.cell-canvas-edge {
   position: absolute;
   top: 0;
   bottom: 0;

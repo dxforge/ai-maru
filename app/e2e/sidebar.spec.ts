@@ -30,6 +30,7 @@ import {
   END_EVERYTHING,
   newCell,
   openCanvas,
+  openWindowCanvas,
   sockets,
   stubDialog,
   workspaceHeads,
@@ -251,6 +252,8 @@ test('고전 스크롤바 설정에서도 cell 의 별은 눌리고, 사이드�
     await expectSidebarRegions(page, false, 'gap')
     await expectMainGapRegions(page)
     await openCanvas(launched)
+    await expectMainGapRegions(page)
+    await openWindowCanvas(launched)
     await expectMainGapRegions(page)
   })
 })
@@ -973,6 +976,7 @@ const outsideSpots = async (page: Page) => {
   return [
     { x: list.x + list.width / 2, y: list.y + list.height - 8 },
     await center(page.locator('.sidebar .titlebar')),
+    await center(page.locator('.canvas.window .title-row')),
     await center(page.locator('.panel-bar .titlebar')),
     await center(page.locator('.main-top'))
   ]
@@ -986,6 +990,7 @@ test('workspace 메뉴는 바깥 어디를 눌러도 닫히며 누른 자리의 
   await run(page, 'echo a-$((1+1))', 'a-2')
   await newWorkspace(launched, 2)
   await newCell(launched, 3)
+  await openWindowCanvas(launched)
   await expect(cellGroups(page).nth(2)).toHaveClass(/selected/)
 
   await openWorkspaceMenu(page, 0)

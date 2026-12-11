@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
-import { viewKey, type CanvasView, type CellCanvas } from '../canvas/store'
+import { viewKey, type CanvasPanel, type CanvasView } from '../canvas/store'
 import { Check } from '@lucide/vue'
 import CellName from './CellName.vue'
 import FoldChevron from './FoldChevron.vue'
 
-const { canvas } = defineProps<{ canvas: CellCanvas }>()
+const { canvas } = defineProps<{ canvas: CanvasPanel }>()
 
 const root = useTemplateRef<HTMLElement>('root')
 const opened = ref(false)
@@ -13,7 +13,9 @@ const opened = ref(false)
 const checked = (v: CanvasView): boolean => viewKey(v) === viewKey(canvas.view.value)
 
 const fixed = computed((): { key: string; view: CanvasView; text: string }[] => [
-  { key: 'self', view: { cell: canvas.cell }, text: 'This cell' },
+  canvas.cell === undefined
+    ? { key: 'current', view: 'current', text: 'Current cell' }
+    : { key: 'self', view: { cell: canvas.cell }, text: 'This cell' },
   { key: 'workspace', view: 'workspace', text: 'Current workspace' },
   { key: 'all', view: 'all', text: 'All documents' }
 ])
@@ -60,6 +62,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', closeOutside, 
           >closed</span
         ></template
       >
+      <span v-else class="label">Current cell</span>
       <FoldChevron class="chev" :open="true" />
     </button>
     <div v-if="opened" v-overlay-scroll="'y'" class="menu popup-menu" role="menu">

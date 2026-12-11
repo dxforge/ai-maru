@@ -96,8 +96,8 @@ export type ScreenState = {
   sidebar: { open: boolean; width: number; folded: string[] }
   viewMode: 'single' | 'columns'
   /**
-   * 창 하나에 Canvas 하나이던 빌드가 끌어 정한 폭이다. 지금은 Canvas 폭을 정한 적 없는 cell 의 처음 폭으로만 읽고,
-   * 받은 그대로 다시 쓴다.
+   * 창 오른쪽 Canvas 의 폭이다. 끌어 바꾼 적이 없으면 없다. 그동안은 창 폭에 비례하는 기본 폭을 쓴다. Canvas 폭을 정한 적
+   * 없는 cell 의 처음 폭으로도 읽는다.
    */
   canvas?: { width: number }
 }

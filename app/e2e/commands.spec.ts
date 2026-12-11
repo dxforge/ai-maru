@@ -80,7 +80,7 @@ test('명령은 File·View 메뉴 맨 위에 단축키와 함께 팔레트의 �
     ['launch-split-right', 'Launch Split Right…', null],
     ['launch-split-down', 'Launch Split Down…', null]
   ])
-  expect(menus.view.slice(0, 33)).toEqual([
+  expect(menus.view.slice(0, 34)).toEqual([
     ['next-cell', 'Next Cell', 'Shift+Command+]'],
     ['previous-cell', 'Previous Cell', 'Shift+Command+['],
     ['widen-cell', 'Widen Cell', 'Shift+Command+.'],
@@ -105,6 +105,7 @@ test('명령은 File·View 메뉴 맨 위에 단축키와 함께 팔레트의 �
     ['-', '', null],
     ['toggle-sidebar', 'Toggle Sidebar', 'Command+B'],
     ['toggle-canvas', 'Toggle Canvas', 'Alt+Command+B'],
+    ['toggle-cell-canvas', 'Toggle Cell Canvas', null],
     ['move-canvas-left', 'Move Canvas Left', null],
     ['move-canvas-right', 'Move Canvas Right', null],
     ['toggle-view-mode', 'Toggle View Mode', 'Command+\\'],
@@ -377,7 +378,7 @@ test('팔레트가 아래일 때도 목록은 묶음 제목 아래에 위에서 
 }) => {
   const launched = await launch()
   const { page } = launched
-  const canvas = page.locator('aside.canvas')
+  const canvas = page.locator('.canvas.window')
   await expect(canvas).toBeHidden()
 
   await openPalette(launched)
@@ -386,6 +387,7 @@ test('팔레트가 아래일 때도 목록은 묶음 제목 아래에 위에서 
     'Toggle Favorite⌃⌘T',
     'Toggle Sidebar⌘B',
     'Toggle Canvas⌥⌘B',
+    'Toggle Cell Canvas',
     'Toggle View Mode⌘\\'
   ])
   const heads = palette(page).locator('.head')
@@ -394,8 +396,8 @@ test('팔레트가 아래일 때도 목록은 묶음 제목 아래에 위에서 
     .locator('.head, .item')
     .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().y))
   expect(ys).toEqual([...ys].sort((a, b) => a - b))
-  expect(ys).toHaveLength(6)
-  for (const i of [1, 2, 3, 0, 1, 2]) {
+  expect(ys).toHaveLength(7)
+  for (const i of [1, 2, 3, 4, 0, 1, 2]) {
     await page.keyboard.press('ArrowDown')
     await expect(items(page).nth(i)).toHaveClass(/selected/)
   }
@@ -406,7 +408,7 @@ test('팔레트가 아래일 때도 목록은 묶음 제목 아래에 위에서 
 
   await openPalette(launched)
   await page.keyboard.type('toggle')
-  for (const i of [3, 2]) {
+  for (const i of [4, 3, 2]) {
     await page.keyboard.press('ArrowUp')
     await expect(items(page).nth(i)).toHaveClass(/selected/)
   }
@@ -420,7 +422,7 @@ test('항목을 누르거나, 마우스를 올린 항목에서 Enter 를 누르�
 }) => {
   const launched = await launch()
   const { app, page } = launched
-  const canvas = page.locator('aside.canvas')
+  const canvas = page.locator('.canvas.window')
 
   await test.step('항목을 누르거나, 마우스를 올린 항목에서 Enter 를 누르면 그 명령을 실행한다', async () => {
     await openPalette(launched)

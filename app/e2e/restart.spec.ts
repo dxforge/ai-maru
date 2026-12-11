@@ -16,8 +16,10 @@ import {
   newCell,
   newWorkspace,
   dragCanvas,
+  dragWindowCanvas,
   holdDialogs,
   openCanvas,
+  openWindowCanvas,
   openPalette,
   paneHeader,
   paneRows,
@@ -38,6 +40,8 @@ import {
   test,
   toast,
   keepWorkspace,
+  windowCanvas,
+  windowCanvasWidth,
   toggleView,
   typesInto,
   cellGroups,
@@ -84,6 +88,8 @@ test('재시작 뒤 배치·포커스·선택·사이드바·보기 모드와 �
   await expect(page.locator('.sidebar')).toHaveClass(/collapsed/)
   await openCanvas(first)
   const width = await dragCanvas(page, -70)
+  await openWindowCanvas(first)
+  const windowWidth = await dragWindowCanvas(page, -40)
 
   await restartWith(app)
   const restarted = await launch()
@@ -96,9 +102,13 @@ test('재시작 뒤 배치·포커스·선택·사이드바·보기 모드와 �
   await expect(panes(again)).toHaveCount(2)
   await expect(panes(again).nth(1).locator('.terminal-view')).toHaveClass(/active/)
   await run(again, 'echo $MARK', 'kept-2')
-  await test.step('Canvas 는 재시작 전에 끌어 정한 폭으로 열린다', async () => {
+  await test.step('cell Canvas 와 창 Canvas 는 재시작 전에 따로 끌어 정한 폭으로 열린다', async () => {
+    await expect(windowCanvas(again)).toBeHidden()
     await openCanvas(restarted)
     await expect.poll(() => canvasWidth(again)).toBe(width)
+    await openWindowCanvas(restarted)
+    expect(await windowCanvasWidth(again)).toBe(windowWidth)
+    expect(await canvasWidth(again)).toBe(width)
   })
 })
 

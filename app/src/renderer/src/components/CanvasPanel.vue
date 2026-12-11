@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ChevronsDownUp, ChevronsUpDown, EllipsisVertical } from '@lucide/vue'
+import { ChevronsDownUp, ChevronsUpDown, EllipsisVertical, X } from '@lucide/vue'
 import { ref, useTemplateRef, watch } from 'vue'
-import { clockTime, type CellCanvas } from '../canvas/store'
+import { clockTime, type CanvasPanel } from '../canvas/store'
 import CanvasDoc from './CanvasDoc.vue'
 import CanvasMenu from './CanvasMenu.vue'
 import CanvasViewMenu from './CanvasViewMenu.vue'
@@ -9,14 +9,24 @@ import CardStream from './CardStream.vue'
 import CellName from './CellName.vue'
 import DocActions from './DocActions.vue'
 
-const { canvas, width, side, grip, resizing } = defineProps<{
-  canvas: CellCanvas
-  width: number
-  side: 'left' | 'right'
+const {
+  canvas,
+  width,
+  side = 'right',
+  grip = undefined,
+  resizing
+} = defineProps<{
+  canvas: CanvasPanel
+  /** 창 Canvas 는 끌어서 폭을 정한 적이 없으면 없다. 그때는 `.canvas.window` 의 기본 `flex-basis` 를 쓴다. */
+  width: number | undefined
+  side?: 'left' | 'right'
   /** 폭 잡이가 Canvas 의 어느 끝에 있는가. 없으면 Canvas 안에 그리지 않는다(`App.vue` 가 cell 끝에 둔다). */
-  grip: 'left' | 'right' | undefined
+  grip?: 'left' | 'right'
   resizing: boolean
 }>()
+
+const inWindow = canvas.cell === undefined
+const sizeProperty = inWindow ? 'flex-basis' : 'width'
 
 const emit = defineEmits<{
   /** 폭 잡이를 눌렀다. 끄는 동안의 폭은 `App.vue` 가 정한다. */
@@ -29,6 +39,7 @@ const emit = defineEmits<{
 // 글을 끌어 골랐으면 `select` 를 내지 않는다. cell 을 고르면 포커스가 터미널로 가서 고른 글이 풀리기 때문이다. 버튼은
 // mousedown 을 막아 앞서 고른 글이 그대로 남으므로, 버튼을 누른 것은 고른 글이 있어도 `select` 를 낸다.
 function onClick(e: MouseEvent): void {
+  if (inWindow) return
   if (!(e.target as Element).closest('button') && getSelection()?.toString()) return
   emit('select')
 }
@@ -44,7 +55,9 @@ const moving = (): boolean =>
     ?.getAnimations()
     .some(
       (a) =>
-        a.playState === 'running' && a instanceof CSSTransition && a.transitionProperty === 'width'
+        a.playState === 'running' &&
+        a instanceof CSSTransition &&
+        a.transitionProperty === sizeProperty
     )
 
 function thaw(): void {
@@ -65,6 +78,13 @@ watch(
   { flush: 'pre' }
 )
 
+const style = (): Record<string, string> =>
+  !canvas.open.value || width === undefined
+    ? {}
+    : { [inWindow ? 'flexBasis' : 'width']: `${width}px` }
+
+defineExpose({ panel })
+
 const stream = useTemplateRef<{ keep(change: () => void): Promise<void> }>('stream')
 
 function zoom(key: string, scale: number): void {
@@ -73,7 +93,7 @@ function zoom(key: string, scale: number): void {
 }
 
 function onTransition(e: TransitionEvent): void {
-  if (e.target === panel.value && e.propertyName === 'width') thaw()
+  if (e.target === panel.value && e.propertyName === sizeProperty) thaw()
 }
 </script>
 
@@ -83,9 +103,9 @@ function onTransition(e: TransitionEvent): void {
   <aside
     ref="panel"
     class="canvas"
-    :class="[side, { closed: !canvas.open.value, resizing }]"
+    :class="[inWindow ? 'window' : side, { closed: !canvas.open.value, resizing }]"
     :data-cell="canvas.cell"
-    :style="canvas.open.value ? { width: `${width}px` } : {}"
+    :style="style()"
     @transitionend="onTransition"
     @transitioncancel="onTransition"
     @mouseenter="canvas.hold(true)"
@@ -93,6 +113,9 @@ function onTransition(e: TransitionEvent): void {
     @click="onClick"
   >
     <header class="bar">
+      <div v-if="inWindow" class="title-row window-drag">
+        <span class="workspace-title">Canvas</span>
+      </div>
       <!-- 카드를 모두 펴고 접는 버튼은 보기 메뉴 옆에 둔다. 이 버튼은 지금 보기에 든 카드에만 작용하기 때문이다. -->
       <div class="picker">
         <CanvasViewMenu :canvas="canvas" />
@@ -115,7 +138,7 @@ function onTransition(e: TransitionEvent): void {
           >
             <ChevronsDownUp class="text-icon" />
           </button>
-          <span class="more">
+          <span v-if="!inWindow" class="more">
             <button
               ref="menuButton"
               class="more-button"
@@ -135,6 +158,16 @@ function onTransition(e: TransitionEvent): void {
               @move="emit('move', $event)"
             />
           </span>
+          <button
+            v-if="!inWindow"
+            v-tooltip="'Close'"
+            class="close"
+            aria-label="Close Canvas"
+            @mousedown.prevent
+            @click="canvas.close()"
+          >
+            <X class="text-icon" />
+          </button>
         </span>
       </div>
     </header>
@@ -166,7 +199,7 @@ function onTransition(e: TransitionEvent): void {
       /></template>
     </CardStream>
     <div
-      v-if="grip"
+      v-if="grip && !inWindow"
       class="grip"
       :class="grip"
       @pointerdown.prevent="emit('grip', $event)"
@@ -213,6 +246,21 @@ function onTransition(e: TransitionEvent): void {
     visibility 0s var(--panel-duration);
 }
 
+/* 창 Canvas 는 창이 좁아지면 끌어서 정한 폭보다 줄어든다. 터미널 영역은 0 아래로 줄지 않는다. 바탕은 사이드바와 같은 창
+   바탕이다. */
+.canvas.window {
+  flex: 0 1 45%;
+  background: none;
+  transition: flex-basis var(--panel-duration) var(--panel-easing);
+}
+
+.canvas.window.closed {
+  flex-basis: 0;
+  transition:
+    flex-basis var(--panel-duration) var(--panel-easing),
+    visibility 0s var(--panel-duration);
+}
+
 .canvas.resizing {
   transition: none;
 }
@@ -237,6 +285,17 @@ button {
   background: none;
   border: none;
   cursor: pointer;
+}
+
+/* 제목 줄은 사이드바 맨 위 줄(`.titlebar`)과 같은 높이·아래 선이라, 제목이 신호등과 같은 높이에 서고 선이 사이드바와 이어진다.
+   창 드래그 영역은 이 줄뿐이다. 드래그 영역을 누르면 페이지에 pointerdown 이 오지 않아, 드롭다운 줄까지 드래그 영역이면
+   드롭다운 옆을 눌러도 드롭다운이 닫히지 않는다. */
+.title-row {
+  display: flex;
+  align-items: center;
+  height: var(--titlebar-height);
+  padding: 0 var(--space-4) 0 calc(2 * var(--space-3));
+  border-bottom: 1px solid var(--line);
 }
 
 .picker {
@@ -269,11 +328,13 @@ button {
   display: flex;
 }
 
-.more-button {
+.more-button,
+.close {
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-1);
 }
 
+.close:hover,
 .more-button:hover,
 .more-button.opened {
   color: var(--fg);
