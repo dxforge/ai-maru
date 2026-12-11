@@ -288,23 +288,6 @@ button {
   cursor: col-resize;
 }
 
-.grip::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 2px;
-  height: 32px;
-  border-radius: var(--radius-1);
-  background: var(--faint);
-  transform: translate(-50%, -50%);
-}
-
-.grip:hover::after,
-.canvas.resizing .grip::after {
-  background: var(--muted);
-}
-
 .grip.left {
   left: 0;
 }
