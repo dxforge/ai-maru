@@ -40,7 +40,7 @@ async function loseContext(terminal: Locator): Promise<void> {
   }, WEBGL_CANVAS)
 }
 
-test('WebGL context 를 잃은 터미널은 보이는 동안 DOM 으로 그리고, 숨었다 다시 보이면 WebGL 로 돌아온다', async ({
+test('WebGL context 를 잃은 터미널은 DOM 으로 그리다가 보이는 동안 WebGL 로 돌아오고, 숨었다 다시 보여도 WebGL 이다', async ({
   launch
 }) => {
   const launched = await launch()
@@ -49,10 +49,10 @@ test('WebGL context 를 잃은 터미널은 보이는 동안 DOM 으로 그리�
   await expect.poll(() => renderer(first)).toBe('webgl')
 
   await loseContext(first)
-  await expect.poll(() => renderer(first), { timeout: 10_000 }).toBe('dom')
-  await page.waitForTimeout(500)
-  expect(await renderer(first)).toBe('dom')
+  // 보이는 터미널은 1초 뒤 WebGL 로 돌아가므로 짧은 간격으로 본다.
+  await expect.poll(() => renderer(first), { timeout: 10_000, intervals: [100] }).toBe('dom')
   await expect(panes(page).first().locator('.xterm-screen')).toBeVisible()
+  await expect.poll(() => renderer(first), { timeout: 10_000 }).toBe('webgl')
 
   await newWorkspace(launched, 2)
   await cellItems(page).first().click()
@@ -94,7 +94,7 @@ test('WebGL 터미널은 pane 폭을 글자 칸 단위로 채우고, renderer �
   expect(await shellSize(page)).toEqual(before)
 
   await loseContext(first)
-  await expect.poll(() => renderer(first), { timeout: 10_000 }).toBe('dom')
+  await expect.poll(() => renderer(first), { timeout: 10_000, intervals: [100] }).toBe('dom')
   expect(await shellSize(page)).toEqual(before)
 })
 
