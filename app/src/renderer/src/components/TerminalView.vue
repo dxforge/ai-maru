@@ -271,6 +271,7 @@ function updateRenderer(): void {
   try {
     term.loadAddon(addon)
     webgl = addon
+    retry.attached()
     webglLoaded = true
     webglUnavailable.value = false
   } catch {

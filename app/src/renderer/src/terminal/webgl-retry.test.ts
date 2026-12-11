@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { WEBGL_RETRY_DELAYS_MS, WebglRetry } from './webgl-retry'
+import { WEBGL_RETRY_DELAYS_MS, WEBGL_STABLE_MS, WebglRetry } from './webgl-retry'
 
 describe('WebglRetry', () => {
   beforeEach(() => vi.useFakeTimers())
@@ -45,5 +45,32 @@ describe('WebglRetry', () => {
     r.failed()
     vi.advanceTimersByTime(WEBGL_RETRY_DELAYS_MS[0])
     expect(retry).toHaveBeenCalledTimes(WEBGL_RETRY_DELAYS_MS.length + 1)
+  })
+
+  it('다시 붙인 뒤 오래 버티면 처음 간격부터 다시 센다', () => {
+    const retry = vi.fn()
+    const r = new WebglRetry(retry)
+    for (let i = 0; i <= WEBGL_RETRY_DELAYS_MS.length; i++) {
+      r.failed()
+      vi.advanceTimersByTime(WEBGL_RETRY_DELAYS_MS[0])
+      expect(retry).toHaveBeenCalledTimes(i + 1)
+      r.attached()
+      vi.advanceTimersByTime(WEBGL_STABLE_MS)
+    }
+  })
+
+  it('버티는 시간이 차기 전에 잃으면 횟수를 이어 센다', () => {
+    const retry = vi.fn()
+    const r = new WebglRetry(retry)
+    for (const delay of WEBGL_RETRY_DELAYS_MS) {
+      r.failed()
+      vi.advanceTimersByTime(delay)
+      r.attached()
+      vi.advanceTimersByTime(WEBGL_STABLE_MS - 1)
+    }
+    r.failed()
+    vi.advanceTimersByTime(WEBGL_STABLE_MS)
+    expect(retry).toHaveBeenCalledTimes(WEBGL_RETRY_DELAYS_MS.length)
+    expect(r.blocked).toBe(true)
   })
 })
