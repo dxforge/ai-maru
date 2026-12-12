@@ -85,7 +85,7 @@ test('명령은 File·View 메뉴 맨 위에 단축키와 함께 팔레트의 �
     ['previous-cell', 'Previous Cell', 'Shift+Command+['],
     ['widen-cell', 'Widen Cell', 'Shift+Command+.'],
     ['narrow-cell', 'Narrow Cell', 'Shift+Command+,'],
-    ['reset-cell-width', 'Reset Cell Width', 'Shift+Command+/'],
+    ['reset-cell-width', 'Reset Cell Width', 'Shift+Command+;'],
     ['-', '', null],
     ['next-pane', 'Next Pane', 'Command+]'],
     ['previous-pane', 'Previous Pane', 'Command+['],
