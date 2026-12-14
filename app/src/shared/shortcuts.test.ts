@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { commands } from './commands'
 import {
   chordCommand,
   chords,
@@ -9,6 +10,7 @@ import {
   isSelectAll,
   keyCode,
   matchesKeys,
+  menuCommandKeys,
   shortcuts,
   secondaryCommand,
   terminalInput,
@@ -21,12 +23,21 @@ function press(code: string, mods: Partial<KeyEventLike> = {}): KeyEventLike {
 }
 
 describe('shortcuts', () => {
-  it('한 키 조합은 한 곳에서만 받는다', () => {
+  it('한 키 조합은 한 곳에서만 받는다. 켜지는 보기가 서로 다른 명령끼리만 함께 쓴다', () => {
     // accelerator 문자열이 달라도(Plus 와 Shift+=) 같은 키 조합일 수 있으므로 자판 위치와 modifier 로 견준다.
-    const combos = shortcuts.map((s) =>
-      [keyCode(s.key), !!s.ctrl, !!s.alt, !!s.shift || s.key === 'Plus', !!s.meta].join()
-    )
-    expect(new Set(combos).size).toBe(combos.length)
+    const byCombo = new Map<string, (typeof shortcuts)[number][]>()
+    for (const s of shortcuts) {
+      const combo = [keyCode(s.key), !!s.ctrl, !!s.alt, !!s.shift || s.key === 'Plus', !!s.meta]
+      byCombo.set(combo.join(), [...(byCombo.get(combo.join()) ?? []), s])
+    }
+    for (const [combo, shared] of byCombo) {
+      if (shared.length === 1) continue
+      const views = shared.map((s) =>
+        s.target === 'command' ? commands.find((c) => c.id === s.action)?.view : undefined
+      )
+      expect(views.includes(undefined), combo).toBe(false)
+      expect(new Set(views).size, combo).toBe(views.length)
+    }
   })
 
   it('표의 키는 모두 자판 위치로 맞출 수 있다', () => {
@@ -35,6 +46,12 @@ describe('shortcuts', () => {
 })
 
 describe('commandKeys', () => {
+  it('⌥⌘B 는 single 에서 창 Canvas 를, columns 에서 선택된 cell 의 Canvas 를 여닫는다', () => {
+    expect(formatKeys(commandKeys('toggle-canvas')!)).toBe('⌥⌘B')
+    expect(formatKeys(commandKeys('toggle-cell-canvas')!)).toBe('⌥⌘B')
+    expect(secondaryCommand(press('KeyB', { altKey: true, metaKey: true }))).toBeUndefined()
+  })
+
   it('pane 이동은 메뉴·팔레트에 ⌥⌘방향키를 보인다', () => {
     expect(formatKeys(commandKeys('focus-pane-left')!)).toBe('⌥⌘←')
     expect(formatKeys(commandKeys('focus-pane-right')!)).toBe('⌥⌘→')
@@ -99,6 +116,30 @@ describe('commandKeys', () => {
   it('스크롤백 지우기는 ⌘K 다', () => {
     expect(toAccelerator(commandKeys('clear-scrollback')!)).toBe('Command+K')
     expect(formatKeys(commandKeys('clear-scrollback')!)).toBe('⌘K')
+  })
+})
+
+describe('menuCommandKeys', () => {
+  const command = (id: string) => commands.find((c) => c.id === id)!
+
+  it('⌥⌘B 는 single 에서 Toggle Canvas 에, columns 에서 Toggle Cell Canvas 에만 걸린다', () => {
+    const keysIn = (mode: 'single' | 'columns') =>
+      ['toggle-canvas', 'toggle-cell-canvas'].map((id) => {
+        const keys = menuCommandKeys(command(id), mode)
+        return keys && formatKeys(keys)
+      })
+    expect(keysIn('single')).toEqual(['⌥⌘B', undefined])
+    expect(keysIn('columns')).toEqual([undefined, '⌥⌘B'])
+  })
+
+  it('보기마다 메뉴의 한 키는 한 항목에만 걸린다', () => {
+    for (const mode of ['single', 'columns'] as const) {
+      const combos = commands.flatMap((c) => {
+        const keys = menuCommandKeys(c, mode)
+        return keys ? [formatKeys(keys)] : []
+      })
+      expect(new Set(combos).size, mode).toBe(combos.length)
+    }
   })
 })
 

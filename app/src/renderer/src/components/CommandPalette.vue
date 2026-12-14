@@ -1,11 +1,21 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
-import { available, filterCommands, paletteItems, type CommandId } from '../../../shared/commands'
+import {
+  available,
+  enabledIn,
+  filterCommands,
+  paletteItems,
+  type CommandId
+} from '../../../shared/commands'
+import type { ScreenState } from '../../../shared/screen'
 import { commandLabel } from '../../../shared/shortcuts'
 import type { Position } from '../config/layout'
 import { arrowIndex, closeOnFocusLoss, revealSelected } from './palette'
 
-const { position } = defineProps<{ position: Position }>()
+const { position, viewMode } = defineProps<{
+  position: Position
+  viewMode: ScreenState['viewMode']
+}>()
 const emit = defineEmits<{ run: [id: CommandId]; close: [] }>()
 
 const input = useTemplateRef<HTMLInputElement>('input')
@@ -13,7 +23,7 @@ const query = ref('')
 const index = ref(0)
 const matches = computed(() =>
   filterCommands(query.value)
-    .filter((c) => available(c, window.maru))
+    .filter((c) => available(c, window.maru) && enabledIn(c, viewMode))
     .map((c) => ({ ...c, keys: commandLabel(c.id) }))
 )
 const items = computed(() => paletteItems(matches.value))

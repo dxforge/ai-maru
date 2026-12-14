@@ -11,7 +11,7 @@ import {
   watch,
   watchEffect
 } from 'vue'
-import { available, commands, type CommandId } from '../../shared/commands'
+import { available, commands, enabledIn, type CommandId } from '../../shared/commands'
 import { PANE_MAX_COLS, PANE_MIN } from '../../shared/layout'
 import { cellLabel, windowTitle, workspaceName } from '../../shared/names'
 import type { JobView } from '../../shared/job'
@@ -50,9 +50,7 @@ import { activeTheme, windowTheme } from './themes'
 import { restoreToast } from './toast/restore'
 import { createToasts } from './toast/store'
 import {
-  canvasGrip,
   canvasWidthOf,
-  draggedCanvasWidth,
   fitCols,
   paneColsOf,
   stepPaneColsOverride,
@@ -64,7 +62,6 @@ import {
   areaOf,
   columnsWidthOf,
   paneMin,
-  required,
   roomForLayout,
   roomForSplit,
   snapRects,
@@ -134,18 +131,13 @@ window.maru.onCanvasGet((query, request) =>
   window.maru.canvasReply(request, getDoc(canvas.entries(), canvas.knows, query))
 )
 
-const selectedCanvas = computed(() => {
-  const c = workspaces.selected()
-  return c ? canvas.of(c.id) : undefined
-})
-
 const barPanels = computed((): Panel[] => [
   {
     id: 'canvas',
     title: 'Canvas',
     icon: FileText,
-    open: canvas.window.open.value,
-    command: 'toggle-canvas'
+    open: canvas.active.value?.open.value === true,
+    command: viewMode.value === 'single' ? 'toggle-canvas' : 'toggle-cell-canvas'
   }
 ])
 
@@ -645,14 +637,14 @@ function drag(e: PointerEvent, panel: 'side' | 'canvas' | Cell, move: (x: number
   const inCell = typeof panel === 'object'
   resizing.value = inCell ? panel.key : panel
   const area = terminalsArea.value
-  if (inCell && viewMode.value === 'columns' && area) scrollHold.value = area.scrollWidth
-  // 패널이 닫힌 뒤에도 포인터를 따라 폭을 바꾸면, 보이지 않는 폭이 바뀌어 저장된다.
+  if (inCell && area) scrollHold.value = area.scrollWidth
+  // 패널이 닫히거나 보기가 바뀌어 빠진 뒤에도 포인터를 따라 폭을 바꾸면, 보이지 않는 폭이 바뀌어 저장된다.
   const open = (): boolean =>
     inCell
-      ? canvas.of(panel.id).open.value
+      ? viewMode.value === 'columns' && canvas.of(panel.id).open.value
       : panel === 'side'
         ? sidebarOpen.value
-        : canvas.window.open.value
+        : viewMode.value === 'single' && canvas.window.open.value
   const follow = inCell
     ? followEdge(e.currentTarget as Element, e.clientX, 1, (x) => (open() ? move(x) : end()))
     : undefined
@@ -696,19 +688,12 @@ function resetCanvasWidth(c: Cell): void {
   void nextTick(() => (equalizing = undefined))
 }
 
-function resizeCanvas(
-  e: PointerEvent,
-  c: Cell,
-  grip: 'left' | 'right' | 'cell',
-  room: number | undefined
-): void {
+function resizeCanvas(e: PointerEvent, c: Cell): void {
   const from = (e.currentTarget as Element)
     .closest('.panes')!
     .querySelector('aside.canvas')!
     .getBoundingClientRect().width
-  drag(e, c, (x) =>
-    workspaces.setCanvas(c.key, { width: draggedCanvasWidth(from, x - e.clientX, grip, room) })
-  )
+  drag(e, c, (x) => workspaces.setCanvas(c.key, { width: clampCanvasWidth(from + x - e.clientX) }))
 }
 
 function moveCanvas(to: 'left' | 'right', c = workspaces.selected()): void {
@@ -716,6 +701,7 @@ function moveCanvas(to: 'left' | 'right', c = workspaces.selected()): void {
 }
 
 const viewMode = ref<'single' | 'columns'>(prefs.viewMode ?? 'columns')
+watch(viewMode, canvas.setMode, { immediate: true })
 // 글자 칸 크기는 글꼴이 정하므로 글꼴마다 마지막으로 잰 값 하나로 셈한다. 그래서 새로 연 cell 도 같은 글꼴의 터미널이
 // 잰 값으로 바로 그린다.
 const cells = reactive(new Map<string, Size>())
@@ -1111,11 +1097,8 @@ const views = computed(() =>
       const held = heldSizes.get(key)
       return held ? { ...at, size: held } : at
     }
-    const columns = viewMode.value === 'columns'
     const canvasSide: 'left' | 'right' = c.canvas?.side ?? 'right'
-    const canvasOpen = c.canvas?.open === true
-    const grip = canvasGrip(columns, canvasSide)
-    const gridMin = !columns && shown ? required(shown, paneMin(cell)).width : undefined
+    const canvasOpen = viewMode.value === 'columns' && c.canvas?.open === true
     return {
       c,
       selected,
@@ -1123,17 +1106,16 @@ const views = computed(() =>
       font,
       vars: gridVars(cell, font),
       width: width === undefined ? undefined : `${width}px`,
-      gridMin: gridMin === undefined ? undefined : `${gridMin}px`,
       canvas: {
         panel: canvas.of(c.id),
         open: canvasOpen,
         side: canvasSide,
         width: canvasWidthFor(c, cell.width),
-        grip,
-        atCell: canvasOpen && grip === 'cell',
-        // single 에서 `room` 은 터미널 영역(`.grid`)이 pane 의 최소 크기(`gridMin`)까지 더 줄 수 있는 폭이다. Canvas 폭을
-        // 이보다 넓게 정해도 보이는 폭은 그대로라 끌개가 움직이지 않기 때문이다.
-        room: gridMin !== undefined && measured ? Math.max(0, measured.width - gridMin) : undefined
+        // cell Canvas 의 폭 잡이는 Canvas 의 오른쪽 끝이고, 끌면 카드 폭이 바뀐다. Canvas 가 오른쪽에 붙으면 그 끝이 cell 의
+        // 오른쪽 끝이므로 cell 끝에는 이 잡이만 두고, 터미널 경계(`.cell-edge`)는 터미널과 Canvas 사이로 옮긴다. 경계마다 잡이를
+        // 하나만 두고 끌면 그 경계 바로 왼쪽 것을 넓힌다. pane 경계도 왼쪽 pane 을 넓히고 나머지를 미는(`pushCols`) 규칙이기
+        // 때문이다.
+        atCell: canvasOpen && canvasSide === 'right'
       },
       handles: lines.filter((d) => d.kind === 'line'),
       edge: lines.find((d) => d.kind === 'edge'),
@@ -1516,9 +1498,9 @@ const handlers: Record<CommandId, () => void> = {
     if (menuFor.value !== null) void focusSelected()
   },
   'toggle-canvas': canvas.window.toggle,
-  'toggle-cell-canvas': () => selectedCanvas.value?.toggle(),
-  'move-canvas-left': () => moveCanvas('left'),
-  'move-canvas-right': () => moveCanvas('right'),
+  'toggle-cell-canvas': () => canvas.active.value?.toggle(),
+  'move-cell-canvas-left': () => moveCanvas('left'),
+  'move-cell-canvas-right': () => moveCanvas('right'),
   'toggle-view-mode': () => {
     viewMode.value = viewMode.value === 'single' ? 'columns' : 'single'
   },
@@ -1535,7 +1517,11 @@ const handlers: Record<CommandId, () => void> = {
 // `runCommand` 는 overlay 를 여는 명령(`OPENS`)과 chord 의 명령 목록을 부르는 명령을 실행할 때 떠 있는 overlay 를
 // 닫지 않는다. 같은 overlay 를 다시 열면 입력을 그대로 두고 포커스만 되찾고, 다른 overlay 를 열면 `overlay` 가 바뀌며
 // 떠 있던 overlay 가 닫히기 때문이다.
+// 이 앱에서 쓸 수 없거나(`available`) 지금 보기에서 꺼진(`enabledIn`) 명령은 실행하지 않는다. 보기를 바꾼 뒤 main 이 메뉴를
+// 다시 걸기 전까지는 메뉴가 옛 보기대로 켜져 있기 때문이다.
 function runCommand(id: CommandId): void {
+  const command = commands.find((c) => c.id === id)!
+  if (!available(command, window.maru) || !enabledIn(command, viewMode.value)) return
   if (!(id in OPENS) && !(id in chords)) closeOverlay()
   handlers[id]()
 }
@@ -1600,8 +1586,7 @@ window.addEventListener('keydown', (e) => {
   const id = secondaryCommand(e)
   if (id === undefined || isTextInput(e.target)) return
   e.preventDefault()
-  const command = commands.find((c) => c.id === id)!
-  if (available(command, window.maru)) runCommand(id)
+  runCommand(id)
 })
 
 function openFolded(): string[] {
@@ -1700,7 +1685,6 @@ void window.maru.restoreScreen().then((r) => {
             selected,
             empty,
             width,
-            gridMin,
             canvas: cv,
             font,
             vars,
@@ -1717,11 +1701,7 @@ void window.maru.restoreScreen().then((r) => {
         >
           <div class="cell-band" @mousedown.prevent="selectCell(c.key)" />
           <div class="cell-body" :class="`canvas-${cv.side}`">
-            <div
-              :ref="(el) => observeGrid(c.key, el)"
-              class="grid"
-              :style="{ width, minWidth: gridMin }"
-            >
+            <div :ref="(el) => observeGrid(c.key, el)" class="grid" :style="{ width }">
               <div
                 v-for="{ p, active, style, size, at, badge } in panes"
                 :key="p.key"
@@ -1789,12 +1769,13 @@ void window.maru.restoreScreen().then((r) => {
               />
             </div>
             <CanvasPanel
+              v-if="viewMode === 'columns'"
               :canvas="cv.panel"
               :width="cv.width"
               :side="cv.side"
-              :grip="cv.grip === 'cell' ? undefined : cv.grip"
+              :grip="cv.side === 'left'"
               :resizing="resizing === c.key"
-              @grip="(e) => resizeCanvas(e, c, cv.grip, cv.room)"
+              @grip="(e) => resizeCanvas(e, c)"
               @reset-width="resetCanvasWidth(c)"
               @move="(to) => moveCanvas(to, c)"
               @select="selectCell(c.key, false)"
@@ -1813,7 +1794,7 @@ void window.maru.restoreScreen().then((r) => {
             v-if="edge && cv.atCell"
             class="cell-canvas-edge"
             @mousedown.prevent
-            @pointerdown="(e) => resizeCanvas(e, c, 'cell', cv.room)"
+            @pointerdown="(e) => resizeCanvas(e, c)"
             @dblclick="resetCanvasWidth(c)"
             @click="selectCell(c.key, false)"
           />
@@ -1822,12 +1803,13 @@ void window.maru.restoreScreen().then((r) => {
       </div>
     </div>
     <div
-      v-if="canvas.window.open.value"
+      v-if="viewMode === 'single' && canvas.window.open.value"
       class="resizer canvas-edge"
       @mousedown.prevent
       @pointerdown="resizeWindowCanvas"
     />
     <CanvasPanel
+      v-if="viewMode === 'single'"
       ref="canvasPanel"
       :canvas="canvas.window"
       :width="canvasWidth"
@@ -1844,6 +1826,7 @@ void window.maru.restoreScreen().then((r) => {
       v-if="overlay === 'palette'"
       ref="palette"
       :position="config.layout.value.palette"
+      :view-mode="viewMode"
       @run="runCommand"
       @close="closeOverlay('palette')"
     />

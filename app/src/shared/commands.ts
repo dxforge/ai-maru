@@ -1,3 +1,5 @@
+import type { ScreenState } from './screen'
+
 export type CommandId =
   | 'new-workspace'
   | 'new-cell'
@@ -32,8 +34,8 @@ export type CommandId =
   | 'toggle-sidebar'
   | 'toggle-canvas'
   | 'toggle-cell-canvas'
-  | 'move-canvas-left'
-  | 'move-canvas-right'
+  | 'move-cell-canvas-left'
+  | 'move-cell-canvas-right'
   | 'toggle-view-mode'
   | 'increase-font-size'
   | 'decrease-font-size'
@@ -53,6 +55,11 @@ export type Command = {
   group: CommandGroup
   menu: 'app' | 'file' | 'view'
   palette?: false
+  /**
+   * 그 보기에서만 켠다. 창 Canvas 는 single 에서만, cell Canvas 는 columns 에서만 보인다. 다른 보기에서 실행하면 보이지 않는
+   * Canvas 의 열림을 바꾸므로 끈다.
+   */
+  view?: ScreenState['viewMode']
 }
 
 /**
@@ -99,10 +106,28 @@ export const commands: readonly Command[] = [
   },
   { id: 'go-to-pane', title: 'Go to Pane or Favorite…', group: 'Go to', menu: 'view' },
   { id: 'toggle-sidebar', title: 'Toggle Sidebar', group: 'View', menu: 'view' },
-  { id: 'toggle-canvas', title: 'Toggle Canvas', group: 'View', menu: 'view' },
-  { id: 'toggle-cell-canvas', title: 'Toggle Cell Canvas', group: 'View', menu: 'view' },
-  { id: 'move-canvas-left', title: 'Move Canvas Left', group: 'View', menu: 'view' },
-  { id: 'move-canvas-right', title: 'Move Canvas Right', group: 'View', menu: 'view' },
+  { id: 'toggle-canvas', title: 'Toggle Canvas', group: 'View', menu: 'view', view: 'single' },
+  {
+    id: 'toggle-cell-canvas',
+    title: 'Toggle Cell Canvas',
+    group: 'View',
+    menu: 'view',
+    view: 'columns'
+  },
+  {
+    id: 'move-cell-canvas-left',
+    title: 'Move Cell Canvas Left',
+    group: 'View',
+    menu: 'view',
+    view: 'columns'
+  },
+  {
+    id: 'move-cell-canvas-right',
+    title: 'Move Cell Canvas Right',
+    group: 'View',
+    menu: 'view',
+    view: 'columns'
+  },
   { id: 'toggle-view-mode', title: 'Toggle View Mode', group: 'View', menu: 'view' },
   { id: 'increase-font-size', title: 'Increase Font Size', group: 'Terminal', menu: 'view' },
   { id: 'decrease-font-size', title: 'Decrease Font Size', group: 'Terminal', menu: 'view' },
@@ -113,6 +138,10 @@ export const commands: readonly Command[] = [
 
 export function available(c: Command, { canRestart }: { canRestart: boolean }): boolean {
   return c.id !== 'restart' || canRestart
+}
+
+export function enabledIn(c: Command, mode: ScreenState['viewMode']): boolean {
+  return c.view === undefined || c.view === mode
 }
 
 export function matchesWords(text: string, query: string): boolean {

@@ -140,6 +140,7 @@ import { statusText } from '../shared/program-status'
 import {
   joinTables,
   parseScreen,
+  parseViewPrefs,
   paneShowing,
   screenPanes,
   type Restore,
@@ -413,6 +414,20 @@ async function handOver(): Promise<void> {
   if (devServer) return
   finishRestart(await restartCheck(), quitWith)
   app.quit()
+}
+
+let menuMode: ScreenState['viewMode'] | undefined
+
+// 재시작은 renderer 를 거치지 않는다. renderer 가 멈췄을 때도 메뉴로 재시작할 수 있어야 하기 때문이다.
+function installMenu(mode: ScreenState['viewMode']): void {
+  if (mode === menuMode) return
+  menuMode = mode
+  installCommandMenu(
+    (id) =>
+      id === 'restart' ? void restartByUser() : mainWindow()?.webContents.send('command:run', id),
+    { canRestart: !devServer },
+    mode
+  )
 }
 
 async function restartByUser(): Promise<void> {
@@ -798,6 +813,8 @@ function start(): void {
   ipcMain.on('screen:state', (_event, screen: unknown) => {
     lastScreen = screen
     store?.setScreen(screen)
+    const mode = parseViewPrefs(screen).viewMode
+    if (mode) installMenu(mode)
   })
   const refused: CloseAnswer = { close: false, asked: false }
   ipcMain.handle('pane:confirm-close', (_event, target: unknown) => {
@@ -1099,11 +1116,6 @@ function start(): void {
     })
   })
 
-  // 재시작은 renderer 를 거치지 않는다. renderer 가 멈췄을 때도 메뉴로 재시작할 수 있어야 하기 때문이다.
-  installCommandMenu(
-    (id) =>
-      id === 'restart' ? void restartByUser() : mainWindow()?.webContents.send('command:run', id),
-    { canRestart: !devServer }
-  )
+  installMenu(viewPrefs().viewMode ?? 'columns')
   createWindow(read.view.window ?? null)
 }

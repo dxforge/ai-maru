@@ -939,7 +939,7 @@ describe('창 Canvas', () => {
     expect(shownIds(w)).toEqual(['b'])
   })
 
-  it('문서가 와도 창 Canvas 는 열리지 않고 cell Canvas 만 열리며, 손으로 연 창 Canvas 는 보기에 드는 문서를 보인다', () => {
+  it('columns 에서는 문서가 와도 창 Canvas 를 열지 않고 cell Canvas 만 열며, 손으로 연 창 Canvas 는 보기에 드는 문서를 보인다', () => {
     const c = createCanvas()
     c.sync([A, B], 'c-a')
     const w = c.window
@@ -952,6 +952,62 @@ describe('창 Canvas', () => {
     expect(shownIds(w)).toEqual(['n', 'a'])
     w.close()
     expect(w.open.value).toBe(false)
+  })
+
+  it('single 에서는 보기에 드는 문서가 오면 창 Canvas 를 열고, cell Canvas 도 열어 둔다', () => {
+    const c = createCanvas()
+    c.setMode('single')
+    c.sync([A, B], 'c-a')
+    const w = c.window
+    c.put(owned('b', 'c-b'))
+    c.put(owned('n'))
+    expect([w.open.value, c.of('c-b').open.value]).toEqual([false, true])
+    c.put(owned('a', 'c-a'))
+    expect([w.open.value, c.of('c-a').open.value]).toEqual([true, true])
+    expect(shownIds(w)).toEqual(['a'])
+  })
+
+  it('single 에서 창 Canvas 의 보기가 All documents 면 cell 없는 문서로도 열리고, Current workspace 면 다른 workspace 의 문서로는 열리지 않는다', () => {
+    const all = createCanvas()
+    all.setMode('single')
+    all.sync([A, B], 'c-a')
+    all.window.choose('all')
+    all.put(owned('n'))
+    expect(all.window.open.value).toBe(true)
+
+    const ws = createCanvas()
+    ws.setMode('single')
+    ws.sync([A, B, C], 'c-a')
+    ws.window.choose('workspace')
+    ws.put(owned('x', 'c-c'))
+    ws.put(owned('n'))
+    expect(ws.window.open.value).toBe(false)
+    ws.put(owned('b', 'c-b'))
+    expect(ws.window.open.value).toBe(true)
+  })
+
+  it('보기를 바꿔도 창 Canvas 와 cell Canvas 의 열림은 그대로다', () => {
+    const c = createCanvas()
+    c.setMode('single')
+    c.sync([A, B], 'c-a')
+    c.window.toggle()
+    c.setMode('columns')
+    expect([c.window.open.value, c.of('c-a').open.value]).toEqual([true, false])
+    c.of('c-a').toggle()
+    c.window.close()
+    c.setMode('single')
+    expect([c.window.open.value, c.of('c-a').open.value]).toEqual([false, true])
+  })
+
+  it('지금 보이는 Canvas 는 single 에서 창 Canvas, columns 에서 선택된 cell 의 Canvas 다', () => {
+    const c = createCanvas()
+    c.sync([A, B], 'c-b')
+    expect(c.active.value).toBe(c.of('c-b'))
+    c.setMode('single')
+    expect(c.active.value).toBe(c.window)
+    c.setMode('columns')
+    c.sync([A, B])
+    expect(c.active.value).toBeUndefined()
   })
 
   it('보기는 cell Canvas 와 따로이고, 고를 cell 목록에 열린 cell 을 모두 넣는다', () => {

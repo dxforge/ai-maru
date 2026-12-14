@@ -1,6 +1,7 @@
 import { app, BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron'
-import { available, menuSections, type CommandId } from '../shared/commands'
-import { commandKeys, menuKeys, toAccelerator, type MenuRole } from '../shared/shortcuts'
+import { available, enabledIn, menuSections, type CommandId } from '../shared/commands'
+import type { ScreenState } from '../shared/screen'
+import { menuCommandKeys, menuKeys, toAccelerator, type MenuRole } from '../shared/shortcuts'
 
 const separator: MenuItemConstructorOptions = { type: 'separator' }
 
@@ -18,18 +19,21 @@ const fullScreen: MenuItemConstructorOptions = {
   }
 }
 
+/** 보기(`mode`)가 바뀌면 다시 부른다. 보기마다 켜지는 항목과 그 키(`menuCommandKeys`)가 다르기 때문이다. */
 export function installCommandMenu(
   run: (id: CommandId) => void,
-  can: Parameters<typeof available>[1]
+  can: Parameters<typeof available>[1],
+  mode: ScreenState['viewMode']
 ): void {
   const commandItems = (menu: 'app' | 'file' | 'view'): MenuItemConstructorOptions[] =>
     menuSections(menu, can).flatMap((section, i) => [
       ...(i ? [separator] : []),
       ...section.map((c): MenuItemConstructorOptions => {
-        const keys = commandKeys(c.id)
+        const keys = menuCommandKeys(c, mode)
         return {
           id: c.id,
           label: c.title,
+          enabled: enabledIn(c, mode),
           accelerator: keys && toAccelerator(keys),
           click: () => run(c.id)
         }
