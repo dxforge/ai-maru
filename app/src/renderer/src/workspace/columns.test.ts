@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  canvasGrip,
   canvasWidthOf,
   columnWidth,
   fitCols,
@@ -143,12 +142,5 @@ describe('canvasWidthOf', () => {
   it('pane 하나의 폭이 Canvas 최소 폭보다 좁거나 글자 칸 폭을 모르면 최소 폭이다', () => {
     expect(canvasWidthOf(undefined, undefined, 20, 7)).toBe(240)
     expect(canvasWidthOf(undefined, undefined, 80, 0)).toBe(240)
-  })
-})
-
-describe('canvasGrip', () => {
-  it('Canvas 의 오른쪽 끝을 끌고, 오른쪽에 붙으면 그 끝이 cell 의 오른쪽 끝이다', () => {
-    expect(canvasGrip('right')).toBe('cell')
-    expect(canvasGrip('left')).toBe('right')
   })
 })

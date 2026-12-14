@@ -59,13 +59,3 @@ export function canvasWidthOf(
 ): number {
   return set ?? legacy ?? clampCanvasWidth(columnWidth(columnCols, cellWidth))
 }
-
-/**
- * cell Canvas 의 폭 잡이 자리. `right` 는 Canvas 의 오른쪽 끝 안쪽이고, `cell` 은 cell 의 오른쪽 끝이다. Canvas 의 오른쪽
- * 끝을 끌어 카드 폭을 바꾼다. Canvas 가 오른쪽에 붙으면 그 끝이 cell 의 오른쪽 끝이므로, cell 끝에는 이 잡이만 두고 터미널
- * 경계(`.cell-edge`)는 터미널과 Canvas 사이로 옮긴다. 경계마다 잡이를 하나만 두고, 끌면 그 경계 바로 왼쪽 것을 넓힌다.
- * pane 경계도 왼쪽 pane 을 넓히고 나머지를 미는(`pushCols`) 규칙이기 때문이다.
- */
-export function canvasGrip(side: 'left' | 'right'): 'right' | 'cell' {
-  return side === 'right' ? 'cell' : 'right'
-}

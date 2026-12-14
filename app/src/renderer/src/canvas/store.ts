@@ -110,7 +110,7 @@ export function memoryOpener(): Opener {
 /**
  * 문서 목록은 창 하나에 하나이고, 보기·붙잡기·여닫기는 창 오른쪽의 Canvas(`window`)와 cell 에 붙은 Canvas(`of(cell)`)마다
  * 따로다. 같은 문서가 여러 Canvas 의 보기에 들 수 있으므로 접기·글자 배율·지우기는 모든 Canvas 에 함께 미친다.
- * 창 Canvas 는 single 보기에서만, cell Canvas 는 columns 보기에서만 보인다. 보기를 바꿔도 열림은 Canvas 마다 그대로 둔다.
+ * 창 Canvas 는 `viewMode` 가 single 일 때만, cell Canvas 는 columns 일 때만 보인다.
  */
 export function createCanvas(opener: Opener = memoryOpener(), now: () => number = Date.now) {
   const docs = ref<CanvasEntry[]>([])
@@ -195,9 +195,10 @@ export function createCanvas(opener: Opener = memoryOpener(), now: () => number 
     })
   }
 
-  // 보기에 드는 Canvas 만 연다. 보기에 들지 않는 Canvas 를 열어도 그 문서는 보이지 않고 터미널 영역만 좁아지기 때문이다.
-  // cell Canvas 는 single 에서도 연다. columns 로 가면 열려 보인다. 창 Canvas 는 single 에서만 연다. columns 에서 열면
-  // single 로 돌아왔을 때 사용자가 닫아 둔 창 Canvas 가 열려 있기 때문이다.
+  // Canvas 의 보기(`viewOf`·`windowView`)에 드는 문서가 오면 그 Canvas 만 연다. 보기에 들지 않는 Canvas 를 열어도 그 문서는
+  // 보이지 않고 터미널 영역만 좁아지기 때문이다.
+  // cell Canvas 는 single 에서도 열어 두어, columns 로 가면 열려 보이게 한다. 창 Canvas 는 single 에서만 연다. columns 에서
+  // 열면 사용자가 닫아 둔 창 Canvas 가 single 로 돌아왔을 때 열려 있기 때문이다.
   // 같은 문서가 먼저 쌓여 있으면 뒤의 것도 쌓는다. 따로 넣으면 앞 것이 놓일 때 뒤의 것을 덮기 때문이다.
   function show(entry: CanvasEntry): void {
     for (const c of cells.value)
@@ -393,7 +394,6 @@ export function createCanvas(opener: Opener = memoryOpener(), now: () => number 
     of,
     window: windowPanel,
     setMode: (m: ScreenState['viewMode']): void => void (mode.value = m),
-    /** 지금 보기에서 보이는 Canvas. columns 에서 선택된 cell 이 없으면 없다. */
     active: computed(() => {
       if (mode.value === 'single') return windowPanel
       return current.value === undefined ? undefined : of(current.value)

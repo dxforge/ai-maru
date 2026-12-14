@@ -2,7 +2,8 @@
  * 앱이 받는 키 조합은 명령·메뉴 role·터미널 입력 가운데 어디에 쓰든 이 표에 한 번씩 적는다 — 두 곳에 걸린 키는 한쪽에서만
  * 불린다. 켜지는 보기(`Command.view`)가 서로 다른 명령끼리만 한 키를 함께 쓴다.
  */
-import type { CommandId } from './commands'
+import { enabledIn, type Command, type CommandId } from './commands'
+import type { ScreenState } from './screen'
 
 export type MenuRole =
   | 'about'
@@ -116,6 +117,14 @@ export const shortcuts: readonly Shortcut[] = [
 
 export function commandKeys(id: CommandId): Keys | undefined {
   return shortcuts.find((s) => s.target === 'command' && s.action === id)
+}
+
+/**
+ * 보기(`mode`)의 메뉴 항목에 걸 키. 그 보기에서 꺼진 명령에는 걸지 않는다. 켜지는 보기가 다른 명령끼리 한 키를 함께 쓰는데,
+ * 꺼진 항목이 키를 쥐면 그 키가 켜진 항목으로 가지 않기 때문이다.
+ */
+export function menuCommandKeys(c: Command, mode: ScreenState['viewMode']): Keys | undefined {
+  return enabledIn(c, mode) ? commandKeys(c.id) : undefined
 }
 
 /** chord 명령마다, 두 번째 키를 빌려 올 명령이다. 그 자리를 여는 명령의 키를 그대로 쓰므로, 그 명령의 키를 바꾸면 chord 도 따라간다. */

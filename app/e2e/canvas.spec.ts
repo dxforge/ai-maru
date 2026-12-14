@@ -19,6 +19,7 @@ import {
   grabHandle,
   newCell,
   openCanvas,
+  openPalette,
   openWindowCanvas,
   putCanvas,
   restartWith,
@@ -215,7 +216,7 @@ const menuItem = (app: ElectronApplication, id: string) =>
     return { enabled: item.enabled, accelerator: item.accelerator ?? null }
   }, id)
 
-test('보기를 바꾸면 그 보기의 Canvas 만 보이고, 열림은 보기마다 따로이며, 메뉴와 ⌥⌘B·panel bar 의 Canvas 아이콘은 보이는 Canvas 를 여닫는다', async ({
+test('보기를 바꾸면 그 보기의 Canvas 만 보이고, 열림은 보기마다 따로이며, 메뉴·팔레트와 ⌥⌘B·panel bar 의 Canvas 아이콘은 보이는 Canvas 를 여닫고, 꺼진 명령은 메뉴를 눌러도 아무것도 바꾸지 않는다', async ({
   launch
 }) => {
   const launched = await launch()
@@ -230,6 +231,8 @@ test('보기를 바꾸면 그 보기의 Canvas 만 보이고, 열림은 보기�
     })
     for (const id of ['toggle-cell-canvas', 'move-cell-canvas-left', 'move-cell-canvas-right'])
       expect(await menuItem(app, id)).toEqual({ enabled: false, accelerator: null })
+    // `clickMenu` 는 꺼진 항목도 누른다. 켜져 있었다면 cell Canvas 가 왼쪽으로 옮겨, 다음 단계에서 cell 끝에 잡이가 없다.
+    await clickMenu(app, 'move-cell-canvas-left')
   })
 
   await test.step('columns 로 가면 창 Canvas 는 빠지고, 문서를 받은 cell 의 Canvas 가 열려 보인다', async () => {
@@ -237,6 +240,7 @@ test('보기를 바꾸면 그 보기의 Canvas 만 보이고, 열림은 보기�
     await expect(windowCanvas(page)).toHaveCount(0)
     await expect(page.locator('.resizer.canvas-edge')).toHaveCount(0)
     await expect(cellPanel).toBeVisible()
+    await expect(page.locator('.panes.selected .cell-canvas-edge')).toHaveCount(1)
     await expect
       .poll(() => menuItem(app, 'toggle-cell-canvas'))
       .toEqual({
@@ -245,6 +249,20 @@ test('보기를 바꾸면 그 보기의 Canvas 만 보이고, 열림은 보기�
       })
     expect(await menuItem(app, 'toggle-canvas')).toEqual({ enabled: false, accelerator: null })
     expect((await menuItem(app, 'move-cell-canvas-left')).enabled).toBe(true)
+    // 켜져 있었다면 창 Canvas 가 닫혀, single 로 돌아왔을 때 보이지 않는다.
+    await clickMenu(app, 'toggle-canvas')
+  })
+
+  await test.step('columns 의 팔레트에는 cell Canvas 의 명령이 있고 Toggle Canvas 는 없다', async () => {
+    await openPalette(launched)
+    await page.keyboard.type('canvas')
+    await expect(page.locator('.palette .item')).toHaveText([
+      'Toggle Cell Canvas⌥⌘B',
+      'Move Cell Canvas Left',
+      'Move Cell Canvas Right'
+    ])
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.palette')).toHaveCount(0)
   })
 
   await test.step('columns 의 panel bar 아이콘은 고른 cell 의 Canvas 를 여닫는다', async () => {
@@ -258,12 +276,51 @@ test('보기를 바꾸면 그 보기의 Canvas 만 보이고, 열림은 보기�
     await toggleView(launched, 'single')
     await expect(windowCanvas(page)).toBeVisible()
     await expect(cellPanel).toHaveCount(0)
+    await expect
+      .poll(() => menuItem(app, 'toggle-canvas'))
+      .toEqual({ enabled: true, accelerator: 'Alt+Command+B' })
+    expect(await menuItem(app, 'toggle-cell-canvas')).toEqual({ enabled: false, accelerator: null })
     await clickMenu(app, 'toggle-canvas')
     await expect(windowCanvas(page)).toBeHidden()
     await toggleView(launched, 'columns')
     await expect(cellPanel).toBeHidden()
     await toggleView(launched, 'single')
     await expect(windowCanvas(page)).toBeHidden()
+  })
+})
+
+test('Canvas 폭을 끄는 도중 보기를 바꾸면 끌기가 끝나, 빠진 Canvas 의 폭은 보기를 바꾼 때의 폭 그대로다', async ({
+  launch
+}) => {
+  const launched = await launch()
+  const { page } = launched
+
+  await test.step('single 에서 창 Canvas 를 끄는 도중 columns 로 가도 창 Canvas 의 폭은 그대로다', async () => {
+    await openCanvas(launched)
+    const width = (await windowCanvasWidth(page)) + 30
+    await grabHandle(page, windowCanvasResizer(page), -30)
+    await expect.poll(() => windowCanvasWidth(page)).toBe(width)
+    await toggleView(launched, 'columns')
+    await page.mouse.move(100, 300, { steps: 4 })
+    await page.mouse.up()
+    await toggleView(launched, 'single')
+    expect(await windowCanvasWidth(page)).toBe(width)
+  })
+
+  await test.step('columns 에서 cell Canvas 를 끄는 도중 single 로 가도 cell Canvas 의 폭은 그대로다', async () => {
+    await toggleView(launched, 'columns')
+    // 오른쪽에 붙은 Canvas 의 잡이는 cell 끝이라, 눌러 둔 채면 화면 끝에서 영역을 밀어 폭이 계속 바뀐다.
+    await clickMenu(launched.app, 'move-cell-canvas-left')
+    await expect(page.locator('.panes.selected .canvas .grip')).toBeVisible()
+    const grip = (await canvasGrip(page).boundingBox())!
+    const width = (await canvasWidth(page)) + 30
+    await grabHandle(page, canvasGrip(page), 30)
+    await expect.poll(() => canvasWidth(page)).toBe(width)
+    await toggleView(launched, 'single')
+    await page.mouse.move(grip.x + 150, grip.y, { steps: 4 })
+    await page.mouse.up()
+    await toggleView(launched, 'columns')
+    expect(await canvasWidth(page)).toBe(width)
   })
 })
 
@@ -663,7 +720,7 @@ const held = (page: Page) => panel(page).locator('.held')
 // Canvas 는 창 오른쪽에 있으므로 왼쪽 위 끝은 패널 밖이다.
 const leavePanel = (page: Page) => page.mouse.move(1, 1)
 
-test('커서가 패널 안에 있는 동안 온 문서는 쌓이고 커서가 나가면 받은 순서대로 끼우며, ✕ 위에서 다른 ✕ 로 옮겨도 그 사이에 끼지 않는다', async ({
+test('커서가 패널 안에 있는 동안 온 문서는 쌓이고 커서가 나가거나 보기를 바꾸면 받은 순서대로 끼우며, ✕ 위에서 다른 ✕ 로 옮겨도 그 사이에 끼지 않는다', async ({
   launch
 }) => {
   const { app, page } = await launch()
@@ -687,6 +744,16 @@ test('커서가 패널 안에 있는 동안 온 문서는 쌓이고 커서가 �
     await expect(titles(page)).toHaveText(['D', 'C', 'B', 'A'])
     await expect(markdown(page)).toHaveText(['fourth', 'third', 'second', 'first2'])
     await expect(held(page)).toHaveCount(0)
+  })
+
+  await test.step('커서가 패널 안에 있는 채 보기를 바꿔 패널이 빠지면 쌓인 문서를 끼운다', async () => {
+    await card(page, 'a').locator('.markdown').hover()
+    await putCanvas(app, { id: 'e', kind: 'markdown', text: 'fifth', title: 'E' })
+    await expect(held(page)).toHaveText(/1 new/)
+    await toggleView({ app, page }, 'columns')
+    await toggleView({ app, page }, 'single')
+    await expect(titles(page)).toHaveText(['E', 'D', 'C', 'B', 'A'])
+    await leavePanel(page)
   })
 
   await test.step('✕ 위에서 다른 ✕ 로 옮겨도 그 사이에 문서가 끼지 않아, 누르면 커서 아래의 그 문서가 지워진다', async () => {

@@ -89,7 +89,6 @@ test('재시작 뒤 배치·포커스·선택·사이드바·보기 모드와 �
   await expect(page.locator('.sidebar')).toHaveClass(/collapsed/)
   await openCanvas(first)
   const width = await dragCanvas(page, -70)
-  // 창 Canvas 는 single 에서만 보인다.
   await toggleView(first, 'single')
   await openWindowCanvas(first)
   const windowWidth = await dragWindowCanvas(page, -40)

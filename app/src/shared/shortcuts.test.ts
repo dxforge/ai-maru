@@ -10,6 +10,7 @@ import {
   isSelectAll,
   keyCode,
   matchesKeys,
+  menuCommandKeys,
   shortcuts,
   secondaryCommand,
   terminalInput,
@@ -115,6 +116,30 @@ describe('commandKeys', () => {
   it('스크롤백 지우기는 ⌘K 다', () => {
     expect(toAccelerator(commandKeys('clear-scrollback')!)).toBe('Command+K')
     expect(formatKeys(commandKeys('clear-scrollback')!)).toBe('⌘K')
+  })
+})
+
+describe('menuCommandKeys', () => {
+  const command = (id: string) => commands.find((c) => c.id === id)!
+
+  it('⌥⌘B 는 single 에서 Toggle Canvas 에, columns 에서 Toggle Cell Canvas 에만 걸린다', () => {
+    const keysIn = (mode: 'single' | 'columns') =>
+      ['toggle-canvas', 'toggle-cell-canvas'].map((id) => {
+        const keys = menuCommandKeys(command(id), mode)
+        return keys && formatKeys(keys)
+      })
+    expect(keysIn('single')).toEqual(['⌥⌘B', undefined])
+    expect(keysIn('columns')).toEqual([undefined, '⌥⌘B'])
+  })
+
+  it('보기마다 메뉴의 한 키는 한 항목에만 걸린다', () => {
+    for (const mode of ['single', 'columns'] as const) {
+      const combos = commands.flatMap((c) => {
+        const keys = menuCommandKeys(c, mode)
+        return keys ? [formatKeys(keys)] : []
+      })
+      expect(new Set(combos).size, mode).toBe(combos.length)
+    }
   })
 })
 

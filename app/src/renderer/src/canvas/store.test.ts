@@ -967,6 +967,25 @@ describe('창 Canvas', () => {
     expect(shownIds(w)).toEqual(['a'])
   })
 
+  it('single 에서 창 Canvas 의 보기가 All documents 면 cell 없는 문서로도 열리고, Current workspace 면 다른 workspace 의 문서로는 열리지 않는다', () => {
+    const all = createCanvas()
+    all.setMode('single')
+    all.sync([A, B], 'c-a')
+    all.window.choose('all')
+    all.put(owned('n'))
+    expect(all.window.open.value).toBe(true)
+
+    const ws = createCanvas()
+    ws.setMode('single')
+    ws.sync([A, B, C], 'c-a')
+    ws.window.choose('workspace')
+    ws.put(owned('x', 'c-c'))
+    ws.put(owned('n'))
+    expect(ws.window.open.value).toBe(false)
+    ws.put(owned('b', 'c-b'))
+    expect(ws.window.open.value).toBe(true)
+  })
+
   it('보기를 바꿔도 창 Canvas 와 cell Canvas 의 열림은 그대로다', () => {
     const c = createCanvas()
     c.setMode('single')

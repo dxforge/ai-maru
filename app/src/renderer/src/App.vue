@@ -50,7 +50,6 @@ import { activeTheme, windowTheme } from './themes'
 import { restoreToast } from './toast/restore'
 import { createToasts } from './toast/store'
 import {
-  canvasGrip,
   canvasWidthOf,
   fitCols,
   paneColsOf,
@@ -132,7 +131,6 @@ window.maru.onCanvasGet((query, request) =>
   window.maru.canvasReply(request, getDoc(canvas.entries(), canvas.knows, query))
 )
 
-// panel bar 의 Canvas 아이콘은 지금 보기에서 보이는 Canvas 를 여닫는다.
 const barPanels = computed((): Panel[] => [
   {
     id: 'canvas',
@@ -640,13 +638,13 @@ function drag(e: PointerEvent, panel: 'side' | 'canvas' | Cell, move: (x: number
   resizing.value = inCell ? panel.key : panel
   const area = terminalsArea.value
   if (inCell && area) scrollHold.value = area.scrollWidth
-  // 패널이 닫힌 뒤에도 포인터를 따라 폭을 바꾸면, 보이지 않는 폭이 바뀌어 저장된다.
+  // 패널이 닫히거나 보기가 바뀌어 빠진 뒤에도 포인터를 따라 폭을 바꾸면, 보이지 않는 폭이 바뀌어 저장된다.
   const open = (): boolean =>
     inCell
-      ? canvas.of(panel.id).open.value
+      ? viewMode.value === 'columns' && canvas.of(panel.id).open.value
       : panel === 'side'
         ? sidebarOpen.value
-        : canvas.window.open.value
+        : viewMode.value === 'single' && canvas.window.open.value
   const follow = inCell
     ? followEdge(e.currentTarget as Element, e.clientX, 1, (x) => (open() ? move(x) : end()))
     : undefined
@@ -1100,9 +1098,7 @@ const views = computed(() =>
       return held ? { ...at, size: held } : at
     }
     const canvasSide: 'left' | 'right' = c.canvas?.side ?? 'right'
-    // cell Canvas 는 columns 에서만 그린다.
     const canvasOpen = viewMode.value === 'columns' && c.canvas?.open === true
-    const grip = canvasGrip(canvasSide)
     return {
       c,
       selected,
@@ -1115,8 +1111,11 @@ const views = computed(() =>
         open: canvasOpen,
         side: canvasSide,
         width: canvasWidthFor(c, cell.width),
-        grip,
-        atCell: canvasOpen && grip === 'cell'
+        // cell Canvas 의 폭 잡이는 Canvas 의 오른쪽 끝이고, 끌면 카드 폭이 바뀐다. Canvas 가 오른쪽에 붙으면 그 끝이 cell 의
+        // 오른쪽 끝이므로 cell 끝에는 이 잡이만 두고, 터미널 경계(`.cell-edge`)는 터미널과 Canvas 사이로 옮긴다. 경계마다 잡이를
+        // 하나만 두고 끌면 그 경계 바로 왼쪽 것을 넓힌다. pane 경계도 왼쪽 pane 을 넓히고 나머지를 미는(`pushCols`) 규칙이기
+        // 때문이다.
+        atCell: canvasOpen && canvasSide === 'right'
       },
       handles: lines.filter((d) => d.kind === 'line'),
       edge: lines.find((d) => d.kind === 'edge'),
@@ -1518,16 +1517,11 @@ const handlers: Record<CommandId, () => void> = {
 // `runCommand` 는 overlay 를 여는 명령(`OPENS`)과 chord 의 명령 목록을 부르는 명령을 실행할 때 떠 있는 overlay 를
 // 닫지 않는다. 같은 overlay 를 다시 열면 입력을 그대로 두고 포커스만 되찾고, 다른 overlay 를 열면 `overlay` 가 바뀌며
 // 떠 있던 overlay 가 닫히기 때문이다.
-// 지금 보기에서 꺼진 명령(`enabledIn`)은 실행하지 않는다. 보기를 바꾼 뒤 main 이 메뉴를 다시 걸기 전까지는 메뉴가 옛 보기대로
-// 켜져 있기 때문이다.
+// 이 앱에서 쓸 수 없거나(`available`) 지금 보기에서 꺼진(`enabledIn`) 명령은 실행하지 않는다. 보기를 바꾼 뒤 main 이 메뉴를
+// 다시 걸기 전까지는 메뉴가 옛 보기대로 켜져 있기 때문이다.
 function runCommand(id: CommandId): void {
-  if (
-    !enabledIn(
-      commands.find((c) => c.id === id)!,
-      viewMode.value
-    )
-  )
-    return
+  const command = commands.find((c) => c.id === id)!
+  if (!available(command, window.maru) || !enabledIn(command, viewMode.value)) return
   if (!(id in OPENS) && !(id in chords)) closeOverlay()
   handlers[id]()
 }
@@ -1592,8 +1586,7 @@ window.addEventListener('keydown', (e) => {
   const id = secondaryCommand(e)
   if (id === undefined || isTextInput(e.target)) return
   e.preventDefault()
-  const command = commands.find((c) => c.id === id)!
-  if (available(command, window.maru)) runCommand(id)
+  runCommand(id)
 })
 
 function openFolded(): string[] {
@@ -1780,7 +1773,7 @@ void window.maru.restoreScreen().then((r) => {
               :canvas="cv.panel"
               :width="cv.width"
               :side="cv.side"
-              :grip="cv.grip === 'cell' ? undefined : cv.grip"
+              :grip="cv.side === 'left'"
               :resizing="resizing === c.key"
               @grip="(e) => resizeCanvas(e, c)"
               @reset-width="resetCanvasWidth(c)"

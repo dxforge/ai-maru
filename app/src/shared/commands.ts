@@ -49,16 +49,16 @@ export type CommandId =
 export type CommandGroup =
   'Workspace' | 'Cell' | 'Pane' | 'Pane Size' | 'Launch' | 'Go to' | 'View' | 'Terminal' | 'AI Maru'
 
-/**
- * `view` 가 있으면 그 보기에서만 켠다. 창 Canvas 는 single 에서만, cell Canvas 는 columns 에서만 보이므로 그 명령은 다른
- * 보기에서 아무것도 바꾸지 않기 때문이다.
- */
 export type Command = {
   id: CommandId
   title: string
   group: CommandGroup
   menu: 'app' | 'file' | 'view'
   palette?: false
+  /**
+   * 그 보기에서만 켠다. 창 Canvas 는 single 에서만, cell Canvas 는 columns 에서만 보인다. 다른 보기에서 실행하면 보이지 않는
+   * Canvas 의 열림을 바꾸므로 끈다.
+   */
   view?: ScreenState['viewMode']
 }
 

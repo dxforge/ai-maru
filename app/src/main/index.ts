@@ -140,6 +140,7 @@ import { statusText } from '../shared/program-status'
 import {
   joinTables,
   parseScreen,
+  parseViewPrefs,
   paneShowing,
   screenPanes,
   type Restore,
@@ -812,8 +813,8 @@ function start(): void {
   ipcMain.on('screen:state', (_event, screen: unknown) => {
     lastScreen = screen
     store?.setScreen(screen)
-    const mode = isObject(screen) ? screen.viewMode : undefined
-    if (mode === 'single' || mode === 'columns') installMenu(mode)
+    const mode = parseViewPrefs(screen).viewMode
+    if (mode) installMenu(mode)
   })
   const refused: CloseAnswer = { close: false, asked: false }
   ipcMain.handle('pane:confirm-close', (_event, target: unknown) => {

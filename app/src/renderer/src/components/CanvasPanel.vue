@@ -13,15 +13,15 @@ const {
   canvas,
   width,
   side = 'right',
-  grip = undefined,
+  grip = false,
   resizing
 } = defineProps<{
   canvas: CanvasPanel
   /** 창 Canvas 는 끌어서 폭을 정한 적이 없으면 없다. 그때는 `.canvas.window` 의 기본 `flex-basis` 를 쓴다. */
   width: number | undefined
   side?: 'left' | 'right'
-  /** 폭 잡이가 Canvas 의 어느 끝에 있는가. 없으면 Canvas 안에 그리지 않는다(`App.vue` 가 cell 끝에 둔다). */
-  grip?: 'left' | 'right'
+  /** cell Canvas 의 폭 잡이를 Canvas 의 오른쪽 끝 안쪽에 그리는가. 그리지 않으면 `App.vue` 가 cell 의 오른쪽 끝에 둔다. */
+  grip?: boolean
   resizing: boolean
 }>()
 
@@ -204,7 +204,6 @@ function onTransition(e: TransitionEvent): void {
     <div
       v-if="grip && !inWindow"
       class="grip"
-      :class="grip"
       @pointerdown.prevent="emit('grip', $event)"
       @dblclick="emit('resetWidth')"
     />
@@ -213,7 +212,6 @@ function onTransition(e: TransitionEvent): void {
 
 <style scoped>
 .canvas {
-  /* single 에서는 cell 이 좁아지면 정한 폭보다 줄어든다. 터미널 영역은 pane 의 최소 크기 아래로 줄지 않는다. */
   position: relative;
   box-sizing: border-box;
   flex: 0 1 auto;
@@ -361,16 +359,9 @@ button {
   top: 0;
   bottom: 0;
   z-index: 5;
+  right: 0;
   width: var(--split-grab);
   cursor: col-resize;
-}
-
-.grip.left {
-  left: 0;
-}
-
-.grip.right {
-  right: 0;
 }
 
 .canvas.closed .grip {
