@@ -31,7 +31,7 @@ function move(): void {
   <div ref="menu" class="canvas-menu popup-menu" role="menu">
     <button class="move" role="menuitem" @mousedown.prevent @click="move">
       <component :is="side === 'right' ? ArrowLeftToLine : ArrowRightToLine" class="icon" />{{
-        side === 'right' ? 'Move Canvas Left' : 'Move Canvas Right'
+        side === 'right' ? 'Move Cell Canvas Left' : 'Move Cell Canvas Right'
       }}
     </button>
   </div>

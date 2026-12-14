@@ -1,5 +1,6 @@
 import { app, BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron'
-import { available, menuSections, type CommandId } from '../shared/commands'
+import { available, enabledIn, menuSections, type CommandId } from '../shared/commands'
+import type { ScreenState } from '../shared/screen'
 import { commandKeys, menuKeys, toAccelerator, type MenuRole } from '../shared/shortcuts'
 
 const separator: MenuItemConstructorOptions = { type: 'separator' }
@@ -18,18 +19,25 @@ const fullScreen: MenuItemConstructorOptions = {
   }
 }
 
+/**
+ * 보기(`mode`)가 바뀌면 다시 부른다. 켜지는 보기가 다른 명령끼리 한 키를 함께 쓰므로(`shortcuts.ts`), 꺼진 항목에는 키를
+ * 걸지 않는다. 같은 키가 걸린 항목이 둘이면 그 키가 어느 항목에 갈지 정해지지 않기 때문이다.
+ */
 export function installCommandMenu(
   run: (id: CommandId) => void,
-  can: Parameters<typeof available>[1]
+  can: Parameters<typeof available>[1],
+  mode: ScreenState['viewMode']
 ): void {
   const commandItems = (menu: 'app' | 'file' | 'view'): MenuItemConstructorOptions[] =>
     menuSections(menu, can).flatMap((section, i) => [
       ...(i ? [separator] : []),
       ...section.map((c): MenuItemConstructorOptions => {
-        const keys = commandKeys(c.id)
+        const enabled = enabledIn(c, mode)
+        const keys = enabled ? commandKeys(c.id) : undefined
         return {
           id: c.id,
           label: c.title,
+          enabled,
           accelerator: keys && toAccelerator(keys),
           click: () => run(c.id)
         }

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   canvasGrip,
   canvasWidthOf,
-  draggedCanvasWidth,
   columnWidth,
   fitCols,
   paneCells,
@@ -148,36 +147,8 @@ describe('canvasWidthOf', () => {
 })
 
 describe('canvasGrip', () => {
-  it('columns 는 Canvas 의 오른쪽 끝을 끌고, 오른쪽에 붙으면 그 끝이 cell 의 오른쪽 끝이다', () => {
-    expect(canvasGrip(true, 'right')).toBe('cell')
-    expect(canvasGrip(true, 'left')).toBe('right')
-  })
-
-  it('single 은 터미널 영역과 맞닿은 끝을 끈다', () => {
-    expect(canvasGrip(false, 'right')).toBe('left')
-    expect(canvasGrip(false, 'left')).toBe('right')
-  })
-})
-
-describe('draggedCanvasWidth', () => {
-  it('잡이가 오른쪽 끝(cell 끝 포함)이면 오른쪽으로, 왼쪽 끝이면 왼쪽으로 끌 때 넓어진다', () => {
-    expect(draggedCanvasWidth(400, 50, 'right', undefined)).toBe(450)
-    expect(draggedCanvasWidth(400, -50, 'right', undefined)).toBe(350)
-    expect(draggedCanvasWidth(400, 50, 'cell', undefined)).toBe(450)
-    expect(draggedCanvasWidth(400, -50, 'cell', undefined)).toBe(350)
-    expect(draggedCanvasWidth(400, -50, 'left', undefined)).toBe(450)
-    expect(draggedCanvasWidth(400, 50, 'left', undefined)).toBe(350)
-  })
-
-  it('single 은 터미널 영역이 더 줄 수 있는 폭(room)에서 멈춘다', () => {
-    expect(draggedCanvasWidth(400, -300, 'left', 100)).toBe(500)
-    expect(draggedCanvasWidth(400, 30, 'left', 100)).toBe(370)
-  })
-
-  it('최소 폭 아래로는 저장하지 않는다', () => {
-    expect(draggedCanvasWidth(400, -300, 'right', undefined)).toBe(240)
-    // 영역이 좁아 Canvas 가 최소 폭보다 좁게 보이고 터미널 영역이 더 줄 수 없을 때다.
-    expect(draggedCanvasWidth(150, -10, 'left', 0)).toBe(240)
-    expect(draggedCanvasWidth(150, 10, 'left', 0)).toBe(240)
+  it('Canvas 의 오른쪽 끝을 끌고, 오른쪽에 붙으면 그 끝이 cell 의 오른쪽 끝이다', () => {
+    expect(canvasGrip('right')).toBe('cell')
+    expect(canvasGrip('left')).toBe('right')
   })
 })

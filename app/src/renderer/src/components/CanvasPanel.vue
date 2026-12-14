@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChevronsDownUp, ChevronsUpDown, EllipsisVertical, X } from '@lucide/vue'
-import { ref, useTemplateRef, watch } from 'vue'
+import { onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { clockTime, type CanvasPanel } from '../canvas/store'
 import CanvasDoc from './CanvasDoc.vue'
 import CanvasMenu from './CanvasMenu.vue'
@@ -84,6 +84,9 @@ const style = (): Record<string, string> =>
     : { [inWindow ? 'flexBasis' : 'width']: `${width}px` }
 
 defineExpose({ panel })
+
+// 보기를 바꾸면 포인터가 올라간 채로 Canvas 가 빠진다. 그때는 `mouseleave` 가 오지 않아 붙잡은 채로 남는다.
+onBeforeUnmount(() => canvas.hold(false))
 
 const stream = useTemplateRef<{ keep(change: () => void): Promise<void> }>('stream')
 

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { commands, filterCommands, menuSections, paletteItems, type Command } from './commands'
+import {
+  commands,
+  enabledIn,
+  filterCommands,
+  menuSections,
+  paletteItems,
+  type Command
+} from './commands'
 
 const titles = (query: string): string[] => filterCommands(query).map((c) => c.title)
 const shape = (query: string): string[] =>
@@ -45,8 +52,8 @@ describe('filterCommands', () => {
       'Toggle Sidebar',
       'Toggle Canvas',
       'Toggle Cell Canvas',
-      'Move Canvas Left',
-      'Move Canvas Right',
+      'Move Cell Canvas Left',
+      'Move Cell Canvas Right',
       'Toggle View Mode',
       'Increase Font Size',
       'Decrease Font Size',
@@ -66,10 +73,10 @@ describe('filterCommands', () => {
     expect(titles('CANV')).toEqual([
       'Toggle Canvas',
       'Toggle Cell Canvas',
-      'Move Canvas Left',
-      'Move Canvas Right'
+      'Move Cell Canvas Left',
+      'Move Cell Canvas Right'
     ])
-    expect(titles('canvas left')).toEqual(['Move Canvas Left'])
+    expect(titles('canvas left')).toEqual(['Move Cell Canvas Left'])
     expect(titles('view')).toEqual(['Toggle View Mode'])
     expect(titles('space new')).toEqual(['New Workspace', 'Launch in New Workspace…'])
     expect(titles('new canvas')).toEqual([])
@@ -150,8 +157,8 @@ describe('menuSections', () => {
         'toggle-sidebar',
         'toggle-canvas',
         'toggle-cell-canvas',
-        'move-canvas-left',
-        'move-canvas-right',
+        'move-cell-canvas-left',
+        'move-cell-canvas-right',
         'toggle-view-mode'
       ],
       ['increase-font-size', 'decrease-font-size', 'reset-font-size', 'clear-scrollback']
@@ -173,5 +180,27 @@ describe('commands', () => {
   it('같은 묶음의 명령은 배열에서 붙어 있다', () => {
     const runs = commands.map((c) => c.group).filter((g, i, a) => g !== a[i - 1])
     expect(new Set(runs).size).toBe(runs.length)
+  })
+})
+
+describe('enabledIn', () => {
+  const enabled = (mode: 'single' | 'columns'): string[] =>
+    commands.filter((c) => /canvas/i.test(c.id) && enabledIn(c, mode)).map((c) => c.id)
+
+  it('창 Canvas 명령은 single 에서만, cell Canvas 명령은 columns 에서만 켠다', () => {
+    expect(enabled('single')).toEqual(['toggle-canvas'])
+    expect(enabled('columns')).toEqual([
+      'toggle-cell-canvas',
+      'move-cell-canvas-left',
+      'move-cell-canvas-right'
+    ])
+  })
+
+  it('보기를 정하지 않은 명령은 두 보기에서 모두 켠다', () => {
+    const always = commands.filter((c) => !/canvas/i.test(c.id))
+    for (const c of always) {
+      expect(enabledIn(c, 'single'), c.id).toBe(true)
+      expect(enabledIn(c, 'columns'), c.id).toBe(true)
+    }
   })
 })

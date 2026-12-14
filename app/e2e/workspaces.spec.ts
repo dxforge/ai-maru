@@ -1,11 +1,11 @@
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import {
+  canvasSettled,
   DOM_RENDERER,
   expect,
   hostPid,
   newWorkspace,
-  openWindowCanvas,
   putCanvas,
   resizeBy,
   rows,
@@ -166,7 +166,7 @@ test('다른 곳을 눌러 터미널의 포커스가 빠진 뒤 선택된 cell �
   const launched = await launch()
   const { app, page } = launched
   await putCanvas(app, { id: 'a', kind: 'markdown', text: '# 문서\n\n본문\n' })
-  await openWindowCanvas(launched)
+  await canvasSettled(page)
   const sidebar = page.locator('.sidebar')
   const blurs = [
     () => page.locator('.canvas.window .markdown p').click(),

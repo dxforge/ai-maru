@@ -979,8 +979,9 @@ export function sidebarResizer(page: Page): Locator {
   return page.locator('.side + .resizer')
 }
 
+/** 지금 보기에서 보이는 Canvas. single 에서는 창 Canvas, columns 에서는 선택된 cell 의 Canvas 다. */
 export function canvasPanel(page: Page): Locator {
-  return page.locator('.panes.selected .canvas')
+  return page.locator('.canvas.window, .panes.selected .canvas')
 }
 
 export function canvasButton(page: Page): Locator {
@@ -996,7 +997,9 @@ export function toast(page: Page): Locator {
 }
 
 export function canvasGrip(page: Page): Locator {
-  return page.locator('.panes.selected').locator('.canvas .grip, .cell-canvas-edge')
+  return page.locator(
+    '.resizer.canvas-edge, .panes.selected .canvas .grip, .panes.selected .cell-canvas-edge'
+  )
 }
 
 /** Canvas 가 열리며 폭을 늘리는 transition 이 끝나 터미널 폭이 더 바뀌지 않을 때까지 기다린다. */
@@ -1034,7 +1037,7 @@ async function dragHandle(page: Page, handle: Locator, dx: number, grab: Grab = 
   await page.mouse.up({ button: grab.button ?? 'left' })
 }
 
-/** 창 오른쪽의 Canvas. cell 에 붙은 Canvas 는 `canvasPanel` 이다. */
+/** 창 오른쪽의 Canvas. single 에서만 보인다. */
 export function windowCanvas(page: Page): Locator {
   return page.locator('.canvas.window')
 }
@@ -1061,7 +1064,8 @@ export async function dragWindowCanvas(page: Page, dx: number): Promise<number> 
 }
 
 export async function dragCanvas(page: Page, dx: number): Promise<number> {
-  const left = await canvasGrip(page).evaluate((el) => el.classList.contains('left'))
+  // 창 Canvas 의 경계(`.resizer`)는 왼쪽으로, cell Canvas 의 잡이는 오른쪽으로 끌면 넓어진다.
+  const left = await canvasGrip(page).evaluate((el) => el.classList.contains('resizer'))
   const width = (await canvasWidth(page)) + (left ? -dx : dx)
   // columns 에서는 Canvas 가 열리며 넓어진 카드의 끝이 화면 밖에 있을 수 있다.
   await canvasGrip(page).scrollIntoViewIfNeeded()

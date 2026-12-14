@@ -253,8 +253,6 @@ test('고전 스크롤바 설정에서도 cell 의 별은 눌리고, 사이드�
     await expectMainGapRegions(page)
     await openCanvas(launched)
     await expectMainGapRegions(page)
-    await openWindowCanvas(launched)
-    await expectMainGapRegions(page)
   })
 })
 

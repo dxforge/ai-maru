@@ -1,4 +1,7 @@
-/** 앱이 받는 키 조합은 명령·메뉴 role·터미널 입력 가운데 어디에 쓰든 이 표에 한 번씩 적는다 — 두 곳에 걸린 키는 한쪽에서만 불린다. */
+/**
+ * 앱이 받는 키 조합은 명령·메뉴 role·터미널 입력 가운데 어디에 쓰든 이 표에 한 번씩 적는다 — 두 곳에 걸린 키는 한쪽에서만
+ * 불린다. 켜지는 보기(`Command.view`)가 서로 다른 명령끼리만 한 키를 함께 쓴다.
+ */
 import type { CommandId } from './commands'
 
 export type MenuRole =
@@ -56,6 +59,8 @@ export const shortcuts: readonly Shortcut[] = [
   { target: 'command', action: 'previous-pane', key: '[', meta: true },
   { target: 'command', action: 'toggle-sidebar', key: 'B', meta: true },
   { target: 'command', action: 'toggle-canvas', key: 'B', alt: true, meta: true },
+  // 창 Canvas 는 single 에서만, cell Canvas 는 columns 에서만 켜지므로 한 키를 둘에 건다. 메뉴는 켜진 쪽에만 키를 건다.
+  { target: 'command', action: 'toggle-cell-canvas', key: 'B', alt: true, meta: true },
   { target: 'command', action: 'toggle-view-mode', key: '\\', meta: true },
   { target: 'command', action: 'focus-pane-left', key: 'Left', alt: true, meta: true },
   { target: 'command', action: 'focus-pane-right', key: 'Right', alt: true, meta: true },
