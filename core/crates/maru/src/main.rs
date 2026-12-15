@@ -172,8 +172,8 @@
 //! `pty` 의 cell 을 모르면 새 workspace 를 목록 끝에 만들어 거기에 넣고, 이때 `after`·`before` 는
 //! `invalid_params` 다. 포커스와 선택한 cell 은 바꾸지 않는다. 명령이 끝나 pane 이 닫히면 cell 이 닫히고, workspace 의 마지막 cell 이면 workspace 도
 //! 닫힌다. 답하는 때와 pty 를 띄우지 못할 때는 `pane.new` 와 같고, 그때 닫는 pane 이 cell 의 하나뿐인
-//! pane 이므로 cell 도 닫힌다. `background` 가 true 면 `pane.new` 의 `background` 처럼 새 pane 을 background 로
-//! 연다. 그 cell 은 `pane.background` 로 마지막 pane 을 돌린 cell 과 같다.
+//! pane 이므로 cell 도 닫힌다. `background` 가 true 면 새 pane 을 화면에 보이지 않는 background 로 열고, pty 는
+//! 끄지 않는다. 그 cell 은 `pane.background` 로 마지막 pane 을 돌린 cell 과 같다.
 //!
 //! `job.*` 는 화면에 없는 pty(job)를 다룬다. job 은 부른 pty 의 cell 이 갖는다 — 부른 pty 가
 //! job 이면 그 job 의 cell 이다. 다른 cell 의 job 은 목록에 없고 `target` 으로 가리켜도 없는
@@ -566,7 +566,7 @@ enum CellCommand {
         #[arg(long, value_name = "PTY")]
         before: Option<String>,
         /// Open the cell's pane in the background. The pane stays off screen while its pty keeps
-        /// running. Click its row in the sidebar to bring it back.
+        /// running. Click its row in the sidebar to bring it back when there is room.
         #[arg(long)]
         background: bool,
         /// Command and its arguments.

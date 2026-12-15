@@ -25,7 +25,6 @@ export type PaneNewRequest = PaneTarget & {
  * `cell.new` 핸들러가 renderer 에 넘기는 요청이다. `cell` 은 부른 pty(pane 이나 job)의 cell id 다.
  * renderer 는 새 cell 을 그 뒤에 놓는다. main 이 모르는 pty 면 `cell` 은 없다. `place.cell` 은 `after`·`before` 로
  * 가리킨 pty 의 cell id 다. `place` 가 있으면 renderer 는 새 cell 을 그 cell 의 뒤(`place.before` 면 앞)에 놓는다.
- * `background` 면 새 cell 의 pane 을 background 로 연다.
  */
 export type CellNewRequest = Pick<PaneNewRequest, 'cwd' | 'command' | 'background'> & {
   cell?: string

@@ -1290,6 +1290,16 @@ describe('openCellFrom', () => {
       expect(ws.selectedKey.value).toBe(d)
     })
 
+    it('background 여도 가리킨 자리에 넣는다', () => {
+      const { ws, d, x, y, o } = arranged()
+      const id = (key: number) => idOf(ws, key)!
+      const pane = ws.openCellFrom(id(d), {}, { cell: id(x), before: true }, true) as number
+      const added = ws.cells()[1]
+      expect(keys(ws)).toEqual([d, added.key, x, y, o])
+      expect(added.layout).toBeNull()
+      expect(ws.pane(pane)?.background).toBe(true)
+    })
+
     it('부른 cell 자신의 뒤를 가리키면 옵션이 없을 때와 같다', () => {
       const { ws, d, x } = arranged()
       const a = spawn(ws, d, {}, after(d))

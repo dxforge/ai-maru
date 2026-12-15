@@ -202,7 +202,6 @@ export function createWorkspaces(
     return p
   }
 
-  /** `background` 면 pane 을 background 로 두어, `sendToBackground` 로 마지막 pane 을 돌린 cell 과 같은 모양이다. */
   function createCell(init: PaneInit, background = false): Cell {
     const pane = newPane(init)
     if (background) pane.background = true

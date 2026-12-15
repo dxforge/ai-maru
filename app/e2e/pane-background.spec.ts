@@ -170,7 +170,7 @@ test('maru cell new --background 로 연 cell 은 화면에 뜨지 않고, 사�
   const { page } = await launch()
   await typesInto(page, 0, 'caller')
   const caller = (await panes(page).first().getAttribute('data-pty'))!
-  // 새 cell 이 한 번이라도 보이는 cell 로 그려졌는지 남긴다. 처음 그려질 때와 class 가 바뀔 때마다 본다.
+  // 끝 상태만 보면 새 cell 이 잠깐 보였다가 숨은 경우를 놓치므로, 새 cell 이 그려지거나 class 가 바뀔 때마다 그 상태를 남긴다.
   await page.evaluate(() => {
     const seen: string[] = []
     ;(window as unknown as { seen: string[] }).seen = seen
