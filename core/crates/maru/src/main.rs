@@ -57,7 +57,7 @@
 //! | `pty.read` | `target`(pty id) | `{"text":<글자>}` |
 //! | `pty.send` | `target`(pty id), `text`(빈 문자열이 아닌 문자열) | `null` |
 //! | `pty.kill` | `target`(pty id) | `null` |
-//! | `cell.new` | `cwd`(절대경로 문자열), `command`(문자열 배열, 비어 있지 않음, 선택), `after`·`before`(pty id, 선택, 둘 중 하나만) | `{"pane":<새 pane id>,"pty":<새 pty id>,"cell":<새 cell id>}` |
+//! | `cell.new` | `cwd`(절대경로 문자열), `command`(문자열 배열, 비어 있지 않음, 선택), `after`·`before`(pty id, 선택, 둘 중 하나만), `background`(bool, 선택) | `{"pane":<새 pane id>,"pty":<새 pty id>,"cell":<새 cell id>}` |
 //! | `job.new` | `command`(문자열 배열, 비어 있지 않음), `cwd`(절대경로 문자열), `name`(문자열, 선택) | `{"pty":<job 의 pty id>}` |
 //! | `job.list` | 없음 | `{"jobs":[{"pty","name"(이름이 있을 때),"command","state":"running"·"exited","code","signal"}…]}` |
 //! | `job.read` | `target`(job 이름이나 pty id) | `{"text":<글자>}` |
@@ -172,7 +172,8 @@
 //! `pty` 의 cell 을 모르면 새 workspace 를 목록 끝에 만들어 거기에 넣고, 이때 `after`·`before` 는
 //! `invalid_params` 다. 포커스와 선택한 cell 은 바꾸지 않는다. 명령이 끝나 pane 이 닫히면 cell 이 닫히고, workspace 의 마지막 cell 이면 workspace 도
 //! 닫힌다. 답하는 때와 pty 를 띄우지 못할 때는 `pane.new` 와 같고, 그때 닫는 pane 이 cell 의 하나뿐인
-//! pane 이므로 cell 도 닫힌다.
+//! pane 이므로 cell 도 닫힌다. `background` 가 true 면 `pane.new` 의 `background` 처럼 새 pane 을 background 로
+//! 연다. 그 cell 은 `pane.background` 로 마지막 pane 을 돌린 cell 과 같다.
 //!
 //! `job.*` 는 화면에 없는 pty(job)를 다룬다. job 은 부른 pty 의 cell 이 갖는다 — 부른 pty 가
 //! job 이면 그 job 의 cell 이다. 다른 cell 의 job 은 목록에 없고 `target` 으로 가리켜도 없는
@@ -564,6 +565,10 @@ enum CellCommand {
         /// Open the cell right before the cell of this pty (a pane or a job).
         #[arg(long, value_name = "PTY")]
         before: Option<String>,
+        /// Open the cell's pane in the background. The pane stays off screen while its pty keeps
+        /// running. Click its row in the sidebar to bring it back.
+        #[arg(long)]
+        background: bool,
         /// Command and its arguments.
         #[arg(trailing_var_arg = true)]
         command: Vec<String>,
@@ -839,10 +844,11 @@ fn run(command: Command) -> Result<()> {
                     cwd,
                     after,
                     before,
+                    background,
                     command,
                 },
         } => {
-            let (pane, pty, cell) = cell_new(cwd, after, before, command)?;
+            let (pane, pty, cell) = cell_new(cwd, after, before, background, command)?;
             write!(
                 std::io::stdout(),
                 "PANE\tPTY\tCELL\n{pane}\t{pty}\t{cell}\n"
@@ -1736,6 +1742,7 @@ fn cell_new(
     cwd: Option<PathBuf>,
     after: Option<String>,
     before: Option<String>,
+    background: bool,
     command: Vec<String>,
 ) -> Result<(String, String, String)> {
     let target = target()?;
@@ -1746,6 +1753,9 @@ fn cell_new(
     }
     if let Some(pty) = before {
         params.insert("before".into(), pty.into());
+    }
+    if background {
+        params.insert("background".into(), true.into());
     }
     if !command.is_empty() {
         params.insert("command".into(), command.into());

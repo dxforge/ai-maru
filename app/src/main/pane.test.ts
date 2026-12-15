@@ -319,6 +319,20 @@ describe('cell.new', () => {
     await done
   })
 
+  it('background 가 true 일 때만 창에 넘긴다', async () => {
+    const { handlers, sent, answer } = setup()
+    for (const params of [{ background: true }, { background: false }, {}]) {
+      const done = handlers['cell.new']({ cwd: '/', ...params }, A) as Promise<unknown>
+      answer({ pane: NB, pty: B, cell: 'c-0000000c' })
+      await done
+    }
+    expect(sent.map((s) => (s.arg as { background?: boolean }).background)).toEqual([
+      true,
+      undefined,
+      undefined
+    ])
+  })
+
   it('창이 cell 없이 답하면 실패한다', async () => {
     const { handlers, answer } = setup()
     const done = handlers['cell.new']({ cwd: '/' }, A)
@@ -331,7 +345,8 @@ describe('cell.new', () => {
     [{}],
     [{ cwd: '/', command: [] }],
     [{ cwd: '/', command: 'ls' }],
-    [{ cwd: '/', command: ['ls', 1] }]
+    [{ cwd: '/', command: ['ls', 1] }],
+    [{ cwd: '/', background: 'yes' }]
   ])('맞지 않는 params %j 는 창에 넘기지 않고 거절한다', async (params) => {
     const { handlers, sent } = setup()
     await expect(handlers['cell.new'](params, A)).rejects.toBeInstanceOf(InvalidParams)

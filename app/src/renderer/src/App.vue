@@ -429,8 +429,8 @@ window.maru.onPaneNew((id, req) => {
   paneRequests.set(pane, { id })
 })
 
-window.maru.onCellNew((id, { cell, cwd, command, place }) => {
-  const pane = workspaces.openCellFrom(cell, { startDir: cwd, command }, place)
+window.maru.onCellNew((id, { cell, cwd, command, place, background }) => {
+  const pane = workspaces.openCellFrom(cell, { startDir: cwd, command }, place, background)
   if (typeof pane !== 'number') {
     return window.maru.paneReply(id, { error: 'bad_place', message: placeErrors[pane] })
   }

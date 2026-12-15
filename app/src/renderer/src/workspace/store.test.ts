@@ -1336,6 +1336,44 @@ describe('openCellFrom', () => {
     expect(ws.selectedKey.value).toBe(w0)
   })
 
+  it('background 면 pane 이 background 인 cell 을 넣고, 선택·포커스는 그대로이며, 꺼내면 그 pane 하나가 배치가 되어 선택된다', () => {
+    const ws = opened(2)
+    const [d, e] = keys(ws)
+    ws.select(e)
+    const before = selected(ws).focused
+    const pane = ws.openCellFrom(idOf(ws, d), { startDir: '/s' }, undefined, true) as number
+    const added = ws.cells()[1]
+    expect(keys(ws)).toEqual([d, added.key, e])
+    expect(added).toMatchObject({ layout: null, focused: pane })
+    expect(added).not.toHaveProperty('home')
+    expect(ws.pane(pane)).toMatchObject({ background: true, startDir: '/s' })
+    expect(ws.selectedKey.value).toBe(e)
+    expect(selected(ws).focused).toBe(before)
+
+    expect(ws.bringBack(pane)).toBe(true)
+    expect(ws.cells()[1]).toMatchObject({ layout: { pane }, focused: pane })
+    expect(ws.pane(pane)).not.toHaveProperty('background')
+    expect(ws.selectedKey.value).toBe(added.key)
+  })
+
+  it('background 로 넣은 cell 은 다시 띄워도 background 로 남고, 부른 cell 을 모르면 새 workspace 에 background 로 넣는다', () => {
+    const ws = opened(1)
+    const [d] = keys(ws)
+    spawn(ws, d)
+    ws.openCellFrom(idOf(ws, d), {}, undefined, true)
+    ws.openCellFrom(undefined, {}, undefined, true)
+    const to = restarted(ws)
+    expect(to.list.value.map((w) => w.cells.length)).toEqual([3, 1])
+    expect(to.cells().map((c) => c.layout === null)).toEqual([false, true, false, true])
+    expect(to.cells().map((c) => c.panes.every((p) => p.background))).toEqual([
+      false,
+      true,
+      false,
+      true
+    ])
+    expect(to.selectedKey.value).toBe(to.cells()[0].key)
+  })
+
   it('⌘N 으로 연 workspace 는 부른 cell 의 workspace 에 들지 않는다', () => {
     const ws = opened(1)
     const [d] = keys(ws)
