@@ -1548,6 +1548,27 @@ fn cell_new_without_a_command_sends_none() {
     let req = server.join().unwrap();
     assert!(out.status.success(), "{}", stderr(&out));
     assert!(req["params"].get("command").is_none(), "{req}");
+    assert!(req["params"].get("background").is_none(), "{req}");
+}
+
+#[test]
+fn cell_new_background_asks_to_open_the_cell_in_the_background_and_prints_the_same_columns() {
+    let tmp = tmpdir();
+    let sock = sock_in(&tmp);
+    let server = serve_once(&sock, |req| result(req, opened_cell()));
+    let out = maru_in(
+        tmp.path(),
+        &sock,
+        &["cell", "new", "--background", "x", "--background"],
+    );
+    let req = server.join().unwrap();
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(
+        stdout(&out),
+        "PANE\tPTY\tCELL\nn-0000000b\tp-0000000c\tc-0000000d\n"
+    );
+    assert_eq!(req["params"]["background"], true);
+    assert_eq!(req["params"]["command"], json!(["x", "--background"]));
 }
 
 #[test]

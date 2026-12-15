@@ -202,13 +202,14 @@ export function createWorkspaces(
     return p
   }
 
-  function createCell(init: PaneInit): Cell {
+  function createCell(init: PaneInit, background = false): Cell {
     const pane = newPane(init)
+    if (background) pane.background = true
     return {
       key: nextKey++,
       id: cellId(),
       panes: [pane],
-      layout: { pane: pane.key },
+      layout: background ? null : { pane: pane.key },
       focused: pane.key
     }
   }
@@ -240,23 +241,24 @@ export function createWorkspaces(
   function openCellFrom(
     from: string | undefined,
     init: PaneInit,
-    place?: { cell: string; before: boolean }
+    place?: { cell: string; before: boolean },
+    background = false
   ): number | PlaceError {
     const w = list.value.find((x) => x.cells.some((y) => y.id === from))
     if (!w) {
       if (place) return 'no_caller'
-      const c = createCell(init)
+      const c = createCell(init, background)
       list.value.push(createWorkspace(c))
       return c.focused
     }
     const { cell, before } = place ?? { cell: from!, before: false }
     const at = w.cells.findIndex((x) => x.id === cell)
     if (at < 0) return cells().some((x) => x.id === cell) ? 'other_workspace' : 'no_cell'
-    return insertCell(w, before ? at : at + 1, init).focused
+    return insertCell(w, before ? at : at + 1, init, background).focused
   }
 
-  function insertCell(w: Workspace, at: number, init: PaneInit): Cell {
-    const c = createCell(init)
+  function insertCell(w: Workspace, at: number, init: PaneInit, background = false): Cell {
+    const c = createCell(init, background)
     w.cells.splice(at, 0, c)
     return c
   }

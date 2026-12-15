@@ -147,6 +147,7 @@ export function createPanes(
     'cell.new': async (params, pty) => {
       const cwd = requireCwd(params.cwd)
       const command = optionalCommand(params.command)
+      const background = optionalBoolean(params.background, 'background')
       if (params.after !== undefined && params.before !== undefined) {
         throw new InvalidParams('params.after and params.before cannot be used together')
       }
@@ -163,7 +164,13 @@ export function createPanes(
       const reply = await askPane('cell:new', (): CellNewRequest => {
         const cell = cellOf(pty)
         const place = target === undefined ? undefined : placeOf(target)
-        return { cwd, ...(cell && { cell }), ...(command && { command }), ...(place && { place }) }
+        return {
+          cwd,
+          ...(cell && { cell }),
+          ...(command && { command }),
+          ...(place && { place }),
+          ...(background && { background })
+        }
       })
       if (!reply.cell) throw new Error('the window answered without a cell')
       return { pane: reply.pane, pty: reply.pty, cell: reply.cell }

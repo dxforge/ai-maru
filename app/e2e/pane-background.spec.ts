@@ -163,6 +163,74 @@ test('maru pane new --background 로 띄운 pane 은 background 로 pty 가 돌�
   await expect(screen(page, 1)).toShow('started-7')
 })
 
+test('maru cell new --background 로 연 cell 은 화면에 뜨지 않고, 사이드바 줄로 꺼내면 같은 pty 다', async ({
+  launch,
+  dataDir
+}) => {
+  const { page } = await launch()
+  await typesInto(page, 0, 'caller')
+  const caller = (await panes(page).first().getAttribute('data-pty'))!
+  // 끝 상태만 보면 새 cell 이 잠깐 보였다가 숨은 경우를 놓치므로, 새 cell 이 그려지거나 class 가 바뀔 때마다 그 상태를 남긴다.
+  await page.evaluate(() => {
+    const seen: string[] = []
+    ;(window as unknown as { seen: string[] }).seen = seen
+    const note = (el: Element): void => {
+      if (!el.classList.contains('panes')) return
+      const shown = Array.from(el.querySelectorAll('.pane')).some((p) => !p.matches('.background'))
+      seen.push(
+        `${(el as HTMLElement).dataset.cell}:${el.matches('.empty') ? 'empty' : 'shown'}:${shown}`
+      )
+    }
+    new MutationObserver((records) => {
+      for (const r of records) {
+        if (r.type === 'attributes') note(r.target as Element)
+        r.addedNodes.forEach((n) => n instanceof Element && note(n))
+      }
+    }).observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['class']
+    })
+  })
+
+  const out = await cli(dataDir, caller, [
+    'cell',
+    'new',
+    '--background',
+    'bash',
+    '-c',
+    'echo started-$((5+6)); read x'
+  ])
+  const [head, row] = out.trim().split('\n')
+  expect(head).toBe('PANE\tPTY\tCELL')
+  const [, pty, cell] = row.split('\t')
+  await expect(cellItems(page)).toHaveCount(2)
+  const opened = page.locator(`.panes[data-cell="${cell}"]`)
+  await expect(opened).toHaveClass(/empty/)
+  await expect(opened).toBeHidden()
+  await expect(opened.locator('.pane')).toHaveClass(/background/)
+  await expect(opened.locator('.pane')).toHaveAttribute('data-pty', pty)
+  await expect(cellItems(page).nth(0)).toHaveClass(/focused/)
+  await expect(panes(page).first().locator('.terminal-view')).toHaveClass(/active/)
+  const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen)
+  expect(seen.filter((s) => s.startsWith(`${cell}:`))).not.toHaveLength(0)
+  expect(seen.filter((s) => s.startsWith(`${cell}:`) && !s.endsWith(':empty:false'))).toEqual([])
+  const listed = (await cli(dataDir, caller, ['pane', 'list']))
+    .split('\n')
+    .find((l) => l.includes(pty))!
+  expect(listed.split('\t').at(-1)).toBe('background')
+
+  await expect(paneRowsOf(page, 1).first()).toHaveAttribute('aria-label', /\. Background$/)
+  await paneRowsOf(page, 1).first().click()
+  await expect(opened).not.toHaveClass(/empty/)
+  await expect(opened).toHaveClass(/selected/)
+  await expect(panes(page)).toHaveCount(1)
+  await expect(panes(page).first()).toHaveAttribute('data-pty', pty)
+  await expect(panes(page).first()).not.toHaveClass(/background/)
+  await expect(screen(page, 0)).toShow('started-11')
+})
+
 test('maru pane background 로 떠 있는 pane 을 돌리고, ⌘P 전환기에서 그 pane 을 고르면 꺼낸다. 다른 pane 이 maru pane background 로 포커스 없는 pane 을 돌려도 입력창의 포커스는 그대로다', async ({
   launch,
   dataDir

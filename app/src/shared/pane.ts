@@ -26,7 +26,7 @@ export type PaneNewRequest = PaneTarget & {
  * renderer 는 새 cell 을 그 뒤에 놓는다. main 이 모르는 pty 면 `cell` 은 없다. `place.cell` 은 `after`·`before` 로
  * 가리킨 pty 의 cell id 다. `place` 가 있으면 renderer 는 새 cell 을 그 cell 의 뒤(`place.before` 면 앞)에 놓는다.
  */
-export type CellNewRequest = Pick<PaneNewRequest, 'cwd' | 'command'> & {
+export type CellNewRequest = Pick<PaneNewRequest, 'cwd' | 'command' | 'background'> & {
   cell?: string
   place?: { cell: string; before: boolean }
 }
