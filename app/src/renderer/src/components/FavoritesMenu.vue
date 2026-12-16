@@ -55,7 +55,7 @@ onMounted(() => {
   document.addEventListener('keydown', onKeydown, true)
   document.addEventListener('scroll', onScroll, true)
 })
-// 목록을 띄운 조건(cell 이 있다, 즐겨찾기가 있다)이 사라져 목록이 unmount 될 때도 열림 상태를 지운다. 지우지 않으면
+// 목록을 띄운 조건(카드가 보인다, 즐겨찾기가 있다)이 사라져 목록이 unmount 될 때도 열림 상태를 지운다. 지우지 않으면
 // 조건이 돌아올 때 누르지 않은 목록이 다시 뜬다.
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKeydown, true)

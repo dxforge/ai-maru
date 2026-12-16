@@ -802,8 +802,9 @@ test('End everything 으로 끄면 터미널을 끝내고, keep 을 켠 workspac
   const again = await launch(shell)
   await expect(workspaceNames(again.page)).toHaveCount(2)
   await expect(workspaceNames(again.page).nth(0)).toHaveText('atlas')
-  // workspace 디렉토리 줄 아래에 같은 디렉토리의 즐겨찾기 줄이 붙는다.
-  await expect(dirRows(again.page)).toHaveText(['~/sub', '~/sub'])
+  // cell 이 없어도 즐겨찾기 줄을 펼치지 않고 디렉토리 줄 끝에 그 수를 단다.
+  await expect(dirRows(again.page)).toHaveText(['~/sub'])
+  await expect(moreButton(again.page, 0)).toHaveText('+1')
   await expect(cellItems(again.page)).toHaveCount(1)
   await run(again.page, 'echo up-$((1+1))', 'up-2')
 })
@@ -863,6 +864,53 @@ test('keep 을 켠 workspace 의 cell 을 즐겨찾기에 넣어도 줄이 옮�
   const again = await launch(shell)
   await openFavorites(again.page, 1)
   await expect(favoriteItems(again.page)).toContainText('sub')
+})
+
+test('cell 이 없는 keep 을 켠 workspace 의 카드도 디렉토리 줄 하나에 즐겨찾기 수를 달고, 마지막 cell 이 닫혀도 열린 목록은 남으며, 목록에서 고르면 뜬 런처에서 고른 셸을 그 디렉토리로 열고, 목록에서 마지막 즐겨찾기를 빼면 수와 목록이 사라진다', async ({
+  launch,
+  dataDir
+}) => {
+  const home = zshHome(dataDir, 'sub', 'lib')
+  const launched = await launch({ SHELL: '/bin/zsh', HOME: home })
+  const { page } = launched
+  await run(page, 'cd sub && echo in-$((1+1))', 'in-2')
+  await newCell(launched, 2)
+  await run(page, 'cd ~/lib && echo lib-$((1+1))', 'lib-2')
+  await keepWorkspace(page, 0)
+  await cellItems(page).nth(1).hover()
+  await cellFavorite(page, 1).click()
+  await expect(cellFavorite(page, 1)).toHaveAttribute('aria-pressed', 'true')
+  await newWorkspace(launched, 3)
+  await cellItems(page).nth(1).click()
+  await page.keyboard.type('exit\n')
+  await expect(cellItems(page)).toHaveCount(2)
+  await expect(dirRows(page)).toHaveText(['~/sub'])
+  await expect(moreButton(page, 0)).toHaveText('+1')
+
+  await cellItems(page).nth(0).click()
+  await openFavorites(page, 0)
+  await page.keyboard.type('exit\n')
+  await expect(cellItems(page)).toHaveCount(1)
+  await expect(dirRows(page)).toHaveText(['~/sub'])
+  await expect(moreButton(page, 0)).toHaveText('+1')
+  await expect(favoriteItems(page)).toHaveText(['lib'])
+
+  await favoriteItems(page).click()
+  await expect(favoritesMenu(page)).toHaveCount(0)
+  await expect(launcher(page)).toBeVisible()
+  await page.keyboard.type('shell')
+  await page.keyboard.press('Enter')
+  await expect(launcher(page)).toHaveCount(0)
+  await expect(cellItems(page)).toHaveCount(2)
+  await run(page, 'pwd', `${home}/lib`)
+  await page.keyboard.type('exit\n')
+  await expect(cellItems(page)).toHaveCount(1)
+
+  await openFavorites(page, 0)
+  await removeFavorite(page, 'lib')
+  await expect(favoritesMenu(page)).toHaveCount(0)
+  await expect(moreButton(page, 0)).toHaveCount(0)
+  await expect(dirRows(page)).toHaveText(['~/sub'])
 })
 
 test('keep 을 켜지 않은 workspace 에는 별로도 메뉴의 Toggle Favorite 로도 즐겨찾기를 넣지 못하고, keep 을 켜면 넣으며, 즐겨찾기 목록에서 빼면 그 디렉토리의 cell 도 ★ 가 빠지고, keep 을 끄면 즐겨찾기도 지우고 Undo 로 함께 되돌린다', async ({
