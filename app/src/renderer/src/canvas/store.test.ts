@@ -1341,6 +1341,8 @@ describe('discard', () => {
     c.put(md('a', 'A2'))
     c.put(md('n', 'N'))
     expect(c.discard(k('a'))).toBe(true)
+    expect(c.docs.value.map((d) => d.id)).toEqual(['b'])
+    expect(c.entries().map((d) => d.id)).not.toContain('a')
     expect(c.discard(k('n'))).toBe(true)
     expect(p.held.value).toBe(0)
     p.hold(false)
