@@ -6,9 +6,11 @@ import {
   type CanvasListQuery,
   type CanvasListReply,
   type CanvasReadError,
+  type CanvasRemoveQuery,
+  type CanvasRemoveReply,
   type CanvasRow
 } from '../../../shared/canvas'
-import { sourceOf, type CanvasEntry } from './store'
+import { docKey, sourceOf, type CanvasEntry } from './store'
 
 export type Known = (cell: string) => boolean
 
@@ -58,10 +60,7 @@ export function getDoc(
   const bad = unknownCell(entries, knows, cell)
   if (bad) return bad
   const found = entries.filter((e) => e.id === id && (cell === undefined || cellOf(e) === cell))
-  if (!found.length) {
-    const where = cell === undefined ? '' : cell === null ? ' without a cell' : ` in cell ${cell}`
-    return { error: 'no_doc', message: `no document ${id}${where}` }
-  }
+  if (!found.length) return noDoc(id, cell)
   if (found.length > 1) {
     const cells = found.map((e) => cellOf(e) ?? NO_CELL).join(', ')
     return {
@@ -70,6 +69,19 @@ export function getDoc(
     }
   }
   return { doc: docText(found[0]!) }
+}
+
+export function removeDoc(
+  discard: (key: string) => boolean,
+  query: CanvasRemoveQuery
+): CanvasRemoveReply {
+  const { id, cell } = query
+  return discard(docKey(id, cell ?? undefined)) ? { removed: true } : noDoc(id, cell)
+}
+
+function noDoc(id: string, cell: string | null | undefined): CanvasReadError {
+  const where = cell === undefined ? '' : cell === null ? ' without a cell' : ` in cell ${cell}`
+  return { error: 'no_doc', message: `no document ${id}${where}` }
 }
 
 function docText(entry: CanvasEntry): CanvasDocText {

@@ -21,7 +21,7 @@ import { chords, commandKeys, matchesKeys, secondaryCommand } from '../../shared
 import { isLight, uiColors, xtermTheme } from '../../shared/theme'
 import { putAndCheck } from './canvas/blockCheck'
 import { parseMermaid } from './canvas/mermaid'
-import { getDoc, listRows } from './canvas/read'
+import { getDoc, listRows, removeDoc } from './canvas/read'
 import { createCanvas, openCells } from './canvas/store'
 import { svgError } from './canvas/svgBlocks'
 import { createSeenTracker } from './pty/seen'
@@ -129,6 +129,9 @@ window.maru.onCanvasList((query, request) =>
 )
 window.maru.onCanvasGet((query, request) =>
   window.maru.canvasReply(request, getDoc(canvas.entries(), canvas.knows, query))
+)
+window.maru.onCanvasRemove((query, request) =>
+  window.maru.canvasReply(request, removeDoc(canvas.discard, query))
 )
 
 const barPanels = computed((): Panel[] => [

@@ -253,13 +253,35 @@ export function createCanvas(opener: Opener = memoryOpener(), now: () => number 
     return list
   }
 
-  function remove(key: string): void {
+  /**
+   * 패널의 삭제 버튼은 보이는 카드만 지운다. 붙잡혀 쌓인 같은 문서는 사용자가 아직 보지 못한 새 문서이므로, 놓을 때 새 문서처럼
+   * 든다. 지운 문서가 있었으면 true 를 돌려준다.
+   */
+  function remove(key: string): boolean {
     const i = docs.value.findIndex((d) => d.key === key)
-    if (i === -1) return
+    if (i === -1) return false
     release(docs.value[i])
     docs.value.splice(i, 1)
     expanded.delete(key)
     zooms.delete(key)
+    return true
+  }
+
+  /**
+   * `canvas.remove` 요청이 부른다. 목록의 문서와 함께, 붙잡혀 쌓였거나 강조를 기다리는 같은 key 의 문서도 지운다. 남기면 쌓인
+   * 것을 놓거나 강조가 끝날 때 지운 문서가 다시 들기 때문이다. 지운 문서가 있었으면 true 를 돌려준다. 계약은
+   * `docs/contracts/cell-and-window-requests.md` 의 remove 절에 있다.
+   */
+  function discard(key: string): boolean {
+    const kept: CanvasEntry[] = []
+    for (const e of held.value) {
+      if (e.key === key) release(e)
+      else kept.push(e)
+    }
+    const inHeld = kept.length < held.value.length
+    if (inHeld) held.value = kept
+    const inWaiting = waiting.delete(key)
+    return remove(key) || inHeld || inWaiting
   }
 
   function expand(key: string, on: boolean): void {
@@ -389,6 +411,7 @@ export function createCanvas(opener: Opener = memoryOpener(), now: () => number 
     docs: readonly(docs),
     knows: (cell: string): boolean => cellOf(cell) !== undefined,
     entries,
+    discard,
     sync,
     put,
     of,

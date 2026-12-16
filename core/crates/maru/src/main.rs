@@ -46,6 +46,7 @@
 //! | `canvas.put` | `text`(문자열)·`path`(절대경로 문자열) 가운데 하나, `id`(빈 문자열이 아닌 문자열, 선택), `title`(문자열, 선택) | `{"id":<문서 id>,"blocks":[{"index","kind","line","error"}…](그리지 못한 블록이 있을 때),"unchecked":true(검사가 끝나지 않았을 때)}` |
 //! | `canvas.list` | `cell`(cell id 나 `"-"`, 선택)·`all`(bool, 선택) 가운데 하나 | `{"docs":[{"cell","id","title","kind","path","pty","at"}…]}` |
 //! | `canvas.get` | `id`(빈 문자열이 아닌 문자열), `cell`(cell id 나 `"-"`, 선택) | `{"cell","id","title","kind","path","pty","at","text","name","line"}` |
+//! | `canvas.remove` | `id`(빈 문자열이 아닌 문자열) | `null` |
 //! | `inbox.push` | `to`(pty id), `text`(빈 문자열이 아닌 문자열) | `null` |
 //! | `inbox.read` | 없음 | `{"messages":[{"from":<보낸 pty id>,"text":<본문>}…]}` |
 //! | `monitor.subscribe` | `ancestors`(양의 정수 배열) | `null` |
@@ -120,6 +121,10 @@
 //! 원문(mermaid 파일은 그 파일 내용)이고 이미지에는 없다. `name` 은 이미지의 이름, `line` 은 링크로 연 코드 문서의
 //! 줄이다. `cell` 이 없으면 부른 pty 의 cell 에서, 앱이 그 cell 을 모르면 모든 cell 에서 `id` 를 찾는다. 없는 문서·
 //! 모르는 cell·여러 cell 에서 찾은 `id` 는 이유를 담은 `invalid_params` 다.
+//!
+//! `canvas.remove` 는 부른 pty 의 cell 에서 `id` 의 문서를 지운다. 지우는 문서는 같은 `id` 로 `canvas.put` 을 부르면
+//! 바뀌는 문서다. 앱이 그 cell 을 모르면 cell 이 없는 문서에서 찾는다. 이미지도 같다. 없는 문서는 이유를 담은
+//! `invalid_params` 다.
 //!
 //! `inbox.push` 는 `to` pty 에 메시지를 보낸다. `to` 가 `p-` 와 hex 8자리가 아니거나 그 pty 가 끝났으면
 //! `invalid_params` 다. `to` 를 구독하는 연결이 있으면 알림을 보내고, 본문이 알림에 다 실렸으면 읽은
@@ -746,6 +751,12 @@ enum CanvasCommand {
         #[arg(long)]
         cell: Option<String>,
     },
+    /// Remove this cell's Canvas document with this id. Outside an app cell, removes the document
+    /// with no cell.
+    Rm {
+        /// The document's id, as `maru canvas list` shows it.
+        id: String,
+    },
 }
 
 /// exit code 를 1 이 아닌 값으로 정한 거절이다. `main` 이 `code` 로 끝낸다.
@@ -798,6 +809,10 @@ fn run(command: Command) -> Result<()> {
             CanvasCommand::Put { id, title, file } => canvas_put(id, title, file)?,
             CanvasCommand::List { cell, all } => canvas_list(cell, all)?,
             CanvasCommand::Get { id, cell } => canvas_get(id, cell)?,
+            CanvasCommand::Rm { id } => {
+                let params = Map::from_iter([("id".to_owned(), id.into())]);
+                call(&target()?, "canvas.remove", params)?;
+            }
         },
         Command::Inbox { command } => match command {
             InboxCommand::Push { pty, message } => inbox_push(pty, message)?,

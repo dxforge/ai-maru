@@ -902,6 +902,26 @@ test('두 cell 이 같은 id 로 보낸 문서는 따로 남고, 접기와 ✕ �
   await expect(titles(page)).toHaveText(['From first'])
 })
 
+test('maru canvas rm 은 부른 cell 의 그 id 문서만 지우고, 없는 id 면 이유와 함께 실패한다', async ({
+  launch
+}) => {
+  const launched = await launch()
+  const { app, page } = launched
+  await putCanvas(app, { id: 'f', kind: 'markdown', text: 'one', title: 'From first' })
+  await newCell(launched, 2)
+  await putCanvas(app, { id: 'f', kind: 'markdown', text: 'two', title: 'From second' })
+  await viewButton(page).click()
+  await viewMenu(page).locator('.all').click()
+  await leavePanel(page)
+  await expect(titles(page)).toHaveText(['From second', 'From first'])
+
+  await run(page, 'maru canvas rm f; echo rm-$?', 'rm-0')
+  await expect(titles(page)).toHaveText(['From first'])
+  await run(page, 'maru canvas rm f; echo again-$?', 'again-1')
+  await expect(screen(page)).toShow(/no document f in cell c-[0-9a-f]+\n/)
+  await expect(titles(page)).toHaveText(['From first'])
+})
+
 test('maru canvas put 은 다른 cell 을 보는 중에도, 접은 카드를 같은 id 로 바꿀 때도, 커서가 패널 안에 있을 때도 그리지 못한 블록을 알리고, maru canvas list·get 은 아직 끼우지 않은 문서도 읽는다', async ({
   launch,
   dataDir

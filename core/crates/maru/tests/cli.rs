@@ -2677,6 +2677,34 @@ fn canvas_get_shows_the_apps_reason_for_a_missing_document() {
 }
 
 #[test]
+fn canvas_rm_sends_the_id_and_prints_nothing() {
+    let (out, req) = canvas_call(&["canvas", "rm", "plan"], Value::Null);
+
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(req["method"], "canvas.remove");
+    assert_eq!(req["params"]["id"], "plan");
+    assert!(req["params"].get("cell").is_none(), "{req}");
+    assert_eq!((stdout(&out).as_str(), stderr(&out).as_str()), ("", ""));
+}
+
+#[test]
+fn canvas_rm_shows_the_apps_reason_for_a_missing_document() {
+    let tmp = tmpdir();
+    let sock = sock_in(&tmp);
+    let server = serve_once(&sock, |req| {
+        error(
+            req,
+            -32602,
+            "no document plan in cell c-1a2b3c4d",
+            json!({ "code": "invalid_params" }),
+        )
+    });
+    let out = maru(Some(&sock), &["canvas", "rm", "plan"]);
+    server.join().unwrap();
+    assert_fails_with(&out, "no document plan in cell c-1a2b3c4d");
+}
+
+#[test]
 fn canvas_get_prints_a_large_document_whole() {
     let text = "0123456789abcde\n".repeat(6 * 1024 * 1024 / 16);
     let doc = json!({ "cell": null, "id": "big", "title": "big", "kind": "code", "at": "x", "text": text.clone() });
