@@ -458,31 +458,8 @@ const keepTip = (kept: boolean): string =>
               <span class="state"><LeadIcon name="folder-root" /></span>
               <span class="title">{{ line.path }}</span>
             </button>
-            <template v-if="!entries.length">
-              <div v-for="f in favorites" :key="f.dir" class="dir-line">
-                <button
-                  v-tooltip="f.path"
-                  class="row dir-row"
-                  :aria-label="`Open ${f.name}`"
-                  @mousedown.prevent
-                  @click="openRow($event, w.key, f.dir)"
-                >
-                  <span class="state"><LeadIcon name="folder" /></span>
-                  <span class="title">{{ f.path }}</span>
-                </button>
-                <button
-                  v-tooltip="'Remove from Favorites'"
-                  class="remove"
-                  :aria-label="`Remove ${f.name} from Favorites`"
-                  @mousedown.prevent
-                  @click="emit('removeFavorite', w.key, f.dir)"
-                >
-                  <X class="text-icon" />
-                </button>
-              </div>
-            </template>
             <button
-              v-else-if="favorites.length"
+              v-if="favorites.length"
               v-tooltip="favoritesFor?.key === w.key ? undefined : 'Favorites'"
               class="more"
               :aria-label="`${favorites.length} ${favorites.length === 1 ? 'favorite' : 'favorites'}`"
@@ -495,7 +472,7 @@ const keepTip = (kept: boolean): string =>
             </button>
           </div>
           <FavoritesMenu
-            v-if="line && favoritesFor?.key === w.key && entries.length && favorites.length"
+            v-if="line && favoritesFor?.key === w.key && favorites.length"
             :root="line"
             :favorites="favorites"
             :card="favoritesFor.card"
@@ -768,8 +745,10 @@ const keepTip = (kept: boolean): string =>
   border-top: 1px solid var(--line);
 }
 
+/* cell 이 없는 카드에서 즐겨찾기 목록을 열면 목록이 workspace 의 마지막 자식이 된다. */
 .group:last-child,
-.dir-card:last-child {
+.dir-card:last-child,
+.dir-card:has(+ .favorites-menu:last-child) {
   margin-bottom: 0;
 }
 
@@ -803,8 +782,7 @@ const keepTip = (kept: boolean): string =>
   color: var(--faint);
 }
 
-/* 테두리 대신 안쪽으로 그은 outline 이라 박스 높이가 열린 cell 과 같다. 줄마다 radius 를 주지 않고 카드에서 자른다. 펼친
-   즐겨찾기 줄이 있으면 첫 줄·끝 줄이 바뀌기 때문이다. */
+/* 테두리 대신 안쪽으로 그은 outline 이라 박스 높이가 열린 cell 과 같다. 디렉토리 줄의 hover 배경은 카드의 radius 로 자른다. */
 .dir-card {
   overflow: hidden;
   outline: 1px dashed color-mix(in srgb, var(--fg) 18%, transparent);
@@ -839,16 +817,14 @@ const keepTip = (kept: boolean): string =>
   color: var(--muted);
 }
 
-.pane-line,
-.dir-line {
+.pane-line {
   position: relative;
   display: flex;
   align-items: center;
 }
 
 /* `.kill` 처럼 키보드로도 닿게 display 대신 opacity 로 숨긴다. */
-.favorite,
-.remove {
+.favorite {
   position: absolute;
   right: var(--space-3);
   width: 16px;
@@ -861,19 +837,8 @@ const keepTip = (kept: boolean): string =>
 }
 
 .pane-line:hover .favorite,
-.favorite:focus-visible,
-.dir-line:hover .remove,
-.remove:focus-visible {
+.favorite:focus-visible {
   opacity: 1;
-}
-
-.remove:hover {
-  background: var(--hover);
-  color: var(--fg);
-}
-
-.dir-line:hover > .dir-row {
-  background: var(--hover);
 }
 
 .favorite.on,
@@ -889,8 +854,7 @@ const keepTip = (kept: boolean): string =>
   display: none;
 }
 
-.pane-line:has(.favorite):hover > .pane-row,
-.dir-line:hover > .dir-row {
+.pane-line:has(.favorite):hover > .pane-row {
   padding-right: calc(var(--space-3) + 16px + var(--space-2));
 }
 
