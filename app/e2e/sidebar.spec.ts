@@ -802,7 +802,6 @@ test('End everything 으로 끄면 터미널을 끝내고, keep 을 켠 workspac
   const again = await launch(shell)
   await expect(workspaceNames(again.page)).toHaveCount(2)
   await expect(workspaceNames(again.page).nth(0)).toHaveText('atlas')
-  // cell 이 없어도 즐겨찾기 줄을 펼치지 않고 디렉토리 줄 끝에 그 수를 단다.
   await expect(dirRows(again.page)).toHaveText(['~/sub'])
   await expect(moreButton(again.page, 0)).toHaveText('+1')
   await expect(cellItems(again.page)).toHaveCount(1)

@@ -141,8 +141,8 @@ export function dirRow(dir: string, home?: string): DirRow {
 }
 
 /**
- * 점선 카드와 즐겨찾기 목록의 즐겨찾기 줄이다. `path` 는 workspace 디렉토리(`base`) 아래면 그로부터의 상대 경로를, 밖이면
- * 홈을 `~` 로 쓴 경로를 쓴다. 두 곳 모두 맨 위 줄에 workspace 디렉토리가 보이기 때문이다.
+ * 즐겨찾기 목록의 즐겨찾기 줄이다. `path` 는 workspace 디렉토리(`base`) 아래면 그로부터의 상대 경로를, 밖이면 홈을 `~` 로
+ * 쓴 경로를 쓴다. 목록의 맨 위 줄에 workspace 디렉토리가 보이기 때문이다.
  */
 export function favoriteRow(dir: string, base: string | undefined, home?: string): DirRow {
   const row = dirRow(dir, home)

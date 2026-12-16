@@ -745,8 +745,10 @@ const keepTip = (kept: boolean): string =>
   border-top: 1px solid var(--line);
 }
 
+/* cell 이 없는 카드에서 즐겨찾기 목록을 열면 목록이 workspace 의 마지막 자식이 된다. */
 .group:last-child,
-.dir-card:last-child {
+.dir-card:last-child,
+.dir-card:has(+ .favorites-menu:last-child) {
   margin-bottom: 0;
 }
 
