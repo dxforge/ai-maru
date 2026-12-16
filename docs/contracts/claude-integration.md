@@ -34,7 +34,7 @@ plugin 의 `.mcp.json` 이 `${MARU_CLI} mcp` 를 MCP 서버로 띄운다.
 
 - 코드: `main.rs` 의 `mcp_reply`·`relay` ↔ `mcp.ts` 의 `mcpHandlers`
 - 바꾸면: `maru mcp` 가 도구를 알게 하면 도구를 더할 때 앱과 `maru` 를 함께 바꿔야 한다.
-- 테스트: `core/crates/maru/tests/mcp.rs` › `relays_each_message_as_an_mcp_message_request_and_writes_the_reply`, `lines_that_are_not_messages_get_json_rpc_errors_without_reaching_the_app`, `mcp.test.ts` › 「tools/list 는 canvas_put·canvas_list·canvas_get 을 돌려준다」
+- 테스트: `core/crates/maru/tests/mcp.rs` › `relays_each_message_as_an_mcp_message_request_and_writes_the_reply`, `lines_that_are_not_messages_get_json_rpc_errors_without_reaching_the_app`, `mcp.test.ts` › 「tools/list 는 canvas_put·canvas_list·canvas_get·canvas_remove 를 돌려준다」
 
 ## 예외: `canvas_put` 의 `file` 은 `maru mcp` 가 절대경로로 바꾼다
 
@@ -42,7 +42,7 @@ plugin 의 `.mcp.json` 이 `${MARU_CLI} mcp` 를 MCP 서버로 띄운다.
 
 - 코드: `main.rs` 의 `read_file_argument`·`file_path` ↔ `mcp.ts` 의 `callTool` → `canvas.ts` 의 `createCanvasRequests`(`put`)
 - 바꾸면: 앱이 `file` 을 받게 하면 앱의 cwd 기준으로 풀려 다른 파일을 연다.
-- 테스트: `mcp.rs` › `sends_a_relative_file_as_its_absolute_path_without_reading_it`, `relays_canvas_list_and_canvas_get_unchanged`, `mcp.test.ts` › 「maru mcp 가 file 을 바꾼 path 를 canvas.put 처리로 넘긴다」
+- 테스트: `mcp.rs` › `sends_a_relative_file_as_its_absolute_path_without_reading_it`, `relays_canvas_list_canvas_get_and_canvas_remove_unchanged`, `mcp.test.ts` › 「maru mcp 가 file 을 바꾼 path 를 canvas.put 처리로 넘긴다」
 
 ## 앱은 MCP 세션의 상태를 두지 않는다
 

@@ -537,14 +537,15 @@ describe('createCanvasRequests', () => {
     await expect(res).resolves.toEqual({ id: 'd' })
   })
 
-  it('list·get 은 마감까지 답이 없으면 실패한다', async () => {
+  it('list·get·remove 는 마감까지 답이 없으면 실패한다', async () => {
     vi.useFakeTimers()
     const { win } = silentWindow()
     const requests = createCanvasRequests(() => win, readyWindow(), noCell)
     const list = requests.list({}, 'p-1').catch((e: unknown) => e)
     const get = requests.get({ id: 'd' }, 'p-1').catch((e: unknown) => e)
+    const remove = requests.remove({ id: 'd' }, 'p-1').catch((e: unknown) => e)
     await vi.advanceTimersByTimeAsync(MS)
-    for (const err of [await list, await get]) {
+    for (const err of [await list, await get, await remove]) {
       expect(err).toBeInstanceOf(Error)
       expect(err).not.toBeInstanceOf(InvalidParams)
       expect((err as Error).message).toBe('the window did not answer within 8s')
@@ -590,6 +591,49 @@ describe('createCanvasRequests', () => {
     requests.reply(sent[0]![2], { doc })
     await expect(res).resolves.toEqual(doc)
   })
+
+  it.each([
+    ['c-1', { id: 'd', cell: 'c-1' }],
+    [undefined, { id: 'd', cell: null }]
+  ])(
+    'remove 를 부른 pty 의 cell 이 %s 이면 창에 %j 를 지우라고 하고, 지웠다는 답이면 null 이다',
+    async (caller, query) => {
+      const { win, sent } = silentWindow()
+      const requests = createCanvasRequests(
+        () => win,
+        readyWindow(),
+        () => caller
+      )
+      const res = requests.remove({ id: 'd', cell: 'c-2b3c4d5e' }, 'p-1')
+      await new Promise((r) => setTimeout(r))
+      expect(sent).toEqual([['canvas:remove', query, expect.any(Number)]])
+      requests.reply(sent[0]![2], { removed: true })
+      await expect(res).resolves.toBeNull()
+    }
+  )
+
+  it('remove 를 창이 찾지 못했다고 답하면 그 이유로 InvalidParams 다', async () => {
+    const { win, sent } = silentWindow()
+    const requests = createCanvasRequests(() => win, readyWindow(), noCell)
+    const res = requests.remove({ id: 'd' }, 'p-1').catch((e: unknown) => e)
+    await new Promise((r) => setTimeout(r))
+    requests.reply(sent[0]![2], { error: 'no_doc', message: 'no document d without a cell' })
+    const err = await res
+    expect(err).toBeInstanceOf(InvalidParams)
+    expect((err as Error).message).toBe('no document d without a cell')
+  })
+
+  it.each([[{}], [{ id: '' }], [{ id: 3 }]])(
+    'remove %j 는 창에 묻지 않고 InvalidParams 다',
+    async (params) => {
+      const { win, sent } = silentWindow()
+      const err = await createCanvasRequests(() => win, readyWindow(), noCell)
+        .remove(params, 'p-1')
+        .catch((e: unknown) => e)
+      expect(err).toBeInstanceOf(InvalidParams)
+      expect(sent).toEqual([])
+    }
+  )
 
   it('창이 찾지 못했다고 답하면 그 이유로 InvalidParams 다', async () => {
     const { win, sent } = silentWindow()

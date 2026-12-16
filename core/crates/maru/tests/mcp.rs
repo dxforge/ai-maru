@@ -245,10 +245,10 @@ fn sends_text_and_file_together_unchanged_for_the_app_to_refuse() {
 }
 
 #[test]
-fn relays_canvas_list_and_canvas_get_unchanged() {
+fn relays_canvas_list_canvas_get_and_canvas_remove_unchanged() {
     let tmp = tmpdir();
     let sock = sock_in(&tmp);
-    let app = serve(&sock, 2, echo());
+    let app = serve(&sock, 3, echo());
     let mut mcp = Mcp::spawn(Some(&sock), tmp.path());
     // `file` 을 경로로 바꾸는 것은 `canvas_put` 뿐이다.
     let calls = [
@@ -262,6 +262,11 @@ fn relays_canvas_list_and_canvas_get_unchanged() {
             "tools/call",
             json!({ "name": "canvas_get", "arguments": { "id": "plan", "cell": "-", "file": "a.md" } }),
         ),
+        request(
+            6,
+            "tools/call",
+            json!({ "name": "canvas_remove", "arguments": { "id": "plan", "file": "a.md" } }),
+        ),
     ];
     for call in &calls {
         mcp.send(call);
@@ -271,7 +276,7 @@ fn relays_canvas_list_and_canvas_get_unchanged() {
     let reqs = app.join().unwrap();
 
     assert!(status.success());
-    assert_eq!(out.len(), 2, "{out:?}");
+    assert_eq!(out.len(), 3, "{out:?}");
     for (req, call) in reqs.iter().zip(&calls) {
         assert_eq!(&req["params"]["message"], call);
     }

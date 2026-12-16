@@ -90,7 +90,15 @@ main 에는 Canvas 문서 목록이 없다. `canvas.list`·`canvas.get` 은 창�
 
 - 코드: `canvas.ts` 의 `createCanvasRequests`(`list`·`get`·`readReply`) ↔ preload 의 `onCanvasList`·`onCanvasGet`·`canvasReply` ↔ `App.vue` → `renderer/src/canvas/read.ts` 의 `listRows`·`getDoc` ↔ `store.ts` 의 `entries`·`knows` ↔ `shared/canvas.ts` 의 `CanvasListQuery`·`CanvasGetQuery`·`CanvasReadError`
 - 바꾸면: renderer 가 `docs` 만 읽으면 hold 중에 넣은 문서를 넣은 claude 가 바로 읽지 못한다. main 이 문서 사본을 두면 renderer 의 목록과 어긋난다.
-- 테스트: `read.test.ts` › 「cell 없이 찾으면 하나뿐일 때 그것을, 여러 cell 에 있으면 그 cell 들을 알린다」, 「아는 cell 이면 문서가 없어도 빈 목록이고, 문서만 남은 닫힌 cell 도 아는 cell 이다」, `store.test.ts` › 「붙잡혀 아직 넣지 않은 문서를 넣을 때와 같은 자리·같은 key 한 번으로 든다」, `canvas.test.ts` › 「list·get 은 마감까지 답이 없으면 실패한다」
+- 테스트: `read.test.ts` › 「cell 없이 찾으면 하나뿐일 때 그것을, 여러 cell 에 있으면 그 cell 들을 알린다」, 「아는 cell 이면 문서가 없어도 빈 목록이고, 문서만 남은 닫힌 cell 도 아는 cell 이다」, `store.test.ts` › 「붙잡혀 아직 넣지 않은 문서를 넣을 때와 같은 자리·같은 key 한 번으로 든다」, `canvas.test.ts` › 「list·get·remove 는 마감까지 답이 없으면 실패한다」
+
+## remove 는 부른 cell 의 문서를 넣을 때와 같은 key 로 찾아 지운다
+
+`canvas.remove` 는 `cell` 인자를 받지 않는다. main 이 부른 pty 의 cell 을 붙여 창에 넘기고, cell 을 못 찾으면 cell 이 없는 문서를 지우라고 넘긴다. 같은 id 로 `canvas.put` 을 부르면 바뀌는 문서가 지워지는 문서다. renderer 는 목록의 문서와 함께 hold 중에 쌓인 문서와 강조를 기다리는 코드 문서도 같은 key 면 지운다. 셋 가운데 아무 데도 없으면 `no_doc` 으로 답하고, main 은 이것을 `invalid_params` 로 돌려준다.
+
+- 코드: `canvas.ts` 의 `createCanvasRequests`(`remove`) ↔ preload 의 `onCanvasRemove`·`canvasReply` ↔ `App.vue` → `read.ts` 의 `removeDoc` ↔ `store.ts` 의 `discard` ↔ `shared/canvas.ts` 의 `CanvasRemoveQuery`
+- 바꾸면: `discard` 가 `docs` 만 지우면 `canvas.remove` 가 성공한 뒤에도 `canvas.list`·`get` 이 그 문서를 읽고, hold 를 놓거나 강조가 끝날 때 문서가 다시 든다.
+- 테스트: `store.test.ts` › 「붙잡혀 쌓인 같은 문서도 지워, 놓아도 다시 들지 않는다」, 「강조를 기다리는 코드 문서도 지워, 기다리는 시간이 지나도 들지 않는다」, `canvas.test.ts` › 「remove 를 부른 pty 의 cell 이 %s 이면 창에 %j 를 지우라고 하고, 지웠다는 답이면 null 이다」, `app/e2e/canvas.spec.ts` › 「maru canvas rm 은 부른 cell 의 그 id 문서만 지우고, 없는 id 면 이유와 함께 실패한다」
 
 ## job 표는 main 이 갖고 renderer 는 사본만 받는다
 

@@ -64,7 +64,18 @@ export const CANVAS_GET_TOOL = {
   }
 }
 
-const TOOLS = [CANVAS_PUT_TOOL, CANVAS_LIST_TOOL, CANVAS_GET_TOOL]
+export const CANVAS_REMOVE_TOOL = {
+  name: 'canvas_remove',
+  description:
+    "Remove a document from the AI Maru Canvas panel. Removes only this session's cell's document with that id, the one canvas_put with the same id would replace. Images are removed the same way.",
+  inputSchema: {
+    type: 'object',
+    properties: { id: { type: 'string', description: 'Document id.' } },
+    required: ['id']
+  }
+}
+
+const TOOLS = [CANVAS_PUT_TOOL, CANVAS_LIST_TOOL, CANVAS_GET_TOOL, CANVAS_REMOVE_TOOL]
 
 type Message = Record<string, unknown>
 type Params = Record<string, unknown>
@@ -72,6 +83,7 @@ type Deps = {
   put: (params: Params) => Promise<CanvasPutResult>
   list: (params: Params) => Promise<{ docs: CanvasRow[] }>
   get: (params: Params) => Promise<CanvasDocText>
+  remove: (params: Params) => Promise<null>
   version: string
 }
 /** 함수의 `pty` 는 `maru mcp` 를 띄운 pty 다. */
@@ -160,6 +172,9 @@ async function callTool(params: Message, deps: Deps): Promise<object> {
       }
       case 'canvas_get':
         return { content: docContent(await deps.get({ id: args.id, cell: args.cell })) }
+      case 'canvas_remove':
+        await deps.remove({ id: args.id })
+        return { content: [{ type: 'text', text: `removed ${String(args.id)}` }] }
       default:
         throw new RpcError(-32602, `unknown tool: ${String(params.name)}`)
     }
@@ -231,6 +246,7 @@ export function mcpHandlers(deps: SenderDeps): Handlers {
         put: (p) => deps.put(p, pty),
         list: (p) => deps.list(p, pty),
         get: (p) => deps.get(p, pty),
+        remove: (p) => deps.remove(p, pty),
         version: deps.version
       })
       return message && { message }

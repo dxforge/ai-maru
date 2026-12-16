@@ -18,6 +18,8 @@ import {
   type CanvasOwner,
   type CanvasPutReply,
   type CanvasReadError,
+  type CanvasRemoveQuery,
+  type CanvasRemoveReply,
   type CanvasRow
 } from '../shared/canvas'
 import { isCellId } from '../shared/pty'
@@ -221,7 +223,7 @@ async function sendWhenReady(
   }
 }
 
-export type CanvasChannel = 'canvas:put' | 'canvas:list' | 'canvas:get'
+export type CanvasChannel = 'canvas:put' | 'canvas:list' | 'canvas:get' | 'canvas:remove'
 
 export type CanvasPutResult = { id: string; blocks?: BlockError[]; unchecked?: true }
 
@@ -301,10 +303,7 @@ export function createCanvasRequests(
   }
 
   async function get(params: Record<string, unknown>, pty: string): Promise<CanvasDocText> {
-    const { id } = params
-    if (typeof id !== 'string' || id === '') {
-      throw new InvalidParams('params.id must be a non-empty string')
-    }
+    const id = docId(params)
     const cell = optionalCell(params.cell)
     const query = (): CanvasGetQuery => {
       const at = cell !== undefined ? cell : cellOf(pty)
@@ -313,13 +312,35 @@ export function createCanvasRequests(
     return readReply((await ask<CanvasGetReply>('canvas:get', query)) ?? noAnswer()).doc
   }
 
+  async function remove(params: Record<string, unknown>, pty: string): Promise<null> {
+    const id = docId(params)
+    const owner = ownerOf(pty, cellOf)
+    const query = (): CanvasRemoveQuery => ({ id, cell: owner().cell ?? null })
+    readReply((await ask<CanvasRemoveReply>('canvas:remove', query)) ?? noAnswer())
+    return null
+  }
+
   return {
     put,
     list,
     get,
-    handlers: { 'canvas.put': put, 'canvas.list': list, 'canvas.get': get } satisfies Handlers,
+    remove,
+    handlers: {
+      'canvas.put': put,
+      'canvas.list': list,
+      'canvas.get': get,
+      'canvas.remove': remove
+    } satisfies Handlers,
     reply: (id: number, reply: unknown): void => pending.get(id)?.(reply)
   }
+}
+
+function docId(params: Record<string, unknown>): string {
+  const { id } = params
+  if (typeof id !== 'string' || id === '') {
+    throw new InvalidParams('params.id must be a non-empty string')
+  }
+  return id
 }
 
 async function putDoc(params: Record<string, unknown>): Promise<CanvasDoc> {

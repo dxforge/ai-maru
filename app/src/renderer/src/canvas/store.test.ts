@@ -1304,6 +1304,70 @@ describe('entries', () => {
   })
 })
 
+describe('discard', () => {
+  it('그 cell 의 문서만 지우고 지운 것이 있었는지 돌려주며, 이미지는 URL 을 놓는다', () => {
+    const c = createCanvas()
+    c.put({ ...image('i', 'a.png'), cell: 'c-1' })
+    c.put({ ...image('i', 'b.png'), cell: 'c-2' })
+    c.put(md('i', 'loose'))
+    const url = (c.docs.value.find((d) => d.key === k('i', 'c-1')) as { url: string }).url
+    expect(c.discard(k('i', 'c-1'))).toBe(true)
+    expect(c.docs.value.map((d) => d.key)).toEqual([k('i'), k('i', 'c-2')])
+    expect(resolveObjectURL(url)).toBeUndefined()
+    expect(c.discard(k('i', 'c-1'))).toBe(false)
+    expect(c.discard(k('i'))).toBe(true)
+    expect(c.docs.value.map((d) => d.key)).toEqual([k('i', 'c-2')])
+  })
+
+  it('붙잡혀 쌓인 이미지를 지우면 그 URL 도 놓는다', () => {
+    const { c, p } = allPanel()
+    c.put(md('a', 'A'))
+    p.hold(true)
+    c.put(image('i', 'a.png'))
+    expect(p.held.value).toBe(1)
+    const url = (c.entries().find((d) => d.id === 'i') as { url: string }).url
+    expect(resolveObjectURL(url)).toBeDefined()
+    expect(c.discard(k('i'))).toBe(true)
+    expect(resolveObjectURL(url)).toBeUndefined()
+    p.hold(false)
+    expect(c.docs.value.map((d) => d.id)).toEqual(['a'])
+  })
+
+  it('붙잡혀 쌓인 같은 문서도 지워, 놓아도 다시 들지 않는다', () => {
+    const { c, p } = allPanel()
+    c.put(md('a', 'A'))
+    c.put(md('b', 'B'))
+    p.hold(true)
+    c.put(md('a', 'A2'))
+    c.put(md('n', 'N'))
+    expect(c.discard(k('a'))).toBe(true)
+    expect(c.discard(k('n'))).toBe(true)
+    expect(p.held.value).toBe(0)
+    p.hold(false)
+    expect(c.docs.value.map((d) => d.id)).toEqual(['b'])
+    expect(c.entries().map((d) => d.id)).toEqual(['b'])
+  })
+
+  it('강조를 기다리는 코드 문서도 지워, 기다리는 시간이 지나도 들지 않는다', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(CodeBody.prototype, 'highlighted').mockReturnValue(new Promise(() => {}))
+    try {
+      const c = createCanvas()
+      c.put({ id: '/r/a.ts', kind: 'code', name: 'a.ts', text: 'a', path: '/r/a.ts' })
+      await vi.advanceTimersByTimeAsync(CODE_WAIT_MS)
+      expect(c.docs.value.map((d) => d.id)).toEqual(['/r/a.ts'])
+      c.put({ id: '/r/a.ts', kind: 'code', name: 'a.ts', text: 'b', path: '/r/a.ts' })
+      expect(c.discard(k('/r/a.ts'))).toBe(true)
+      await vi.advanceTimersByTimeAsync(CODE_WAIT_MS)
+      expect(c.docs.value).toEqual([])
+      expect(c.entries()).toEqual([])
+    } finally {
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+    }
+  })
+})
+
 describe('knows', () => {
   it('열린 cell 과 닫혀서 이름을 기억하는 cell 을 안다', () => {
     const c = createCanvas()

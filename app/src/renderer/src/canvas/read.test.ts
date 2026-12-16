@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { mermaidDoc, type CanvasItem } from '../../../shared/canvas'
-import { getDoc, listRows } from './read'
+import { getDoc, listRows, removeDoc } from './read'
 import { createCanvas } from './store'
 
 const AT = Date.UTC(2026, 11, 8, 1, 2, 3)
@@ -161,5 +161,32 @@ describe('getDoc', () => {
       error: 'no_cell',
       message: 'no cell c-404'
     })
+  })
+})
+
+describe('removeDoc', () => {
+  it('cell 의 id 문서를 지우고, cell null 이면 cell 없는 문서를 지운다', () => {
+    const c = canvasOf(...items)
+    expect(removeDoc(c.discard, { id: 'plan', cell: 'c-1' })).toEqual({ removed: true })
+    expect(removeDoc(c.discard, { id: 'loose', cell: null })).toEqual({ removed: true })
+    expect(removeDoc(c.discard, { id: 'shot', cell: 'c-3' })).toEqual({ removed: true })
+    expect(c.entries().map((e) => [e.cell ?? null, e.id])).toEqual([
+      ['c-1', '/r/a.ts'],
+      ['c-1', '/r/flow.mmd'],
+      ['c-2', 'plan']
+    ])
+  })
+
+  it('그 cell 에 없는 id 는 no_doc 이고 다른 cell 의 같은 id 는 지우지 않는다', () => {
+    const c = canvasOf(...items)
+    expect(removeDoc(c.discard, { id: 'shot', cell: 'c-1' })).toEqual({
+      error: 'no_doc',
+      message: 'no document shot in cell c-1'
+    })
+    expect(removeDoc(c.discard, { id: 'plan', cell: null })).toEqual({
+      error: 'no_doc',
+      message: 'no document plan without a cell'
+    })
+    expect(c.entries()).toHaveLength(items.length)
   })
 })

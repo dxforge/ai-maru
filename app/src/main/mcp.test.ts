@@ -10,6 +10,7 @@ import {
   CANVAS_GET_TOOL,
   CANVAS_LIST_TOOL,
   CANVAS_PUT_TOOL,
+  CANVAS_REMOVE_TOOL,
   docContent,
   listText,
   mcpHandlers
@@ -23,6 +24,7 @@ function hub(
   read: {
     list?: (params: Params, pty: string) => Promise<{ docs: CanvasRow[] }>
     get?: (params: Params, pty: string) => Promise<CanvasDocText>
+    remove?: (params: Params, pty: string) => Promise<null>
   } = {}
 ) {
   const calls: Record<string, unknown>[] = []
@@ -43,13 +45,14 @@ function hub(
           throw new InvalidParams('no document')
         })
     ),
+    remove: record(read.remove ?? (async () => null)),
     version: '1.2.3'
   })
   const send = (message: unknown) => handlers['mcp.message']({ message }, 'p-1') as Promise<unknown>
   return { send, calls, ptys }
 }
 
-const TOOLS = [CANVAS_PUT_TOOL, CANVAS_LIST_TOOL, CANVAS_GET_TOOL]
+const TOOLS = [CANVAS_PUT_TOOL, CANVAS_LIST_TOOL, CANVAS_GET_TOOL, CANVAS_REMOVE_TOOL]
 
 const call = (args: unknown, name = 'canvas_put') => ({
   jsonrpc: '2.0',
@@ -122,10 +125,15 @@ describe('mcp.message', () => {
     })
   })
 
-  it('tools/list 는 canvas_put·canvas_list·canvas_get 을 돌려준다', async () => {
+  it('tools/list 는 canvas_put·canvas_list·canvas_get·canvas_remove 를 돌려준다', async () => {
     const res = await hub().send({ jsonrpc: '2.0', id: 4, method: 'tools/list', params: {} })
     expect(res).toEqual({ message: { jsonrpc: '2.0', id: 4, result: { tools: TOOLS } } })
-    expect(TOOLS.map((t) => t.name)).toEqual(['canvas_put', 'canvas_list', 'canvas_get'])
+    expect(TOOLS.map((t) => t.name)).toEqual([
+      'canvas_put',
+      'canvas_list',
+      'canvas_get',
+      'canvas_remove'
+    ])
   })
 
   it('canvas_put 설명이 가리키는 skill 이 앱 plugin 에 있다', () => {
@@ -234,6 +242,29 @@ describe('tools/call canvas_put', () => {
     const res = await send(call({ text: 'x' }, 'canvas_delete'))
     expect(res).toMatchObject({ message: { id: 7, error: { code: -32602 } } })
     expect(calls).toEqual([])
+  })
+})
+
+describe('tools/call canvas_remove', () => {
+  it('id 와 pty 를 canvas.remove 처리로 넘기고 지운 id 를 돌려준다', async () => {
+    const { send, calls, ptys } = hub()
+    const res = await send(call({ id: 'd', cell: 'c-1' }, 'canvas_remove'))
+    expect(calls).toEqual([{ id: 'd' }])
+    expect(ptys).toEqual(['p-1'])
+    expect(res).toEqual({
+      message: { jsonrpc: '2.0', id: 7, result: { content: [{ type: 'text', text: 'removed d' }] } }
+    })
+  })
+
+  it('canvas.remove 처리가 찾지 못했다고 거절하면 그 이유로 isError 결과다', async () => {
+    const { send } = hub(undefined, {
+      remove: async () => {
+        throw new InvalidParams('no document d in cell c-1')
+      }
+    })
+    expect(await send(call({ id: 'd' }, 'canvas_remove'))).toEqual(
+      toolError('no document d in cell c-1')
+    )
   })
 })
 

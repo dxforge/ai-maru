@@ -101,3 +101,8 @@ export type CanvasReadError = { error: 'no_doc' | 'no_cell' | 'ambiguous'; messa
 export type CanvasListReply = { docs: CanvasRow[] } | CanvasReadError
 
 export type CanvasGetReply = { doc: CanvasDocText } | CanvasReadError
+
+/** `cell` 이 null 이면 cell 이 없는 문서를 지운다. */
+export type CanvasRemoveQuery = { id: string; cell: string | null }
+
+export type CanvasRemoveReply = { removed: true } | CanvasReadError

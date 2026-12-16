@@ -5,7 +5,9 @@ import type {
   CanvasItem,
   CanvasListQuery,
   CanvasListReply,
-  CanvasPutReply
+  CanvasPutReply,
+  CanvasRemoveQuery,
+  CanvasRemoveReply
 } from '../shared/canvas'
 import type { ConfigRead } from '../shared/config'
 import type { CommandId } from '../shared/commands'
@@ -65,8 +67,15 @@ const api = {
       cb(query, request)
     )
   },
-  canvasReply: (request: number, reply: CanvasPutReply | CanvasListReply | CanvasGetReply): void =>
-    ipcRenderer.send('canvas:reply', request, reply),
+  onCanvasRemove: (cb: (query: CanvasRemoveQuery, request: number) => void): void => {
+    ipcRenderer.on('canvas:remove', (_event, query: CanvasRemoveQuery, request: number) =>
+      cb(query, request)
+    )
+  },
+  canvasReply: (
+    request: number,
+    reply: CanvasPutReply | CanvasListReply | CanvasGetReply | CanvasRemoveReply
+  ): void => ipcRenderer.send('canvas:reply', request, reply),
   onPaneNew: (cb: (id: number, req: PaneNewRequest) => void): void => {
     ipcRenderer.on('pane:new', (_event, id: number, req: PaneNewRequest) => cb(id, req))
   },
