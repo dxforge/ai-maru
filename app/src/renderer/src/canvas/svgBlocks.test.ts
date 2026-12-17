@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { uiColors } from '../../../shared/theme'
 import { diagramPng } from './copyImage'
 import { prepareMarkdown, renderPart } from './markdown'
-import { drawSvgBlocks, hasSvgBlock, sanitizeSvg, THEME_VARS } from './svgBlocks'
+import { drawSvgBlocks, hasSvgBlock, sanitizeSvg, svgError, THEME_VARS } from './svgBlocks'
 
 // jsdom 의 canvas 는 그리지 못하므로 PNG 를 만드는 함수는 mock 한다.
 vi.mock('./copyImage', async (original) => ({
@@ -89,6 +89,24 @@ describe('drawSvgBlocks', () => {
       expect(pre.hidden).toBe(false)
       expect(pre.nextElementSibling!.className).toBe('diagram-error')
     }
+    expect(el.querySelector('.svg-block')).toBeNull()
+  })
+
+  it('DOMPurify 가 null 을 내면(파서가 <body> 없는 문서를 돌려주면) 코드를 그대로 두고 오류 한 줄을 보인다', () => {
+    const source = '<svg viewBox="0 0 5 5"><rect width="5" height="5"/></svg>'
+    const el = doc(fence('svg', source))
+    const parse = vi
+      .spyOn(DOMParser.prototype, 'parseFromString')
+      .mockImplementation(() => document.implementation.createDocument(null, 'x'))
+    try {
+      expect(() => sanitizeSvg(source)).toThrow('could not be parsed')
+      expect(svgError(source)).toBe('The svg block could not be parsed')
+      drawSvgBlocks(el)
+    } finally {
+      parse.mockRestore()
+    }
+    expect(el.querySelector('pre')!.hidden).toBe(false)
+    expect(el.querySelector('.diagram-error')!.textContent).toContain('could not be parsed')
     expect(el.querySelector('.svg-block')).toBeNull()
   })
 

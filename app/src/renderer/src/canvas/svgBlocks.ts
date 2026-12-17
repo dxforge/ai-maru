@@ -57,8 +57,11 @@ let purify: typeof DOMPurify | undefined
 // 본문 sanitize(`markdown.ts`)의 hook 이 걸리지 않게 따로 만든다.
 const sanitizer = (): typeof DOMPurify => (purify ??= DOMPurify())
 
+// DOMPurify 는 파서가 `<body>` 없는 문서를 돌려주면 null 을 낸다. 3.5.0 의 타입은 이 null 을 드러내지 않으므로 넓혀서 받는다.
 export function sanitizeSvg(source: string): DocumentFragment {
-  return sanitizer().sanitize(source, CONFIG)
+  const clean = sanitizer().sanitize(source, CONFIG) as DocumentFragment | null
+  if (!clean) throw new Error(NOT_PARSED)
+  return clean
 }
 
 const drawn = new WeakSet<Element>()
@@ -81,13 +84,19 @@ export function drawSvgBlocks(el: Element): void {
 
 const NO_SVG = 'No <svg> element in the svg block'
 const NO_SIZE = 'The <svg> element needs a viewBox or a numeric width and height'
+const NOT_PARSED = 'The svg block could not be parsed'
 
 type Prepared =
   | { clean: DocumentFragment; svg: SVGSVGElement; size: { width: number; height: number } }
   | { error: string }
 
 function prepareSvg(source: string): Prepared {
-  const clean = sanitizeSvg(source)
+  let clean: DocumentFragment
+  try {
+    clean = sanitizeSvg(source)
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) }
+  }
   const svg = clean.querySelector('svg')
   if (!svg) return { error: NO_SVG }
   const size = naturalSize(svg)
