@@ -16,7 +16,7 @@
     "typecheck": "vue-tsc --noEmit -p tsconfig.node.json && vue-tsc --noEmit -p tsconfig.web.json && vue-tsc --noEmit -p tsconfig.e2e.json",
     "test": "vitest run",
     "test:e2e": "electron-vite build && playwright test",
-    "test:e2e:packaged": "app=\"$(../scripts/package-app.sh)\" && MARU_PACKAGED_APP=\"$app\" playwright test --project packaged",
+    "test:e2e:packaged": "app=\"$(MARU_SIGN_IDENTITY= ../scripts/package-app.sh)\" && MARU_PACKAGED_APP=\"$app\" playwright test --project packaged",
     "postinstall": "[ \"$CI\" = true ] || install-electron"
   },
   "pnpm": {
@@ -29,6 +29,7 @@
   },
   "devDependencies": {
     "@electron/fuses": "^2.1.3",
+    "@electron/osx-sign": "^1.3.3",
     "@eslint/js": "^10.0.1",
     "@lobehub/icons-static-svg": "1.107.0",
     "@lucide/vue": "^1.91.0",
