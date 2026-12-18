@@ -1,7 +1,10 @@
-import type { Page } from '@playwright/test'
+import type { ElectronApplication, Page } from '@playwright/test'
 import {
   cellSize,
+  clickMenu,
   expect,
+  expectCols,
+  newWorkspace,
   paneBox,
   restartWith,
   run,
@@ -9,7 +12,9 @@ import {
   screenText,
   shellSize,
   split,
-  test
+  test,
+  toggleView,
+  writeConfig
 } from './app'
 
 const handle = (page: Page) => page.locator('.panes.selected .split-handle.right')
@@ -96,4 +101,73 @@ test('경계를 더블클릭하면 그 줄이 다시 같은 크기가 되고, �
   await expect
     .poll(async () => Math.abs((await paneBox(page, 0)).width - (await paneBox(page, 1)).width))
     .toBeLessThanOrEqual(cell.width)
+})
+
+test('Widen·Narrow·Reset Cell Width 와 글꼴 크기 명령은 바꾼 크기를 그 cell 의 pane 에 잠깐 띄운다. 크기가 그대로인 명령, 설정 저장, 나누기에는 띄우지 않는다', async ({
+  launch,
+  dataDir
+}) => {
+  const launched = await launch()
+  const { app, page } = launched
+  await toggleView(launched, 'columns')
+  await newWorkspace(launched, 2)
+  await split(app, page, 'split-right', 2)
+  await expectCols(page, 80)
+  const { rows } = await shellSize(page)
+
+  // 잠깐 떴다 지는 표시를 놓치지 않게 화면에 뜬 글을 cell 마다 모두 적어 둔다.
+  await page.evaluate(() => {
+    const seen: string[] = []
+    Object.assign(window, { seenBadges: seen })
+    new MutationObserver(() => {
+      for (const cell of document.querySelectorAll('.panes')) {
+        const texts = Array.from(cell.querySelectorAll('.size-badge'), (b) => b.textContent)
+        const line = `${cell.classList.contains('selected') ? 'selected' : 'other'} ${texts.join(' ')}`
+        if (texts.length && seen.at(-1) !== line) seen.push(line)
+      }
+    }).observe(document.body, { childList: true, subtree: true, characterData: true })
+  })
+  const shown = async (run: (app: ElectronApplication) => Promise<void>): Promise<string[]> => {
+    await page.evaluate(() => {
+      ;(window as unknown as { seenBadges: string[] }).seenBadges.length = 0
+    })
+    await run(app)
+    await expectNoBadge()
+    return page.evaluate(() => [...(window as unknown as { seenBadges: string[] }).seenBadges])
+  }
+  const expectNoBadge = () => expect(page.locator('.size-badge')).toHaveCount(0)
+  const command = (id: string) =>
+    shown(async () => {
+      await clickMenu(app, id)
+      await expect(badges(page)).toHaveCount(2)
+    })
+
+  await test.step('폭 명령', async () => {
+    expect(await command('widen-cell')).toEqual([`selected 100×${rows} 100×${rows}`])
+    await expectCols(page, 100)
+    expect(await command('narrow-cell')).toEqual([`selected 80×${rows} 80×${rows}`])
+    await command('widen-cell')
+    expect(await command('reset-cell-width')).toEqual([`selected 80×${rows} 80×${rows}`])
+  })
+
+  await test.step('글꼴 크기 명령', async () => {
+    for (const id of ['increase-font-size', 'decrease-font-size', 'decrease-font-size']) {
+      const seen = await command(id)
+      const now = await shellSize(page)
+      expect(seen).toEqual([`selected ${now.cols}×${now.rows} ${now.cols}×${now.rows}`])
+    }
+    expect(await command('reset-font-size')).toEqual([`selected 80×${rows} 80×${rows}`])
+  })
+
+  await test.step('크기가 그대로인 명령, 설정 저장, 나누기', async () => {
+    const seen = await shown(async () => {
+      await clickMenu(app, 'reset-cell-width')
+      await clickMenu(app, 'reset-font-size')
+      writeConfig(dataDir, '[layout]\ncolumn-cols = 90\n')
+      await expectCols(page, 90)
+      await split(app, page, 'split-down', 3)
+      await expect.poll(async () => (await shellSize(page)).rows).toBeLessThan(rows)
+    })
+    expect(seen).toEqual([])
+  })
 })
