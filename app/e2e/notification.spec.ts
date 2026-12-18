@@ -7,12 +7,14 @@ import {
   hoverCard,
   type Launched,
   newWorkspace,
+  osc9,
   paneHeader,
   run,
   shellRows,
   shellValue,
   split,
   test,
+  ttyOf,
   windowLosesFocus,
   windowRegainsFocus,
   workspaceHeads
@@ -23,15 +25,6 @@ const SEEN_MS = DEFAULT_NOTIFICATION.seenMs!
 
 function osc777(title: string, body: string, tty?: string): string {
   return `printf '\\033]777;notify;${title};${body}\\033\\\\'${tty ? ` > ${tty}` : ''}\n`
-}
-
-function osc9(body: string, tty?: string): string {
-  return `printf '\\033]9;${body}\\007'${tty ? ` > ${tty}` : ''}\n`
-}
-
-/** 지금 focus 를 가진 pane 의 터미널 장치. 다른 pane 에서 이 장치에 쓰면 그 pane 의 프로그램이 쓴 것과 같다. */
-function ttyOf(page: Page, dataDir: string, name: string): Promise<string> {
-  return shellValue(page, dataDir, name, '$(tty)')
 }
 
 /**

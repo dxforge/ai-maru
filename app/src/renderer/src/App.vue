@@ -199,22 +199,23 @@ watchEffect(() => {
 
 const sizeFlash = createSizeFlash()
 
-function sizesOf(cell: number): string {
-  const panes = views.value.find((v) => v.c.key === cell)?.panes ?? []
-  return JSON.stringify(panes.filter(({ p }) => !p.background).map(({ size }) => size))
+function selectedSizes(): string {
+  const panes = views.value.find((v) => v.selected)?.panes ?? []
+  return JSON.stringify(panes.map(({ size }) => size))
 }
 
-// 폭이나 글꼴 크기가 상한·하한에 닿아 크기가 그대로면 띄우지 않는다.
-function resizeByCommand(change: (c: Cell) => void): void {
+async function resizeByCommand(change: (c: Cell) => void): Promise<void> {
   const c = workspaces.selected()
   if (!c) return
-  const before = sizesOf(c.key)
+  const before = selectedSizes()
   change(c)
-  if (sizesOf(c.key) !== before) sizeFlash.show(c.key, c.layout)
+  // 처음 쓰는 글꼴 크기는 터미널이 새 글꼴을 받아 글자 칸을 잰 뒤에야 열·행 수가 나온다.
+  await nextTick()
+  if (c.layout && selectedSizes() !== before) sizeFlash.show(c.layout)
 }
 
 function stepFont(by: 1 | -1): void {
-  resizeByCommand((c) => {
+  void resizeByCommand((c) => {
     const configured = config.font.value.fontSize
     const size = stepFontSize(c.fontSize ?? configured, by)
     workspaces.setFontSize(c.key, fontSizeOverride(size, configured))
@@ -222,19 +223,19 @@ function stepFont(by: 1 | -1): void {
 }
 
 function resetFont(): void {
-  resizeByCommand((c) => workspaces.setFontSize(c.key, undefined))
+  void resizeByCommand((c) => workspaces.setFontSize(c.key, undefined))
 }
 
 function stepWidth(by: 1 | -1): void {
   if (viewMode.value !== 'columns') return
-  resizeByCommand((c) =>
+  void resizeByCommand((c) =>
     workspaces.setPaneCols(c.key, stepPaneColsOverride(c.paneCols, by, config.layout.value))
   )
 }
 
 function resetWidth(): void {
   if (viewMode.value !== 'columns') return
-  resizeByCommand((c) => workspaces.setPaneCols(c.key, undefined))
+  void resizeByCommand((c) => workspaces.setPaneCols(c.key, undefined))
 }
 
 function focusedDir(): string | undefined {
@@ -1106,7 +1107,7 @@ const views = computed(() =>
       placements(l, measured && areaOf(l, cols, cell, measured), cell, cols)
     const places = shown ? place(shown) : new Map<number, never>()
     const saved = shown === c.layout ? places : place(c.layout!)
-    const flashed = shown === c.layout && sizeFlash.shows(c.key, c.layout)
+    const flashed = sizeFlash.shows(shown)
     const boxes =
       shown && (selected || viewMode.value === 'columns') ? boxesOf(c, shown) : undefined
     const lines = boxes ? dividers(shown!, boxes, widthsOf(cols)) : []
@@ -1153,7 +1154,7 @@ const views = computed(() =>
           active: selected && p.key === c.focused,
           ...rest,
           size,
-          badge: changed || (flashed && next) ? sizeText(next) : undefined
+          badge: next && (changed || flashed) ? sizeText(next) : undefined
         }
       })
     }

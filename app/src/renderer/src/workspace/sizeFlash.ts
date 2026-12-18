@@ -8,17 +8,17 @@ export const SIZE_FLASH_MS = 1000
  * 옮겨 `layout` 이 바뀌면 바로 지운다.
  */
 export function createSizeFlash() {
-  const flash = shallowRef<{ cell: number; layout: Layout | null } | null>(null)
+  const flash = shallowRef<Layout | null>(null)
   let timer: ReturnType<typeof setTimeout> | undefined
 
-  function show(cell: number, layout: Layout | null): void {
+  function show(layout: Layout): void {
     clearTimeout(timer)
-    flash.value = { cell, layout }
+    flash.value = layout
     timer = setTimeout(() => (flash.value = null), SIZE_FLASH_MS)
   }
 
-  function shows(cell: number, layout: Layout | null): boolean {
-    return flash.value?.cell === cell && flash.value.layout === layout
+  function shows(layout: Layout | null): boolean {
+    return layout !== null && flash.value === layout
   }
 
   return { show, shows }

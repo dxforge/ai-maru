@@ -127,9 +127,15 @@ export function removePane(
   return r && { layout: withoutWeight(r.layout), next: r.next }
 }
 
+/**
+ * 지울 `cols` 가 없으면 받은 객체를 그대로 돌려준다. `createSizeFlash`(`sizeFlash.ts`)가 `layout` 이 같은 객체인지로
+ * 표시를 유지할지 정하기 때문이다.
+ */
 export function clearCols(layout: Layout): Layout {
-  if ('pane' in layout) return withoutCols(layout)
-  return { ...layout, first: clearCols(layout.first), second: clearCols(layout.second) }
+  if ('pane' in layout) return layout.cols === undefined ? layout : withoutCols(layout)
+  const first = clearCols(layout.first)
+  const second = clearCols(layout.second)
+  return first === layout.first && second === layout.second ? layout : { ...layout, first, second }
 }
 
 export function sameShape(a: Layout, b: Layout): boolean {

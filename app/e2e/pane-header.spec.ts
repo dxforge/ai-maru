@@ -6,6 +6,7 @@ import {
   focusPane,
   inProgram,
   newWorkspace,
+  osc9,
   paneHeader,
   panes,
   programStatus,
@@ -13,10 +14,10 @@ import {
   run,
   setZoom,
   shellSize,
-  shellValue,
   split,
   test,
   toggleView,
+  ttyOf,
   typesInto,
   cellGroups,
   cellViews,
@@ -102,7 +103,7 @@ test('pane 헤더에 마우스를 올리면 지금 cols×rows 를 tooltip 으로
   const { app, page } = await launch()
   await split(app, page, 'split-right', 2)
   const tip = page.locator('#app-tooltip')
-  const tty = await shellValue(page, dataDir, 'right', '$(tty)')
+  const tty = await ttyOf(page, dataDir, 'right')
   const shellText = async () => {
     const { cols, rows } = await shellSize(page)
     return `${cols}×${rows}`
@@ -121,7 +122,7 @@ test('pane 헤더에 마우스를 올리면 지금 cols×rows 를 tooltip 으로
 
   await test.step('알림 글은 알림을, 그 pane 의 이름은 크기를 보인다', async () => {
     await focusPane(app, page, 'focus-pane-left', 0)
-    await page.keyboard.type(`printf '\\033]9;hello\\007' > ${tty}\n`)
+    await page.keyboard.type(osc9('hello', tty))
     const header = paneHeader(page, 1)
     await header.locator('.notification').hover()
     await expect(tip).toHaveText('hello')
