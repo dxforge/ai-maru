@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { PtyState } from '../../../shared/pty-state'
-import { commandLabel, commandTail, elapsed, notificationText, paneCwd, paneTitle } from './display'
+import {
+  commandLabel,
+  commandTail,
+  elapsed,
+  notificationText,
+  paneCwd,
+  paneTitle,
+  sizeText
+} from './display'
 
 const state = (over: Partial<PtyState>): PtyState => ({
   cwd: null,
@@ -39,6 +47,12 @@ describe('commandTail·commandLabel', () => {
     expect(commandTail({ running: false, text: 'a', exitCode: 2 }, 5)).toBe('2')
     expect(commandLabel(running)).toBe('Running')
     expect(commandLabel({ running: false, text: 'a', exitCode: 1 })).toBe('Exited with code 1')
+  })
+})
+
+describe('sizeText', () => {
+  it('열×행 순서로 쓴다', () => {
+    expect(sizeText({ cols: 80, rows: 24 })).toBe('80×24')
   })
 })
 

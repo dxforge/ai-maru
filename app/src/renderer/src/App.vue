@@ -58,6 +58,7 @@ import {
 } from './workspace/columns'
 import { edgeScrollStep, leadAfter } from './workspace/edgeScroll'
 import { tildePath } from './workspace/cwd'
+import { sizeText } from './workspace/display'
 import {
   areaOf,
   columnsWidthOf,
@@ -1152,7 +1153,7 @@ const views = computed(() =>
           active: selected && p.key === c.focused,
           ...rest,
           size,
-          badge: changed || (flashed && next) ? `${next.cols}×${next.rows}` : undefined
+          badge: changed || (flashed && next) ? sizeText(next) : undefined
         }
       })
     }
@@ -1747,6 +1748,7 @@ void window.maru.restoreScreen().then((r) => {
                   :focused="active"
                   :now="ptyStates.command(p.ptyId)?.running ? now : 0"
                   :shell="shell"
+                  :size="size && sizeText(size)"
                   @mousedown.prevent="terminals.get(p.key)?.focus()"
                 />
                 <div class="body" @mousedown="(e) => focusFromBody(e, p.key)">

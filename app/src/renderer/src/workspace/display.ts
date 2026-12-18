@@ -19,6 +19,10 @@ export function paneTitle(s: { state?: PtyState; restoredTitle?: string }): stri
   return s.state ? (s.state.title ?? undefined) : s.restoredTitle
 }
 
+export function sizeText(size: { cols: number; rows: number }): string {
+  return `${size.cols}×${size.rows}`
+}
+
 export function notificationText(n: PtyNotification): string {
   return n.title && n.body ? `${n.title}: ${n.body}` : n.title || n.body
 }

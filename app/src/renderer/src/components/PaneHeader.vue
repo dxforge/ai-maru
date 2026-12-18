@@ -18,7 +18,8 @@ const {
   pane,
   focused,
   now,
-  shell = undefined
+  shell = undefined,
+  size = undefined
 } = defineProps<{
   status?: Pick<ProgramStatusRecord, 'state' | 'app'>
   command?: CommandView
@@ -29,6 +30,8 @@ const {
   /** 명령이 돈 시간을 셀 때 쓰는 현재 시각이다. 도는 명령이 없으면 쓰지 않는다. */
   now: number
   shell?: string
+  /** 터미널의 `cols×rows`. 객체로 받으면 App 이 배치를 다시 계산할 때마다 모든 헤더를 다시 그리므로 문자열로 받는다. */
+  size?: string
 }>()
 
 const state = computed(() => status?.state)
@@ -41,7 +44,11 @@ const notice = computed(() => notification && notificationText(notification))
 </script>
 
 <template>
-  <div class="row-bar pane-header" :class="[state ?? commandClass(command), { focused }]">
+  <div
+    v-tooltip="size"
+    class="row-bar pane-header"
+    :class="[state ?? commandClass(command), { focused }]"
+  >
     <span
       v-tooltip="state && STATE_LABELS[state]"
       class="row-bar-icon status-icon"
