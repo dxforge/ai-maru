@@ -1,8 +1,9 @@
 import { FuseV1Options, FuseVersion, flipFuses, getCurrentFuseWire } from '@electron/fuses'
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
+import { promisify } from 'node:util'
 import { STATE_VERSIONS } from '../src/shared/screen'
 import { cellPlaces, expect, restartWith, screen, stubDialog, test, zshHome } from './app'
 
@@ -107,4 +108,73 @@ test('설치본에 상태 파일의 형식 버전이 실리고, 같은 빌드로
   // 물으면 Cancel 로 답해 앱이 남고, 아래 restartWith 가 창이 닫히기를 기다리다 실패한다.
   await stubDialog(app, 1)
   await restartWith(app)
+})
+
+// 로그인 키체인과 키체인 검색 목록을 건드리지 않게, 신뢰하지 않은 자체 서명 인증서를 임시 키체인에만 둔다.
+function signingKeychain(dir: string, name: string): string {
+  const path = (file: string): string => join(dir, file)
+  const openssl = (...args: string[]): unknown =>
+    execFileSync('/usr/bin/openssl', args, { stdio: 'pipe' })
+  const security = (...args: string[]): unknown =>
+    execFileSync('/usr/bin/security', args, { stdio: 'pipe' })
+  const [key, cert, p12] = [path('key.pem'), path('cert.pem'), path('id.p12')]
+  const keychain = path('signing.keychain-db')
+  openssl(
+    ...['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', `/CN=${name}`],
+    ...['-addext', 'keyUsage=critical,digitalSignature'],
+    ...['-addext', 'extendedKeyUsage=critical,codeSigning', '-keyout', key, '-out', cert]
+  )
+  openssl('pkcs12', '-export', '-inkey', key, '-in', cert, '-passout', 'pass:e2e', '-out', p12)
+  security('create-keychain', '-p', 'e2e', keychain)
+  security('unlock-keychain', '-p', 'e2e', keychain)
+  security('import', p12, '-k', keychain, '-P', 'e2e', '-T', '/usr/bin/codesign')
+  // 이 설정이 없으면 codesign 이 키를 쓸 때 macOS 가 창을 띄워 묻는다.
+  security('set-key-partition-list', '-S', 'apple-tool:,apple:', '-s', '-k', 'e2e', keychain)
+  return keychain
+}
+
+function designatedRequirement(app: string): string {
+  return execFileSync('codesign', ['-d', '-r-', app], { encoding: 'utf8', stdio: 'pipe' }).trim()
+}
+
+// macOS 는 앱에 준 권한을 designated requirement 로 찾는다.
+test('MARU_SIGN_IDENTITY 로 서명하면 내용이 다른 두 빌드의 designated requirement 가 같고, 없는 인증서면 빌드가 실패한다', async () => {
+  test.setTimeout(300_000)
+  const dir = mkdtempSync(join(tmpdir(), 'maru-sign-'))
+  try {
+    const keychain = signingKeychain(dir, 'Maru E2E Signing')
+    const build = async (identity: string, version: string): Promise<string> => {
+      const output = join(dir, version)
+      await promisify(execFile)(
+        join(__dirname, '../node_modules/.bin/electron-builder'),
+        [
+          `-c.directories.output=${output}`,
+          `-c.extraMetadata.version=${version}`,
+          '-c.npmRebuild=false'
+        ],
+        {
+          cwd: join(__dirname, '..'),
+          env: { ...process.env, CSC_KEYCHAIN: keychain, MARU_SIGN_IDENTITY: identity }
+        }
+      )
+      return designatedRequirement(join(output, basename(join(built, '..')), basename(built)))
+    }
+    const [one, two, missing] = await Promise.allSettled([
+      build('Maru E2E Signing', '0.0.1'),
+      build('Maru E2E Signing', '0.0.2'),
+      build('Maru E2E Missing', '0.0.3')
+    ])
+    const requirement = expect.stringMatching(
+      /identifier "com\.dxforge\.ai-maru" and certificate leaf = H"[0-9a-f]{40}"/
+    )
+    expect(one).toEqual({ status: 'fulfilled', value: requirement })
+    expect(two).toEqual(one)
+    expect(missing).toMatchObject({
+      status: 'rejected',
+      reason: { stdout: expect.stringContaining('no identity found') }
+    })
+    expect(designatedRequirement(built)).toContain('cdhash')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

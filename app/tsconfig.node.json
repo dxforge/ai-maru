@@ -10,5 +10,5 @@
     "lib": ["ESNext"],
     "types": ["electron-vite/node"]
   },
-  "include": ["src/shared/**/*", "electron.vite.config.ts", "src/main/**/*"]
+  "include": ["src/shared/**/*", "electron.vite.config.ts", "build/sign.ts", "src/main/**/*"]
 }

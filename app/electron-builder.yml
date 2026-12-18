@@ -43,5 +43,8 @@ mac:
   category: public.app-category.developer-tools
   # 머신에 서명 인증서가 있어도 집어 쓰지 않는다 — 공증하지 않으므로 어느 머신에서 빌드해도 같게.
   identity: '-'
+  sign: ./build/sign.ts
+  # 기본값이면 codesign 이 파일마다 Apple 의 타임스탬프 서버에 접속한다. 공증할 때만 필요하다.
+  timestamp: none
   # ad-hoc 서명에 hardened runtime 을 켜면 library validation 에 걸려 앱이 안 뜰 수 있다고 electron-builder 가 경고한다. 공증하지 않으면 필요 없다.
   hardenedRuntime: false
