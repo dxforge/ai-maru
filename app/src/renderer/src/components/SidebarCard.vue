@@ -233,6 +233,10 @@ onBeforeUnmount(() => {
 }
 
 .run {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
   white-space: pre-wrap;
   font:
     var(--text-2) / 1.45 var(--font-mono),

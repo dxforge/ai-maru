@@ -329,6 +329,27 @@ async function expectMainGapRegions(page: Page): Promise<void> {
 
 const jobRows = (page: Page) => page.locator('.sidebar .job-row')
 
+test('명령이 긴 job 의 카드는 명령을 세 줄에서 자르고 그 아래에 돈 시간을 보인다', async ({
+  launch
+}) => {
+  const { page } = await launch()
+  await run(
+    page,
+    'maru job new --name long sh -c "sleep 600; : $(seq -s - 1 2000)" && echo started-$((1+1))',
+    'started-2'
+  )
+  const card = await hoverCard(page, jobRows(page).first())
+  const command = card.locator('.run')
+  await expect(command).toContainText('sh -c sleep 600; : 1-2-3')
+  const lines = await command.evaluate((el) => ({
+    shown: Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)),
+    cut: el.scrollHeight > el.clientHeight
+  }))
+  expect(lines).toEqual({ shown: 3, cut: true })
+  await expect(card.locator('.time')).toHaveText(/^Running for /)
+  await expect(card.locator('.time')).toBeInViewport({ ratio: 1 })
+})
+
 test('도는 job 의 ✕ 는 확인 창을 띄우고 키보드로도 닿으며, 접은 사이드바에서는 job 줄의 꼬리표를 숨긴다', async ({
   launch
 }) => {
