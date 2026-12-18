@@ -1,16 +1,23 @@
 import type { Page } from '@playwright/test'
 import {
+  activeHeader,
   clickMenu,
   expect,
+  focusPane,
+  inProgram,
   newWorkspace,
+  osc9,
   paneHeader,
   panes,
+  programStatus,
   resizeBy,
   run,
   setZoom,
+  shellSize,
   split,
   test,
   toggleView,
+  ttyOf,
   typesInto,
   cellGroups,
   cellViews,
@@ -87,6 +94,49 @@ test('single 보기에서도 선택된 cell 의 띠만 보이고, 카드 맨 아
 
   await bands.nth(1).click()
   await run(page, 'echo keep-$((1+1))', 'keep-2')
+})
+
+test('pane 헤더에 마우스를 올리면 지금 cols×rows 를 tooltip 으로 보이고, 상태 아이콘과 알림 글은 자기 tooltip 을 보인다', async ({
+  launch,
+  dataDir
+}) => {
+  const { app, page } = await launch()
+  await split(app, page, 'split-right', 2)
+  const tip = page.locator('#app-tooltip')
+  const tty = await ttyOf(page, dataDir, 'right')
+  const shellText = async () => {
+    const { cols, rows } = await shellSize(page)
+    return `${cols}×${rows}`
+  }
+
+  await test.step('헤더는 지금 크기를 보이고, 떠 있는 동안 크기가 바뀌면 바뀐 크기를 보인다', async () => {
+    const before = await shellText()
+    await activeHeader(page).locator('.title').hover()
+    await expect(tip).toHaveText(before)
+    await clickMenu(app, 'increase-font-size')
+    await expect(tip).toHaveText(/^\d+×\d+$/)
+    await expect(tip).not.toHaveText(before)
+    const after = (await tip.textContent())!
+    await expect.poll(shellText).toBe(after)
+  })
+
+  await test.step('알림 글은 알림을, 그 pane 의 이름은 크기를 보인다', async () => {
+    await focusPane(app, page, 'focus-pane-left', 0)
+    await page.keyboard.type(osc9('hello', tty))
+    const header = paneHeader(page, 1)
+    await header.locator('.notification').hover()
+    await expect(tip).toHaveText('hello')
+    await header.locator('.title').hover()
+    await expect(tip).toHaveText(/^\d+×\d+$/)
+  })
+
+  await test.step('상태 아이콘은 상태를 보인다', async () => {
+    await inProgram(page)
+    await page.keyboard.type(programStatus('working'))
+    await expect(activeHeader(page)).toHaveClass(/working/)
+    await activeHeader(page).locator('.status-icon').hover()
+    await expect(tip).toHaveText('Working')
+  })
 })
 
 async function measure(page: Page) {

@@ -58,6 +58,7 @@ import {
 } from './workspace/columns'
 import { edgeScrollStep, leadAfter } from './workspace/edgeScroll'
 import { tildePath } from './workspace/cwd'
+import { sizeText } from './workspace/display'
 import {
   areaOf,
   columnsWidthOf,
@@ -100,6 +101,7 @@ import {
   shiftScrolling,
   smoothReveal
 } from './workspace/reveal'
+import { createSizeFlash } from './workspace/sizeFlash'
 import { unreadWorkspaces, urgentStates } from './workspace/status'
 import { switcherRows } from './workspace/switcherRows'
 import {
@@ -195,28 +197,45 @@ watchEffect(() => {
   window.maru.applyTheme(windowTheme(config.theme.value, prefersDark.value))
 })
 
-function stepFont(by: 1 | -1): void {
+const sizeFlash = createSizeFlash()
+
+function selectedSizes(): string {
+  const panes = views.value.find((v) => v.selected)?.panes ?? []
+  return JSON.stringify(panes.map(({ size }) => size))
+}
+
+async function resizeByCommand(change: (c: Cell) => void): Promise<void> {
   const c = workspaces.selected()
   if (!c) return
-  const configured = config.font.value.fontSize
-  const size = stepFontSize(c.fontSize ?? configured, by)
-  workspaces.setFontSize(c.key, fontSizeOverride(size, configured))
+  const before = selectedSizes()
+  change(c)
+  // 처음 쓰는 글꼴 크기는 터미널이 새 글꼴을 받아 글자 칸을 잰 뒤에야 열·행 수가 나온다.
+  await nextTick()
+  if (c.layout && selectedSizes() !== before) sizeFlash.show(c.layout)
+}
+
+function stepFont(by: 1 | -1): void {
+  void resizeByCommand((c) => {
+    const configured = config.font.value.fontSize
+    const size = stepFontSize(c.fontSize ?? configured, by)
+    workspaces.setFontSize(c.key, fontSizeOverride(size, configured))
+  })
 }
 
 function resetFont(): void {
-  const c = workspaces.selected()
-  if (c) workspaces.setFontSize(c.key, undefined)
+  void resizeByCommand((c) => workspaces.setFontSize(c.key, undefined))
 }
 
 function stepWidth(by: 1 | -1): void {
-  const c = workspaces.selected()
-  if (!c || viewMode.value !== 'columns') return
-  workspaces.setPaneCols(c.key, stepPaneColsOverride(c.paneCols, by, config.layout.value))
+  if (viewMode.value !== 'columns') return
+  void resizeByCommand((c) =>
+    workspaces.setPaneCols(c.key, stepPaneColsOverride(c.paneCols, by, config.layout.value))
+  )
 }
 
 function resetWidth(): void {
-  const c = workspaces.selected()
-  if (c && viewMode.value === 'columns') workspaces.setPaneCols(c.key, undefined)
+  if (viewMode.value !== 'columns') return
+  void resizeByCommand((c) => workspaces.setPaneCols(c.key, undefined))
 }
 
 function focusedDir(): string | undefined {
@@ -1088,6 +1107,7 @@ const views = computed(() =>
       placements(l, measured && areaOf(l, cols, cell, measured), cell, cols)
     const places = shown ? place(shown) : new Map<number, never>()
     const saved = shown === c.layout ? places : place(c.layout!)
+    const flashed = sizeFlash.shows(shown)
     const boxes =
       shown && (selected || viewMode.value === 'columns') ? boxesOf(c, shown) : undefined
     const lines = boxes ? dividers(shown!, boxes, widthsOf(cols)) : []
@@ -1134,7 +1154,7 @@ const views = computed(() =>
           active: selected && p.key === c.focused,
           ...rest,
           size,
-          badge: changed ? `${next.cols}×${next.rows}` : undefined
+          badge: next && (changed || flashed) ? sizeText(next) : undefined
         }
       })
     }
@@ -1729,6 +1749,7 @@ void window.maru.restoreScreen().then((r) => {
                   :focused="active"
                   :now="ptyStates.command(p.ptyId)?.running ? now : 0"
                   :shell="shell"
+                  :size="size && sizeText(size)"
                   @mousedown.prevent="terminals.get(p.key)?.focus()"
                 />
                 <div class="body" @mousedown="(e) => focusFromBody(e, p.key)">

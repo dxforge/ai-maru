@@ -2,6 +2,7 @@ import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import {
   appendLeaves,
+  clearCols,
   withoutLeaves,
   naturalCols,
   edgesOf,
@@ -42,6 +43,18 @@ describe('splitRoot', () => {
       first: threePanes(),
       second: { pane: 4 }
     })
+  })
+})
+
+describe('clearCols', () => {
+  it('정한 열 수를 모두 지운다', () => {
+    const layout = splitPane(splitPane({ pane: 1, cols: 100 }, 1, 2, 'right'), 2, 3, 'down')
+    expect(clearCols(layout)).toEqual(threePanes())
+  })
+
+  it('지울 것이 없으면 받은 객체를 그대로 돌려준다', () => {
+    const layout = threePanes()
+    expect(clearCols(layout)).toBe(layout)
   })
 })
 

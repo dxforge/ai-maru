@@ -632,6 +632,15 @@ export function programStatus(state: string, extra?: string, app = 'claude-code'
   return `printf '\\033]7501;${fields}\\033\\\\'\n`
 }
 
+export function osc9(body: string, tty?: string): string {
+  return `printf '\\033]9;${body}\\007'${tty ? ` > ${tty}` : ''}\n`
+}
+
+/** 지금 focus 를 가진 pane 의 터미널 장치. 다른 pane 에서 이 장치에 쓰면 그 pane 의 프로그램이 쓴 것과 같다. */
+export function ttyOf(page: Page, dataDir: string, name: string): Promise<string> {
+  return shellValue(page, dataDir, name, '$(tty)')
+}
+
 /**
  * claude 처럼 foreground 에 남아, 친 줄을 하나씩 돌리는 프로그램을 띄운다. maru-pty 는 `app` 이 붙은 루트 레코드를 보낸
  * foreground 리더가 바뀌면 레코드를 지운다. 프롬프트에서 보내면 셸이 다음 명령을 돌릴 때 지워지므로, 레코드를 보낸 뒤
