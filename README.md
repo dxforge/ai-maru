@@ -46,13 +46,15 @@ AI Maru 는 Claude Code 와 대화하면서 Claude 가 보여 주는 문서와 �
    export MARU_SIGN_IDENTITY="AI Maru Local"
    ```
 
-3. 저장소 디렉토리에서 앱을 설치합니다. `scripts/install-app.sh` 는 앱이 떠 있으면 설치하지 않고 끝나므로, 앱을 끈 뒤 실행합니다.
+3. 저장소 디렉토리에서 앱을 설치합니다. `scripts/install-app.sh` 는 `core/` 의 Rust 바이너리와 Electron 앱을 빌드해 `/Applications/AI Maru.app` 에 설치합니다. 앱이 떠 있으면 설치하지 않고 끝나므로, 앱을 끈 뒤 실행합니다.
 
    ```sh
    scripts/install-app.sh
    ```
 
    `codesign` 이 키를 쓰도록 허용할지 묻는 창이 뜨면 로그인 암호를 넣고 '항상 허용'을 누릅니다.
+
+   '항상 허용'을 누르면 같은 계정에서 도는 다른 프로세스도 이 키로 서명해 앱에 준 macOS 권한을 쓸 수 있습니다. '허용'을 누르면 `codesign` 이 파일을 서명할 때마다 다시 물어, 설치할 때마다 창이 수백 번 뜰 것으로 보입니다. 둘 다 피하려면 `MARU_SIGN_IDENTITY` 를 지정하지 않고 설치합니다.
 
 설치한 뒤 권한이 적용되지 않으면 다음을 확인합니다.
 
