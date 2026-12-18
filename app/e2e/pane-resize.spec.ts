@@ -233,3 +233,98 @@ test('single 보기에서는 글꼴 크기 명령만 바꾼 크기를 띄운다'
   })
   expect(seen).toEqual([`selected ${now.cols}×${now.rows}`])
 })
+
+test('Equalize Panes 와 경계 더블클릭은 바꾼 크기를 그 cell 의 pane 에 잠깐 띄우고, 크기가 그대로면 띄우지 않는다', async ({
+  launch
+}) => {
+  test.setTimeout(60_000)
+  const launched = await launch()
+  const { app, page } = launched
+  await split(app, page, 'split-right', 2)
+  const even = await shellSize(page)
+  const shown = await recordBadges(page)
+  const equalize = () => clickMenu(app, 'equalize-panes')
+  const widen = () =>
+    shown(async () => {
+      for (let i = 0; i < 3; i++) await page.keyboard.press('Control+Meta+ArrowLeft')
+      await expectCols(page, even.cols + 3)
+    })
+  const flashed = (act: () => Promise<void>) =>
+    shown(async () => {
+      await act()
+      await expect(page.locator('.size-badge')).toHaveCount(2)
+    })
+  const evenBadges = [
+    expect.stringMatching(new RegExp(`^selected \\d+×${even.rows} ${even.cols}×${even.rows}$`))
+  ]
+
+  await test.step('single 보기의 Equalize Panes', async () => {
+    await widen()
+    expect(await flashed(equalize)).toEqual(evenBadges)
+    expect(await shellSize(page)).toEqual(even)
+  })
+
+  await test.step('single 보기의 경계 더블클릭', async () => {
+    await widen()
+    expect(await flashed(() => handle(page).dblclick())).toEqual(evenBadges)
+    expect(await shellSize(page)).toEqual(even)
+  })
+
+  await test.step('⌃⌘방향키를 누르고 있는 동안의 Equalize Panes', async () => {
+    const seen = await flashed(async () => {
+      await page.keyboard.down('Control')
+      await page.keyboard.down('Meta')
+      for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft')
+      await expect(badges(page).nth(1)).toHaveText(`${even.cols + 3}×${even.rows}`)
+      await equalize()
+      await page.keyboard.up('Meta')
+      await page.keyboard.up('Control')
+    })
+    expect(seen.slice(-1)).toEqual(evenBadges)
+    expect(await shellSize(page)).toEqual(even)
+  })
+
+  await test.step('크기가 그대로일 때', async () => {
+    const seen = await shown(async () => {
+      await equalize()
+      await handle(page).dblclick()
+      await shellSize(page)
+    })
+    expect(seen).toEqual([])
+  })
+
+  await test.step('columns 보기의 Equalize Panes 와, 선택하지 않은 cell 의 오른쪽 끝 더블클릭', async () => {
+    await toggleView(launched, 'columns')
+    await expectCols(page, 80)
+    const { rows } = await shellSize(page)
+    const both = `80×${rows} 80×${rows}`
+    const widenColumn = () =>
+      shown(async () => {
+        await page.keyboard.press('Control+Meta+ArrowRight')
+        await expectCols(page, 81)
+      })
+    await widenColumn()
+    expect(await flashed(equalize)).toEqual([`selected ${both}`])
+
+    await widenColumn()
+    await newWorkspace(launched, 2)
+    await shellSize(page)
+    const edge = page.locator('.panes:not(.selected) .cell-edge')
+    expect(await flashed(() => edge.dblclick())).toEqual([`other ${both}`])
+  })
+
+  await test.step('행 수만 바뀌는 Equalize Panes 와 경계 더블클릭', async () => {
+    await split(app, page, 'split-down', 2)
+    const { cols, rows } = await shellSize(page)
+    const down = page.locator('.panes.selected .split-handle.down')
+    for (const act of [equalize, () => down.dblclick()]) {
+      await shown(async () => {
+        for (let i = 0; i < 3; i++) await page.keyboard.press('Control+Meta+ArrowUp')
+        await expect.poll(() => shellSize(page)).toEqual({ cols, rows: rows + 3 })
+      })
+      expect(await flashed(act)).toEqual([
+        expect.stringMatching(new RegExp(`^selected ${cols}×\\d+ ${cols}×${rows}$`))
+      ])
+    }
+  })
+})

@@ -16,15 +16,25 @@ export type Widths = 'even' | { cols: number }
 export type Split = Extract<Layout, { split: SplitDirection }>
 
 export function withoutWeight(layout: Layout): Layout {
+  if (layout.weight === undefined) return layout
   const copy = { ...layout }
   delete copy.weight
   return copy
 }
 
 export function withoutCols(layout: Layout): Layout {
+  if ('split' in layout || layout.cols === undefined) return layout
   const copy = { ...layout }
-  if ('pane' in copy) delete copy.cols
+  delete copy.cols
   return copy
+}
+
+/**
+ * `createSizeFlash`(`sizeFlash.ts`)가 `layout` 이 같은 객체인지로 표시를 유지할지 정하므로, 크기를 되돌리는 함수는 바뀐
+ * 것이 없을 때 새 객체를 만들지 않아야 한다.
+ */
+export function withChildren(node: Split, first: Layout, second: Layout): Split {
+  return first === node.first && second === node.second ? node : { ...node, first, second }
 }
 
 function withWeight(layout: Layout, weight: number | undefined): Layout {
@@ -127,15 +137,9 @@ export function removePane(
   return r && { layout: withoutWeight(r.layout), next: r.next }
 }
 
-/**
- * 지울 `cols` 가 없으면 받은 객체를 그대로 돌려준다. `createSizeFlash`(`sizeFlash.ts`)가 `layout` 이 같은 객체인지로
- * 표시를 유지할지 정하기 때문이다.
- */
 export function clearCols(layout: Layout): Layout {
-  if ('pane' in layout) return layout.cols === undefined ? layout : withoutCols(layout)
-  const first = clearCols(layout.first)
-  const second = clearCols(layout.second)
-  return first === layout.first && second === layout.second ? layout : { ...layout, first, second }
+  if ('pane' in layout) return withoutCols(layout)
+  return withChildren(layout, clearCols(layout.first), clearCols(layout.second))
 }
 
 export function sameShape(a: Layout, b: Layout): boolean {
@@ -257,11 +261,7 @@ export function withoutLeaves(layout: Layout, keys: ReadonlySet<number>): Layout
   if ('pane' in layout) return keys.has(layout.pane) ? null : layout
   const first = withoutLeaves(layout.first, keys)
   const second = withoutLeaves(layout.second, keys)
-  if (first && second) {
-    return first === layout.first && second === layout.second
-      ? layout
-      : { ...layout, first, second }
-  }
+  if (first && second) return withChildren(layout, first, second)
   const rest = first ?? second
   return rest && layout.weight !== undefined ? { ...rest, weight: layout.weight } : rest
 }

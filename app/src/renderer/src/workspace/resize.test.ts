@@ -1,3 +1,4 @@
+import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { paneMin, snapRects, type Size } from './grid'
 import type { Layout, Widths } from './layout'
@@ -394,5 +395,38 @@ describe('균등분할', () => {
       first: { pane: 1, cols: 100 },
       second: { pane: 2 }
     })
+  })
+
+  it('이미 맞춘 배치를 다시 맞추면 받은 객체를 그대로 돌려준다', () => {
+    const size = fc.option(fc.integer({ min: 20, max: 60 }), { nil: undefined })
+    const sized = fc
+      .tuple(size, size, size, size, size, size)
+      .map(([w1, w2, w3, wB, c1, c3]): Layout => ({
+        split: 'right',
+        first: { pane: 1, weight: w1, cols: c1 },
+        second: {
+          split: 'down',
+          first: { pane: 2, weight: w2 },
+          second: { pane: 3, weight: w3, cols: c3 },
+          weight: wB
+        }
+      }))
+    const widths = fc.constantFrom<Widths>('even', { cols: 80 })
+    const line = fc.constantFrom<Target>(between, {
+      kind: 'line',
+      path: ['second'],
+      index: 0,
+      split: 'down'
+    })
+    fc.assert(
+      fc.property(sized, widths, line, (layout, w, d) => {
+        const all = equalizeAll(layout, w)
+        expect(equalizeAll(all, w)).toBe(all)
+        expect(equalizeLine(all, d, w, 8)).toBe(all)
+        expect(equalizeLine(all, { kind: 'edge', split: 'right' }, w, 8)).toBe(all)
+        const one = equalizeLine(layout, d, w, 8)
+        expect(equalizeLine(one, d, w, 8)).toBe(one)
+      })
+    )
   })
 })

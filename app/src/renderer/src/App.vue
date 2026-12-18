@@ -199,19 +199,22 @@ watchEffect(() => {
 
 const sizeFlash = createSizeFlash()
 
-function selectedSizes(): string {
-  const panes = views.value.find((v) => v.selected)?.panes ?? []
+function sizesOf(c: Cell): string {
+  const panes = views.value.find((v) => v.c.key === c.key)?.panes ?? []
   return JSON.stringify(panes.map(({ size }) => size))
+}
+
+async function flashResize(c: Cell, change: () => void): Promise<void> {
+  const before = sizesOf(c)
+  change()
+  // 처음 쓰는 글꼴 크기는 터미널이 새 글꼴을 받아 글자 칸을 잰 뒤에야 열·행 수가 나온다.
+  await nextTick()
+  if (c.layout && sizesOf(c) !== before) sizeFlash.show(c.layout)
 }
 
 async function resizeByCommand(change: (c: Cell) => void): Promise<void> {
   const c = workspaces.selected()
-  if (!c) return
-  const before = selectedSizes()
-  change(c)
-  // 처음 쓰는 글꼴 크기는 터미널이 새 글꼴을 받아 글자 칸을 잰 뒤에야 열·행 수가 나온다.
-  await nextTick()
-  if (c.layout && selectedSizes() !== before) sizeFlash.show(c.layout)
+  if (c) await flashResize(c, () => change(c))
 }
 
 function stepFont(by: 1 | -1): void {
@@ -1064,19 +1067,18 @@ function handleStyle(d: Divider): Record<string, string> {
 function equalizeAt(c: Cell, d: Target): void {
   commitPreview()
   if (!c.layout) return
+  const next = equalizeLine(c.layout, d, widthsOf(columnColsOf(c)), cellOf(fontOf(c)).width)
   equalizing = c.key
-  workspaces.resize(
-    c.key,
-    equalizeLine(c.layout, d, widthsOf(columnColsOf(c)), cellOf(fontOf(c)).width)
-  )
+  void flashResize(c, () => workspaces.resize(c.key, next))
   // 크기가 그대로면 배치가 바뀌지 않아 아래 watch 가 돌지 않으므로, 그 watch 가 돌 차례가 지난 뒤에 지운다.
   void nextTick(() => (equalizing = undefined))
 }
 
 function equalizeSelected(): void {
   commitPreview()
-  const c = workspaces.selected()
-  if (c?.layout) workspaces.resize(c.key, equalizeAll(c.layout, widthsOf(columnColsOf(c))))
+  void resizeByCommand((c) => {
+    if (c.layout) workspaces.resize(c.key, equalizeAll(c.layout, widthsOf(columnColsOf(c))))
+  })
 }
 
 function resizeSelected(dir: FocusDirection, commit: boolean): void {

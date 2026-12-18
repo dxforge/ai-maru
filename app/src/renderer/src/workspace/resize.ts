@@ -5,6 +5,7 @@ import {
   EPSILON,
   line,
   panes,
+  withChildren,
   withoutCols,
   withoutWeight,
   type FocusDirection,
@@ -47,21 +48,22 @@ function replaceAt(layout: Layout, path: Path, node: Layout): Layout {
   if (!path.length) return node
   const split = layout as Split
   const [side, ...rest] = path
-  return { ...split, [side]: replaceAt(split[side], rest, node) }
+  const next = replaceAt(split[side], rest, node)
+  return next === split[side] ? split : { ...split, [side]: next }
 }
 
 function mapItems(root: Split, f: (item: Layout, index: number) => Layout): Split {
   let i = 0
   const walk = (node: Layout): Layout =>
     'split' in node && node.split === root.split
-      ? { ...node, first: walk(node.first), second: walk(node.second) }
+      ? withChildren(node, walk(node.first), walk(node.second))
       : f(node, i++)
-  return { ...root, first: walk(root.first), second: walk(root.second) }
+  return walk(root) as Split
 }
 
 function mapLeaves(layout: Layout, f: (leaf: Extract<Layout, { pane: number }>) => Layout): Layout {
   if ('pane' in layout) return f(layout)
-  return { ...layout, first: mapLeaves(layout.first, f), second: mapLeaves(layout.second, f) }
+  return withChildren(layout, mapLeaves(layout.first, f), mapLeaves(layout.second, f))
 }
 
 function bounds(layout: Layout, boxes: Map<number, Box>): Box {
@@ -198,9 +200,7 @@ export function moveDivider(layout: Layout, d: Target, delta: number, ctx: Resiz
     const moved = mapItems(root, (item, i) =>
       i === d.index ? pushCols(item, delta, { ...ctx, widths }) : item
     )
-    return line(moved, moved.split).every((item, i) => item === items[i])
-      ? layout
-      : replaceAt(layout, d.path, moved)
+    return replaceAt(layout, d.path, moved)
   }
   const [along, length] =
     d.split === 'right' ? (['left', 'width'] as const) : (['top', 'height'] as const)
@@ -314,7 +314,7 @@ export function equalizeAll(layout: Layout, widths: Widths): Layout {
     const keep = outer !== undefined && isColumns(widths, outer)
     const bare = keep ? node : withoutWeight(node)
     if ('pane' in bare) return widths === 'even' ? bare : withoutCols(bare)
-    return { ...bare, first: walk(bare.first, bare.split), second: walk(bare.second, bare.split) }
+    return withChildren(bare, walk(bare.first, bare.split), walk(bare.second, bare.split))
   }
   return walk(layout)
 }
