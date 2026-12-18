@@ -4,8 +4,8 @@ import type { Layout } from './layout'
 export const SIZE_FLASH_MS = 1000
 
 /**
- * 명령으로 크기를 바꾼 cell 의 pane 에 `cols×rows` 를 `SIZE_FLASH_MS` 동안 띄운다. 그 사이 pane 을 나누거나 닫거나 경계를
- * 옮겨 `layout` 이 바뀌면 바로 지운다.
+ * `show` 한 뒤 pane 을 나누거나 닫거나 경계를 옮겨 `layout` 이 새 객체가 되면, `SIZE_FLASH_MS` 가 지나기 전이라도 표시를
+ * 바로 지운다.
  */
 export function createSizeFlash() {
   const flash = shallowRef<Layout | null>(null)
