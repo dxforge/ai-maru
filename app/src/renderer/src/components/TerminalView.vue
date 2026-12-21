@@ -25,6 +25,7 @@ import { exitMessage, failedExit } from '../../../shared/pty'
 import { isSelectAll, terminalInput } from '../../../shared/shortcuts'
 import { sameFont, type TerminalFont } from '../config/terminal'
 import { alignComposition } from '../terminal/composition'
+import { focusHeld } from '../terminal/focusHold'
 import { baseLayoutKeySequence, kittyFlags } from '../terminal/kitty'
 import { createLinkHandler, keepLinkClicks, registerLinkProvider } from '../terminal/links'
 import { hasImage, isImagePasteKey } from '../terminal/canvas-paste'
@@ -385,7 +386,7 @@ defineExpose({
 
 watch(
   () => active,
-  (now) => now && term.focus(),
+  (now) => now && !focusHeld() && term.focus(),
   { flush: 'post' }
 )
 

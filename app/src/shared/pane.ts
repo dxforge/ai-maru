@@ -7,6 +7,9 @@ import type { ProgramStatusKind, ProgramStatusState } from './program-status'
  */
 export type PaneTarget = { pane: string } | { pty: string }
 
+/** `pane.foreground` 가 renderer 에 넘기는 요청이다. `focus` 면 되돌린 pane 의 cell 을 선택하고 그 pane 에 포커스를 준다. */
+export type PaneForegroundRequest = PaneTarget & { focus: boolean }
+
 /**
  * `pane.new` 가 renderer 에 넘기는 요청. 나눌 pane 은 `--split` 으로 가리켰으면 `pane`, 아니면 부른 pty 의
  * pane(`pty`)이다. `full` 이면 그 pane 이 아니라 pane 이 든 cell 전체를 나눈다. `cell` 이 있으면 `pane`·`pty` 를 보지
@@ -51,7 +54,7 @@ export type PaneRow = {
 
 /**
  * `pane`·`pty` 는 새 pane 과 그 pty 의 id 이고, `cell` 은 `cell.new` 가 연 cell 의 id 다. `no_space` 는 나눌
- * 자리가 없어 거절한 것이다(`docs/contracts/cell-and-window-requests.md` 의 "나눌 자리가 없으면 `no_space` 로 답한다"). `no_cell` 은 `pane.new` 가
+ * 자리나 background pane 을 되돌릴 자리가 없어 거절한 것이다(`docs/contracts/cell-and-window-requests.md` 의 "나눌 자리가 없으면 `no_space` 로 답한다"). `no_cell` 은 `pane.new` 가
  * 가리킨 cell 이 창에 없다는 것이다. `bad_place` 는 `cell.new` 가 가리킨 자리에 cell 을 넣지 못해 거절한 것이다.
  */
 export type PaneReply =

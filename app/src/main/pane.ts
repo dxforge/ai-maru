@@ -1,4 +1,10 @@
-import type { CellNewRequest, PaneNewRequest, PaneReply, PaneTarget } from '../shared/pane'
+import type {
+  CellNewRequest,
+  PaneForegroundRequest,
+  PaneNewRequest,
+  PaneReply,
+  PaneTarget
+} from '../shared/pane'
 import { isCellId, isPaneId, isPtyId } from '../shared/pty'
 import {
   CliError,
@@ -11,7 +17,8 @@ import {
 } from './cli-server'
 import { WINDOW_WAIT_MS, type WindowReady } from './window-ready'
 
-export type PaneChannel = 'pane:new' | 'pane:close' | 'pane:background' | 'cell:new' | 'pane:cancel'
+export type PaneChannel =
+  'pane:new' | 'pane:close' | 'pane:background' | 'pane:foreground' | 'cell:new' | 'pane:cancel'
 
 const optionalCommand = (v: unknown): string[] | undefined =>
   v === undefined ? undefined : requireCommand(v)
@@ -142,6 +149,12 @@ export function createPanes(
     'pane.background': async ({ target }) => {
       const pane = requirePane(target, 'target')
       await ask('pane:background', (): PaneTarget => ({ pane }))
+      return null
+    },
+    'pane.foreground': async ({ target, no_focus }) => {
+      const pane = requirePane(target, 'target')
+      const focus = !optionalBoolean(no_focus, 'no_focus')
+      await ask('pane:foreground', (): PaneForegroundRequest => ({ pane, focus }))
       return null
     },
     'cell.new': async (params, pty) => {

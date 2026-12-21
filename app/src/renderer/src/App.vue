@@ -26,6 +26,7 @@ import { createCanvas, openCells } from './canvas/store'
 import { svgError } from './canvas/svgBlocks'
 import { createSeenTracker } from './pty/seen'
 import { createPtyStates, syncPtyStates } from './pty/states'
+import { holdFocus } from './terminal/focusHold'
 import { syncJobs } from './workspace/jobs'
 import CanvasPanel from './components/CanvasPanel.vue'
 import CommandPalette from './components/CommandPalette.vue'
@@ -480,6 +481,21 @@ window.maru.onPaneBackground((id, target) => {
   const pane = workspaces.paneOf(target)
   if (!pane) return window.maru.paneReply(id, noPane(target))
   backgroundPane(pane.key)
+  window.maru.paneReply(id, null)
+})
+
+window.maru.onPaneForeground((id, { focus, ...target }) => {
+  const pane = workspaces.paneOf(target)
+  if (!pane) return window.maru.paneReply(id, noPane(target))
+  if (!focus) holdFocus()
+  if (!bringBackPane(pane.key, false)) {
+    return window.maru.paneReply(id, {
+      error: 'no_space',
+      message: 'no space to bring the pane back'
+    })
+  }
+  const at = focus && workspaces.locate(pane.ptyId)
+  if (at) reveal(at.workspace, at.cell, at.pane)
   window.maru.paneReply(id, null)
 })
 
@@ -1180,16 +1196,20 @@ function focusPane(cell: number, pane: number): void {
   workspaces.select(cell)
 }
 
-function selectPane(cell: number, pane: number): void {
-  if (!workspaces.pane(pane)?.background) workspaces.focusPane(pane)
-  else if (
-    !workspaces.bringBack(
+function bringBackPane(pane: number, warn: boolean): boolean {
+  return (
+    !workspaces.pane(pane)?.background ||
+    workspaces.bringBack(
       pane,
-      () => roomOrWarn(pane, 'right', true),
+      () => (warn ? roomOrWarn : roomFor)(pane, 'right', true),
       (home) => roomForHome(pane, home)
     )
   )
-    return
+}
+
+function selectPane(cell: number, pane: number): void {
+  if (!bringBackPane(pane, true)) return
+  workspaces.focusPane(pane)
   selectCell(cell)
 }
 

@@ -18,6 +18,7 @@ import type { FoundPath, LinkOpenResult, PathCandidates } from '../shared/link'
 import type {
   CellNewRequest,
   CloseAnswer,
+  PaneForegroundRequest,
   PaneNewRequest,
   PaneReply,
   PaneTarget
@@ -85,6 +86,11 @@ const api = {
   onPaneBackground: (cb: (id: number, target: PaneTarget) => void): void => {
     ipcRenderer.on('pane:background', (_event, id: number, target: PaneTarget) => cb(id, target))
   },
+  onPaneForeground: (cb: (id: number, req: PaneForegroundRequest) => void): void => {
+    ipcRenderer.on('pane:foreground', (_event, id: number, req: PaneForegroundRequest) =>
+      cb(id, req)
+    )
+  },
   onCellNew: (cb: (id: number, req: CellNewRequest) => void): void => {
     ipcRenderer.on('cell:new', (_event, id: number, req: CellNewRequest) => cb(id, req))
   },
@@ -93,8 +99,8 @@ const api = {
   },
   paneReply: (id: number, reply: PaneReply): void => ipcRenderer.send('pane:reply', id, reply),
   /**
-   * `onPaneNew`·`onPaneClose`·`onPaneBackground`·`onCellNew` 를 단 뒤에 부른다. main 은 이것을 받은 뒤에야 쌓아 둔
-   * `pane:new`·`pane:close`·`pane:background`·`cell:new` 를 보낸다.
+   * `onPaneNew`·`onPaneClose`·`onPaneBackground`·`onPaneForeground`·`onCellNew` 를 단 뒤에 부른다. main 은 이것을
+   * 받은 뒤에야 쌓아 둔 `pane:new`·`pane:close`·`pane:background`·`pane:foreground`·`cell:new` 를 보낸다.
    */
   paneReady: (): void => ipcRenderer.send('pane:ready'),
   gitHead: (cwd: string): Promise<GitHead | null> => ipcRenderer.invoke('git:head', cwd),

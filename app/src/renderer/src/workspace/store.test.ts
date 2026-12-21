@@ -1346,7 +1346,7 @@ describe('openCellFrom', () => {
     expect(ws.selectedKey.value).toBe(w0)
   })
 
-  it('background 면 pane 이 background 인 cell 을 넣고, 선택·포커스는 그대로이며, 꺼내면 그 pane 하나가 배치가 되어 선택된다', () => {
+  it('background 면 pane 이 background 인 cell 을 넣고, 선택·포커스는 그대로이며, 꺼내면 그 pane 하나가 배치가 된다', () => {
     const ws = opened(2)
     const [d, e] = keys(ws)
     ws.select(e)
@@ -1363,7 +1363,7 @@ describe('openCellFrom', () => {
     expect(ws.bringBack(pane)).toBe(true)
     expect(ws.cells()[1]).toMatchObject({ layout: { pane }, focused: pane })
     expect(ws.pane(pane)).not.toHaveProperty('background')
-    expect(ws.selectedKey.value).toBe(added.key)
+    expect(ws.selectedKey.value).toBe(e)
   })
 
   it('background 로 넣은 cell 은 다시 띄워도 background 로 남고, 부른 cell 을 모르면 새 workspace 에 background 로 넣는다', () => {
@@ -2213,7 +2213,7 @@ describe('background', () => {
     expect(orderedPanes(cell).map((p) => p.key)).toEqual([a, c, b])
   })
 
-  it('돌린 뒤 보이는 pane 이 그대로면 꺼낼 때 원래 자리·크기로 돌아오고 포커스·선택을 받는다', () => {
+  it('돌린 뒤 보이는 pane 이 그대로면 꺼낼 때 원래 자리·크기로 돌아온다', () => {
     const { ws, a, b, c } = three()
     const sized: Layout = {
       split: 'right',
@@ -2231,8 +2231,6 @@ describe('background', () => {
     ws.open('/other')
     expect(ws.bringBack(b, () => false)).toBe(true)
     const cell = ws.cells()[0]
-    expect(ws.selectedKey.value).toBe(cell.key)
-    expect(cell.focused).toBe(b)
     expect(cell.layout).toEqual(sized)
     expect(ws.pane(b)).not.toHaveProperty('background')
     expect(cell).not.toHaveProperty('home')
@@ -2288,6 +2286,45 @@ describe('background', () => {
       first: { split: 'right', first: { pane: a }, second: { pane: c } },
       second: { pane: b }
     })
+  })
+
+  it('꺼내도 선택한 cell 과 그 cell 의 포커스는 그대로다', () => {
+    const { ws, a, b, c } = three()
+    const original = selected(ws).layout
+    ws.sendToBackground(b)
+    ws.focusPane(a)
+    ws.open('/other')
+    const other = ws.selectedKey.value
+    expect(ws.bringBack(b)).toBe(true)
+    const cell = ws.cells()[0]
+    expect(cell.layout).toEqual(original)
+    expect(cell.focused).toBe(a)
+    expect(ws.selectedKey.value).toBe(other)
+    expect(ws.pane(b)).not.toHaveProperty('background')
+
+    ws.focusPane(c)
+    ws.sendToBackground(b)
+    ws.select(cell.key)
+    expect(ws.bringBack(b)).toBe(true)
+    expect(cell.focused).toBe(c)
+    expect(ws.selectedKey.value).toBe(cell.key)
+  })
+
+  it('꺼내면 모든 pane 이 숨었던 cell 은 꺼낸 pane 이 포커스되고 고른 cell 이 없었으면 그 cell 을 고른다', () => {
+    const { ws, a, b, c } = three()
+    ws.open('/other')
+    const other = ws.selectedKey.value
+    for (const p of [a, b, c]) ws.sendToBackground(p)
+    expect(ws.cells()[0].layout).toBeNull()
+    expect(ws.bringBack(a)).toBe(true)
+    expect(ws.cells()[0].focused).toBe(a)
+    expect(ws.selectedKey.value).toBe(other)
+
+    const alone = three()
+    for (const p of [alone.a, alone.b, alone.c]) alone.ws.sendToBackground(p)
+    expect(alone.ws.selectedKey.value).toBeNull()
+    expect(alone.ws.bringBack(alone.b)).toBe(true)
+    expect(selected(alone.ws).focused).toBe(alone.b)
   })
 
   it('여럿을 차례로 돌렸으면 어느 순서로 꺼내도 원래 자리로 돌아온다', () => {

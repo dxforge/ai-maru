@@ -463,6 +463,43 @@ describe('pane.background', () => {
   })
 })
 
+describe('pane.foreground', () => {
+  it('target 을 pane 으로, no_focus 를 focus 로 뒤집어 창에 넘기고, 창이 답하면 null 이다', async () => {
+    const { handlers, sent, answer } = setup()
+    const done = handlers['pane.foreground']({ target: NB }, A)
+    expect(sent[0]).toEqual({ channel: 'pane:foreground', id: 0, arg: { pane: NB, focus: true } })
+    answer(null)
+    await expect(done).resolves.toBeNull()
+    const kept = handlers['pane.foreground']({ target: NB, no_focus: true }, A)
+    expect(sent[1]).toEqual({ channel: 'pane:foreground', id: 1, arg: { pane: NB, focus: false } })
+    answer(null)
+    await expect(kept).resolves.toBeNull()
+  })
+
+  it('없는 pane 이면 invalid_params, 되돌릴 자리가 없으면 no_space 로 실패한다', async () => {
+    const { handlers, answer } = setup()
+    const missing = handlers['pane.foreground']({ target: NB }, A)
+    answer({ error: 'no_pane', message: `no pane ${NB}` })
+    await expect(missing).rejects.toThrow(new InvalidParams(`no pane ${NB}`))
+    const cramped = handlers['pane.foreground']({ target: NB }, A) as Promise<unknown>
+    answer({ error: 'no_space', message: 'no space to bring the pane back' })
+    const err = await cramped.catch((e: Error) => e)
+    expect(err).toBeInstanceOf(CliError)
+    expect(err).toMatchObject({ code: -32001, reason: 'no_space' })
+  })
+
+  it('pane id 가 아닌 target 이나 bool 이 아닌 no_focus 는 창에 넘기지 않는다', async () => {
+    const { handlers, sent } = setup()
+    await expect(handlers['pane.foreground']({ target: A }, B)).rejects.toThrow(
+      `${A} is a pty, not a pane; its pane is ${NA}`
+    )
+    await expect(handlers['pane.foreground']({ target: NB, no_focus: 1 }, B)).rejects.toThrow(
+      new InvalidParams('params.no_focus must be a boolean')
+    )
+    expect(sent).toEqual([])
+  })
+})
+
 describe('closePty', () => {
   it('pty 로 창에 넘기고, 창이 그 pty 의 pane 을 못 찾으면 invalid_params', async () => {
     const { closePty, sent, answer } = setup()
