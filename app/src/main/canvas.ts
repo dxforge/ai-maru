@@ -12,7 +12,6 @@ import {
   type CanvasDocText,
   type CanvasGetQuery,
   type CanvasGetReply,
-  type CanvasImage,
   type CanvasListQuery,
   type CanvasListReply,
   type CanvasOwner,
@@ -26,15 +25,7 @@ import { isCellId } from '../shared/pty'
 import { InvalidParams, optionalBoolean, type Handlers } from './cli-server'
 import { WINDOW_WAIT_MS, type WindowReady } from './window-ready'
 
-const imageType = (path: string): string | undefined => IMAGE_TYPES[extname(path).toLowerCase()]
-
 const MARKDOWN_EXTS = new Set(['.md', '.markdown'])
-
-/** 이미지 파일을 부른 때의 내용으로 읽는다. id 는 경로라, 같은 cell 에서 같은 파일을 다시 넣으면 그 문서를 바꾼다. */
-async function imageFile(path: string, mime: string): Promise<CanvasImage> {
-  const bytes = await readFile(path)
-  return { id: path, kind: 'image', name: basename(path), mime, bytes, path }
-}
 
 export const CODE_MAX_BYTES = 5 * 1024 * 1024
 // git 이 바이너리를 가를 때 보는 길이다(`buffer_is_binary` 의 FIRST_FEW_BYTES).
@@ -67,8 +58,11 @@ export async function fileDoc(path: string, line?: number): Promise<CanvasDoc | 
     const text = mermaidDoc(withoutBom(await readFile(path, 'utf8')))
     return { id: path, kind: 'markdown', text, path }
   }
-  const mime = imageType(path)
-  if (mime) return imageFile(path, mime)
+  const mime = IMAGE_TYPES[ext]
+  if (mime) {
+    const bytes = await readFile(path)
+    return { id: path, kind: 'image', name: basename(path), mime, bytes, path }
+  }
   if ((await stat(path)).size > CODE_MAX_BYTES) return `${path} is larger than 5 MiB`
   const text = codeText(await readFile(path))
   if (text === null) return `${path} is not a UTF-8 text file`

@@ -218,7 +218,7 @@ async function armRaw(page: Page, out: string, bracketed: boolean, n: number): P
 
 const rawInput = (out: string) => () => existsSync(out) && readFileSync(out, 'latin1')
 
-/** 붙인 입력이 프로그램에 닿은 뒤에 부른다. 이 함수가 넣은 문서 하나만 Canvas 에 있어야 한다. */
+/** 붙인 입력이 프로그램에 닿은 뒤에 부른다. */
 async function expectNoPastedDoc(app: ElectronApplication, page: Page): Promise<void> {
   await putCanvas(app, { id: 'after', kind: 'markdown', text: 'after', title: 'after' })
   await expect(canvasTitles(page)).toHaveText(['after'])

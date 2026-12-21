@@ -409,13 +409,14 @@ describe('복사·저장할 내용', () => {
   it('이미지는 복사하지 않고, 받은 바이트를 그대로 저장한다', async () => {
     const c = createCanvas()
     c.put({
-      id: 'i',
+      id: '/r/shot.png',
       kind: 'image',
       name: 'shot.png',
       mime: 'image/png',
-      bytes: new Uint8Array([1, 2, 3])
+      bytes: new Uint8Array([1, 2, 3]),
+      path: '/r/shot.png'
     })
-    const entry = docOf(c, 'i')!
+    const entry = docOf(c, '/r/shot.png')!
     expect(await copyOf(entry)).toBeUndefined()
     expect(await fileOf(entry)).toEqual({
       name: 'shot.png',
