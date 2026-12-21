@@ -50,8 +50,8 @@ importers:
         specifier: ^3.5.1
         version: 3.5.1
       electron:
-        specifier: 45.7.0
-        version: 45.7.0
+        specifier: 45.8.1
+        version: 45.8.1
       electron-builder:
         specifier: ^26.18.0
         version: 26.18.0(electron-builder-squirrel-windows@26.18.0)
@@ -258,8 +258,8 @@ packages:
     resolution: {integrity: sha512-F+nKc0xW+kVbBRhFzaMgPy3KwmuNTYX1fx6+FxxoSnNgwYX6LD7AKBTWkU0MQ6IBoe7dz069CNkR673sPAgkCQ==}
     engines: {node: '>=14'}
 
-  '@electron/get@5.1.0':
-    resolution: {integrity: sha512-3kSBtG8ObcTVfXanm5vVJ6UnBLEVmVsRk1M+vGqCuMBV+XLCbJYuWQful+yIy0GQDsSlK0kHEriEHn7SPk4EnA==}
+  '@electron/get@5.1.1':
+    resolution: {integrity: sha512-OC6XSVNXlxkG03eeyr24PwAn+omERyFlZVrUPkmtpgcqmF2WKdR3/Z7kNQG7r//wUNYVw34VtECQfFq2/vwTjg==}
     engines: {node: '>=22.12.0'}
 
   '@electron/notarize@2.5.0':
@@ -1674,8 +1674,8 @@ packages:
     resolution: {integrity: sha512-bO3y10YikuUwUuDUQRM4KfwNkKhnpVO7IPdbsrejwN9/AABJzzTQ4GeHwyzNSrVO+tEH3/Np255a3sVZpZDjvg==}
     engines: {node: '>=8.0.0'}
 
-  electron@45.7.0:
-    resolution: {integrity: sha512-NLIUxheb2Q0rw7f046PrNmL/ZcS16PVq3baFNS2qBkfnvB6W2KQc6vYxaUlbmWHHlQI7zagLGajCxzaXRwCxxw==}
+  electron@45.8.1:
+    resolution: {integrity: sha512-3d2izUW6e6NBlGMToQLQ6PUj4/MJx2xNmxpLjIC21cLIa012dkSgjbtmBnrmASXxmxhtDdXKh2TBLUe1YX3nyA==}
     engines: {node: '>= 22.12.0'}
     hasBin: true
 
@@ -3320,7 +3320,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@electron/get@5.1.0':
+  '@electron/get@5.1.1':
     dependencies:
       debug: 4.4.3
       env-paths: 3.0.0
@@ -4788,10 +4788,10 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  electron@45.7.0:
+  electron@45.8.1:
     dependencies:
       '@electron-internal/extract-zip': 1.0.11
-      '@electron/get': 5.1.0
+      '@electron/get': 5.1.1
       '@types/node': 24.19.5
     transitivePeerDependencies:
       - supports-color
@@ -5091,7 +5091,7 @@ snapshots:
       es6-error: 4.1.1
       matcher: 3.0.0
       roarr: 2.15.4
-      semver: 7.7.4
+      semver: 7.8.6
       serialize-error: 7.0.1
     optional: true
 
