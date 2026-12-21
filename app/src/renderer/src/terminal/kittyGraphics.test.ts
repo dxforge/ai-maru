@@ -9,6 +9,7 @@ import {
   placeholderCells,
   readPlaceholder,
   runs,
+  SELECTORS,
   stripPlaceholders,
   type CellRead,
   type Decode
@@ -16,6 +17,7 @@ import {
 
 const P = String.fromCodePoint(0x10eeee)
 const d = (n: number): string => String.fromCodePoint(DIACRITICS[n])
+const v = (n: number): string => String.fromCodePoint(SELECTORS[n])
 const cell = (x: number, chars: string, fg = 0x887af3): CellRead => ({
   x,
   chars,
@@ -46,6 +48,11 @@ describe('readPlaceholder', () => {
     expect(readPlaceholder(P + d(3) + d(5) + d(7))).toEqual({ row: 3, col: 5, idHigh: 7 })
   })
 
+  it('diacritic 대신 variation selector 로 실은 번호도 읽고, 둘이 섞여도 읽는다', () => {
+    expect(readPlaceholder(P + v(3) + v(200) + v(7))).toEqual({ row: 3, col: 200, idHigh: 7 })
+    expect(readPlaceholder(P + v(3) + d(260))).toEqual({ row: 3, col: 260 })
+  })
+
   it('빠진 diacritic 은 undefined 다', () => {
     expect(readPlaceholder(P)).toEqual({})
     expect(readPlaceholder(P + d(2))).toEqual({ row: 2 })
@@ -73,6 +80,10 @@ describe('readPlaceholder', () => {
 describe('stripPlaceholders', () => {
   it('placeholder 와 그 diacritic 을 뺀다', () => {
     expect(stripPlaceholders(`a ${P}${d(0)}${d(0)}${P}${d(0)}${P} b`)).toBe('a  b')
+  })
+
+  it('placeholder 에 붙은 variation selector 도 뺀다', () => {
+    expect(stripPlaceholders(`a${P}${v(0)}${v(13)}${P}${v(253)} b`)).toBe('a b')
   })
 
   it('placeholder 에 붙지 않은 diacritic 은 남긴다', () => {

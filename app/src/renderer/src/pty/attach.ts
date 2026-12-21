@@ -1,6 +1,7 @@
 import type { Terminal } from '@xterm/xterm'
 import type { PtyExit } from '../../../shared/pty'
 import type { PtyConnection } from './connection'
+import { PlaceholderRewriter } from '../terminal/placeholderBytes'
 import { Acks } from './flow'
 
 export type AttachHandlers = {
@@ -50,6 +51,8 @@ export function attach(term: Terminal, conn: PtyConnection, handlers: AttachHand
     () => document.hidden
   )
   const visibility = (): void => acks.flush()
+  // 이미지 썸네일 placeholder 의 diacritic 이 옆 칸에 그려지지 않게 바꿔 쓴다(`docs/contracts/claude-integration.md`).
+  const placeholders = new PlaceholderRewriter()
   document.addEventListener('visibilitychange', visibility)
   let primary = true
   // maru-pty 는 첫 프레임이 JSON 요청이 아니면 bad_request 로 연결을 끊는다.
@@ -79,7 +82,7 @@ export function attach(term: Terminal, conn: PtyConnection, handlers: AttachHand
     if (typeof msg !== 'string') {
       const bytes = msg.length
       acks.wrote(bytes)
-      term.write(msg, () => acks.drew(bytes))
+      term.write(placeholders.rewrite(msg), () => acks.drew(bytes))
       return
     }
     const m = JSON.parse(msg)
@@ -91,6 +94,7 @@ export function attach(term: Terminal, conn: PtyConnection, handlers: AttachHand
       case 'resync':
         // xterm 을 따로 reset 하지 않는다. maru-pty 가 이 헤더 뒤에 RIS 와 재생을 보낸다(`docs/contracts/terminal-grid-and-replay.md`).
         // 커서만 먼저 보이게 둔다. xterm 의 RIS 는 숨긴 커서를 되돌리지 않고, 재생은 커서가 숨었을 때만 `?25l` 을 싣기 때문이다.
+        placeholders.reset()
         term.write('\x1b[?25h', handlers.onResync)
         if (!primary) term.resize(m.cols, m.rows)
         break

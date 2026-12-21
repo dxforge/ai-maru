@@ -233,3 +233,34 @@ for (const [name, opts] of [
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.copy())
     await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe('IM')
   })
+
+// 큰 썸네일의 오른쪽 열(40~49 째)에 쓰는 diacritic. kitty 의 표에서 히브리 accent 로, 글꼴이 글자 칸 밖까지 그린다.
+const WIDE_COLUMN_DIACRITICS = [
+  0x0598, 0x0599, 0x059c, 0x059d, 0x059e, 0x059f, 0x05a0, 0x05a1, 0x05a8, 0x05a9
+]
+
+for (const [name, opts] of [
+  ['WebGL', {}],
+  ['DOM', DOM_RENDERER]
+] as const)
+  test(`${name} renderer: placeholder 의 diacritic 은 옆 글자 칸에 그려지지 않는다`, async ({
+    launch,
+    dataDir
+  }) => {
+    const { app, page } = await launch(opts)
+    const rgb = [IMAGE_ID >> 16, (IMAGE_ID >> 8) & 0xff, IMAGE_ID & 0xff].join(';')
+    let row = `  \x1b[38;2;${rgb}m`
+    for (const col of WIDE_COLUMN_DIACRITICS)
+      row += String.fromCodePoint(PLACEHOLDER, DIACRITICS[0], col)
+    const file = join(dataDir, 'wide.bin')
+    writeFileSync(file, `before\r\n${row}\x1b[39m  \r\nafter\r\n`)
+    await activeTerminal(page)
+    await page.keyboard.type(`clear; cat '${file}'; read x\n`)
+    await expect(screen(page)).toShow('after')
+    const background = (await cellPixels(app, page, 40, 0))[0]
+    const last = LEFT + WIDE_COLUMN_DIACRITICS.length - 1
+    for (const col of [LEFT - 1, ...Array.from({ length: last - LEFT + 3 }, (_, i) => LEFT + i)]) {
+      const pixels = await cellPixels(app, page, col, IMAGE_ROW)
+      expect(pixels.filter((p) => !same(p, background)).length, `col ${col}`).toBe(0)
+    }
+  })

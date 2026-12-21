@@ -23,24 +23,44 @@ export const DIACRITICS: readonly number[] = DIACRITIC_RANGES.split(' ').flatMap
   return Array.from({ length: to - from + 1 }, (_, i) => from + i)
 })
 
-const DIACRITIC_INDEX = new Map(DIACRITICS.map((cp, i) => [cp, i]))
+export const DIACRITIC_INDEX: ReadonlyMap<number, number> = new Map(
+  DIACRITICS.map((cp, i) => [cp, i])
+)
+
+/**
+ * diacritic 대신 읽는 variation selector. n 째가 번호 n 이다. `PlaceholderRewriter`(`placeholderBytes.ts`)가 xterm 에
+ * 넘기기 전에 diacritic 을 이것으로 바꾼다. VS15·VS16(U+FE0E·FE0F)은 xterm 이 글자 폭을 바꾸므로 뺀다.
+ */
+export const SELECTORS: readonly number[] = [
+  ...Array.from({ length: 14 }, (_, i) => 0xfe00 + i),
+  ...Array.from({ length: 240 }, (_, i) => 0xe0100 + i)
+]
+
+/** 행·열·id 번호를 싣는 글자(diacritic 또는 variation selector)에서 그 번호로. */
+export const MARK_INDEX: ReadonlyMap<number, number> = new Map([
+  ...DIACRITIC_INDEX,
+  ...SELECTORS.map((cp, i) => [cp, i] as const)
+])
 
 /** 글자 칸 하나의 placeholder 해석. 빠진 diacritic 은 `undefined` 다. `idHigh` 는 이미지 id 의 가장 높은 바이트다. */
 export type Placeholder = { row?: number; col?: number; idHigh?: number }
 
-/** 글자 칸의 글자가 placeholder 면 그 해석을, 아니면 `undefined` 를 돌려준다. 표에 없는 diacritic 뒤는 읽지 않는다. */
+/**
+ * 글자 칸의 글자가 placeholder 면 그 해석을, 아니면 `undefined` 를 돌려준다. 번호는 diacritic 과 `SELECTORS` 어느 쪽으로도
+ * 읽는다. 둘 다 아닌 글자 뒤는 읽지 않는다.
+ */
 export function readPlaceholder(chars: string): Placeholder | undefined {
   if (chars.codePointAt(0) !== PLACEHOLDER) return undefined
   const read: number[] = []
   for (const c of [...chars].slice(1, 4)) {
-    const i = DIACRITIC_INDEX.get(c.codePointAt(0)!)
+    const i = MARK_INDEX.get(c.codePointAt(0)!)
     if (i === undefined) break
     read.push(i)
   }
   return { row: read[0], col: read[1], idHigh: read[2] }
 }
 
-/** 복사한 글에서 placeholder 와 그 뒤에 붙은 diacritic 을 뺀다. */
+/** 복사한 글에서 placeholder 와 그 뒤에 붙은 diacritic·variation selector 를 뺀다. */
 export function stripPlaceholders(text: string): string {
   if (!text.includes(String.fromCodePoint(PLACEHOLDER))) return text
   let out = ''
@@ -48,7 +68,7 @@ export function stripPlaceholders(text: string): string {
   for (const ch of text) {
     const cp = ch.codePointAt(0)!
     if (cp === PLACEHOLDER) inPlaceholder = true
-    else if (!(inPlaceholder && DIACRITIC_INDEX.has(cp))) {
+    else if (!(inPlaceholder && MARK_INDEX.has(cp))) {
       inPlaceholder = false
       out += ch
     }
