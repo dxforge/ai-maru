@@ -548,10 +548,11 @@ onBeforeUnmount(() => {
   padding-left: var(--pad);
 }
 
-/* Claude Code 의 이미지 썸네일(`imageLayer.ts`). 글자를 그리는 canvas·DOM 위, 선택·decoration·textarea 아래에 둔다.
-   클릭은 아래의 xterm 이 받아 프로그램에 마우스 보고로 보내야 한다. */
+/* Claude Code 의 이미지 썸네일(`imageLayer.ts`). xterm 이 글자·선택·링크 밑줄을 그리는 layer 위, helpers(5)·decoration(6) 아래에 둔다.
+   DOM renderer 는 선택한 글자를 z-index 2 인 span 으로 선택 layer 위에 다시 그리므로 그보다 위여야 placeholder 글자를 가린다.
+   선택 색은 `imageLayer.ts` 가 겹쳐 그린다. 클릭은 아래의 xterm 이 받아 프로그램에 마우스 보고로 보내야 한다. */
 .terminal-view :deep(.xterm .maru-image-layer) {
-  z-index: 1;
+  z-index: 3;
   pointer-events: none;
 }
 

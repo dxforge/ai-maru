@@ -194,35 +194,42 @@ test('글꼴 크기를 바꿔도 이미지는 placeholder 칸에 맞춰 그린�
   await expectImageAt(app, page, IMAGE_ROW)
 })
 
-test('선택한 placeholder 칸에만 선택 색을 겹치고, 복사한 글에는 placeholder 가 없다', async ({
-  launch,
-  dataDir
-}) => {
-  const { app, page } = await launch()
-  await showImage(page, dataDir)
-  await expectImageAt(app, page, IMAGE_ROW)
-  const average = async (col: number) => {
-    const pixels = await cellPixels(app, page, col, IMAGE_ROW)
-    return [0, 1, 2].map((i) => Math.round(pixels.reduce((s, p) => s + p[i], 0) / pixels.length))
-  }
-  // 열 LEFT+2 는 이미지의 빨간 쪽 끝, LEFT+3 은 파란 쪽 시작이다.
-  const lastSelected = LEFT + 2
-  const [redBefore, blueBefore] = [await average(lastSelected), await average(lastSelected + 1)]
+for (const [name, opts] of [
+  ['WebGL', {}],
+  ['DOM', DOM_RENDERER]
+] as const)
+  test(`${name} renderer: 선택한 placeholder 칸에는 이미지 위에 선택 색을 겹치고, 복사한 글에는 placeholder 가 없다`, async ({
+    launch,
+    dataDir
+  }) => {
+    const { app, page } = await launch(opts)
+    await showImage(page, dataDir)
+    await expectImageAt(app, page, IMAGE_ROW)
+    const average = async (col: number) => {
+      const pixels = await cellPixels(app, page, col, IMAGE_ROW)
+      return [0, 1, 2].map((i) => Math.round(pixels.reduce((s, p) => s + p[i], 0) / pixels.length))
+    }
+    // 열 LEFT+2 는 이미지의 빨간 쪽 끝, LEFT+3 은 파란 쪽 시작이다.
+    const lastSelected = LEFT + 2
+    const [redBefore, blueBefore] = [await average(lastSelected), await average(lastSelected + 1)]
 
-  const cell = await cellSize(page)
-  const origin = await page
-    .locator('.terminal-view.active .xterm-screen')
-    .evaluate((el) => el.getBoundingClientRect().toJSON())
-  const y = origin.y + (IMAGE_ROW + 0.5) * cell.height
-  await page.mouse.move(origin.x + 0.1 * cell.width, y)
-  await page.mouse.down()
-  await page.mouse.move(origin.x + (lastSelected + 0.9) * cell.width, y, { steps: 5 })
-  await page.mouse.up()
+    const cell = await cellSize(page)
+    const origin = await page
+      .locator('.terminal-view.active .xterm-screen')
+      .evaluate((el) => el.getBoundingClientRect().toJSON())
+    const y = origin.y + (IMAGE_ROW + 0.5) * cell.height
+    await page.mouse.move(origin.x + 0.1 * cell.width, y)
+    await page.mouse.down()
+    await page.mouse.move(origin.x + (lastSelected + 0.9) * cell.width, y, { steps: 5 })
+    await page.mouse.up()
 
-  await expect.poll(() => average(lastSelected)).not.toEqual(redBefore)
-  expect(await average(lastSelected + 1)).toEqual(blueBefore)
+    await expect.poll(() => average(lastSelected)).not.toEqual(redBefore)
+    expect(await average(lastSelected + 1)).toEqual(blueBefore)
+    // 선택한 칸에도 이미지가 보인다. DOM renderer 는 선택한 글자를 선택 layer 위로 다시 그린다.
+    const tinted = ([r, g, b]: Rgb) => r > 180 && r - Math.max(g, b) > 60
+    expect(share(await cellPixels(app, page, LEFT + 1, IMAGE_ROW), tinted)).toBeGreaterThan(0.8)
 
-  await app.evaluate(({ clipboard }) => clipboard.writeText(''))
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.copy())
-  await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe('IM')
-})
+    await app.evaluate(({ clipboard }) => clipboard.writeText(''))
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.copy())
+    await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe('IM')
+  })
