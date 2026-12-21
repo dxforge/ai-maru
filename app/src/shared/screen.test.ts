@@ -291,6 +291,41 @@ describe('parseScreen', () => {
     ])
   })
 
+  it('keep 을 켠 workspace 의 명령은 표로 나눴다가 이어도 그대로다', () => {
+    const s = clone() as ScreenState
+    Object.assign(s.workspaces[0], {
+      kept: true,
+      dir: '/work/app',
+      commands: [',deploy', 'make dev']
+    })
+    const parsed = parseScreen(s)!
+    expect(parsed.workspaces[0].commands).toEqual([',deploy', 'make dev'])
+    const t = splitScreen(parsed)
+    expect(t.workspaces.rows[0].commands).toEqual([',deploy', 'make dev'])
+    expect(joinTables(reparse(t))!.workspaces[0].commands).toEqual([',deploy', 'make dev'])
+  })
+
+  it.each<[string, unknown]>([
+    ['배열이 아님', ',deploy'],
+    ['문자열이 아닌 것이 있음', [',deploy', 1]],
+    ['빈 명령이 있음', [',deploy', '  ']],
+    ['빈 배열', []]
+  ])('명령 목록이 %s 이면 workspace 는 남기고 명령만 버린다', (_, commands) => {
+    const t = parseWorkspacesTable({
+      version: STATE_VERSIONS.workspaces,
+      rows: [{ id: 'w-00000001', kept: true, dir: '/work/app', commands }]
+    })
+    expect(t!.rows).toEqual([{ id: 'w-00000001', kept: true, dir: '/work/app' }])
+  })
+
+  it('keep 을 끈 workspace 줄의 명령은 버린다', () => {
+    const t = parseWorkspacesTable({
+      version: STATE_VERSIONS.workspaces,
+      rows: [{ id: 'w-00000001', dir: '/work/app', commands: [',deploy'] }]
+    })
+    expect(t!.rows).toEqual([{ id: 'w-00000001', dir: '/work/app' }])
+  })
+
   it('keep·dir·즐겨찾기는 없어도 되고, 빈 즐겨찾기 목록은 키를 없앤다', () => {
     const s = clone() as ScreenState
     s.workspaces[0].favorites = []

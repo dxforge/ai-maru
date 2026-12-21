@@ -187,7 +187,7 @@ function restartDetail(check: Incompatible): string {
   }[check.result]
   const workspaces = check.formats.includes('workspaces')
     ? [
-        'Workspaces will lose their custom names, favorites and Keep Workspace. Workspaces without cells will be removed.'
+        'Workspaces will lose their custom names, favorites, commands and Keep Workspace. Workspaces without cells will be removed.'
       ]
     : []
   return [...reasons(check), ...ending, ...after, ...moving, ...workspaces].join(' ')

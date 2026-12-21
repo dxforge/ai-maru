@@ -44,11 +44,12 @@ import ToastStack from './components/ToastStack.vue'
 import { missingFonts } from './config/fonts'
 import { commandArgv } from './config/launcher'
 import type { Anchor } from './launcher/anchor'
-import { SHELL } from '../../shared/launcher'
+import { SHELL, samePath } from '../../shared/launcher'
 import { configToast, createConfig } from './config/store'
 import { fontSizeOverride, stepFontSize, type TerminalFont } from './config/terminal'
 import { activeTheme, windowTheme } from './themes'
 import { restoreToast } from './toast/restore'
+import { unkeptTitle } from './toast/unkept'
 import { createToasts } from './toast/store'
 import {
   canvasWidthOf,
@@ -111,7 +112,8 @@ import {
   type Cell,
   type PaneCommand,
   type PaneInit,
-  type PlaceError
+  type PlaceError,
+  workspaceDir
 } from './workspace/store'
 
 const canvas = createCanvas({
@@ -561,7 +563,7 @@ function toggleKeep(workspace: number): void {
     const name = workspaceName(unkept.workspace, home)
     toasts.put('unkeep', {
       level: 'info',
-      title: unkept.at === undefined ? `Removed favorites from '${name}'` : `Removed '${name}'`,
+      title: unkeptTitle(unkept, name),
       lines: [],
       action: { label: 'Undo', run: () => workspaces.reinstate(unkept) },
       timeout: UNDO_TIMEOUT
@@ -581,7 +583,7 @@ async function isDirectory(dir: string): Promise<boolean> {
   if (reason) {
     toasts.put('favorite', {
       level: 'warning',
-      title: "Couldn't open the favorite directory",
+      title: "Couldn't open the directory",
       lines: [reason]
     })
     return false
@@ -602,7 +604,12 @@ async function openIn(workspace: number, dir: string, pane: PaneCommand): Promis
  */
 async function openDir(workspace: number, dir: string, anchor?: Anchor): Promise<boolean> {
   if (!(await isDirectory(dir))) return false
-  launchAt.value = { dir, where: 'cell', inWorkspace: workspace, shell: true, anchor }
+  // 즐겨찾기는 workspace 디렉토리와 다른 폴더라, 그 workspace 의 명령을 보이면 고른 폴더가 아닌 곳에서 뜬다. 그래서 줄의
+  // 종류가 아니라 경로로 가린다.
+  const w = workspaces.list.value.find((x) => x.key === workspace)
+  const root = w && ownDir(w)
+  const own = root !== undefined && samePath(root, dir) ? workspace : undefined
+  launchAt.value = { dir, where: 'cell', inWorkspace: workspace, shell: true, anchor, own }
   overlay.value = 'launch'
   return true
 }
@@ -1414,10 +1421,30 @@ function keepHorizontalScroll(e: WheelEvent): void {
 
 type Overlay = 'palette' | 'launcher' | 'launch' | 'switcher'
 const overlay = ref<Overlay | null>(null)
+/** `own` 은 런처에 명령 목록을 보일 workspace 의 key 다. */
 type LaunchAt =
-  | { dir?: string; where: LaunchWhere; inWorkspace?: undefined }
-  | { dir: string; where: 'cell'; inWorkspace: number; shell: true; anchor?: Anchor }
+  | { dir?: string; where: LaunchWhere; inWorkspace?: undefined; own?: number }
+  | {
+      dir: string
+      where: 'cell'
+      inWorkspace: number
+      shell: true
+      anchor?: Anchor
+      own?: number
+    }
 const launchAt = ref<LaunchAt>({ where: 'cell' })
+
+/** workspace 의 명령이 뜨는 디렉토리다. keep 을 켜지 않았거나 디렉토리를 모르면 없다. */
+function ownDir(w: Parameters<typeof workspaceDir>[0]): string | undefined {
+  return w.kept ? workspaceDir(w) : undefined
+}
+
+const ownLaunch = computed(() => {
+  const key = launchAt.value.own
+  const w = key === undefined ? undefined : workspaces.list.value.find((x) => x.key === key)
+  const dir = w && ownDir(w)
+  return dir === undefined ? undefined : { dir, commands: w!.commands ?? [] }
+})
 const palette = useTemplateRef<InstanceType<typeof CommandPalette>>('palette')
 const launcher = useTemplateRef<InstanceType<typeof LauncherPalette>>('launcher')
 const switcher = useTemplateRef<InstanceType<typeof PaneSwitcher>>('switcher')
@@ -1478,9 +1505,13 @@ const SPLIT_OF: Partial<Record<LaunchWhere, SplitDirection>> = {
 }
 
 /** `at` 은 디렉토리 단계 없이 띄운 런처의 `launchAt` 이다. 디렉토리 단계부터 연 런처는 넘기지 않는다. */
-function launch({ dir, command, where }: Launch, at?: LaunchAt): void {
+function launch({ dir, command, where, own, add }: Launch, at?: LaunchAt): void {
   const pane = command === SHELL ? {} : ({ command: commandArgv(command), keep: true } as const)
   const split = SPLIT_OF[where]
+  if (own && at?.own !== undefined && dir !== undefined) {
+    void launchOwn(at, dir, pane, add ? command : undefined)
+    return closeOverlay()
+  }
   if (at?.inWorkspace !== undefined) void openIn(at.inWorkspace, at.dir, pane)
   else if (where === 'cell') workspaces.openCell(dir, pane)
   else if (where === 'workspace') workspaces.open(dir, pane)
@@ -1489,10 +1520,40 @@ function launch({ dir, command, where }: Launch, at?: LaunchAt): void {
   closeOverlay()
 }
 
+/**
+ * workspace 의 명령을 그 workspace 디렉토리에서 띄운다. 디렉토리가 없어졌으면 띄우지도 `added` 를 더하지도 않는다. 디렉토리를
+ * 확인하는 동안 선택이 바뀌어도 고른 때의 cell 에 띄운다.
+ */
+async function launchOwn(
+  at: LaunchAt,
+  dir: string,
+  pane: PaneCommand,
+  added: string | undefined
+): Promise<void> {
+  const cell = workspaces.selectedKey.value ?? undefined
+  if (!(await isDirectory(dir))) return
+  if (added !== undefined) workspaces.addCommand(at.own!, added)
+  const split = SPLIT_OF[at.where]
+  if (at.inWorkspace !== undefined) {
+    const key = workspaces.openIn(at.inWorkspace, dir, pane)
+    if (key !== undefined) selectCell(key)
+    return
+  }
+  if (at.where === 'cell') workspaces.openCell(dir, pane, cell)
+  else if (split) {
+    const c = workspaces.cells().find((x) => x.key === cell)
+    if (!c || !roomOrWarn(c.focused, split, false)) return
+    workspaces.split(split, { startDir: dir, ...pane }, c.key)
+  }
+  // 런처를 닫을 때 준 포커스는 디렉토리를 확인하기 전의 pane 에 갔으므로 새 pane 으로 옮긴다.
+  void focusSelected()
+}
+
 function openLaunch(where: LaunchWhere): void {
   const split = SPLIT_OF[where]
   if (split && !canSplit(split)) return closeOverlay()
-  launchAt.value = { dir: focusedDir(), where }
+  const own = where === 'workspace' ? undefined : selectedWorkspace()?.key
+  launchAt.value = { dir: focusedDir(), where, own }
   overlay.value = 'launch'
 }
 
@@ -1901,7 +1962,9 @@ void window.maru.restoreScreen().then((r) => {
       :commands="config.launcher.value.commands"
       :home="home"
       :at="launchAt"
+      :own="ownLaunch"
       @launch="(l) => launch(l, launchAt)"
+      @remove="(c: string) => workspaces.removeCommand(launchAt.own!, c)"
       @close="closeOverlay('launch')"
     />
   </div>

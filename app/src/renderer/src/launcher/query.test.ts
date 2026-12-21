@@ -7,8 +7,10 @@ import {
   pathQuery,
   pickCommand,
   commandChoices,
-  commandList
+  commandList,
+  addable
 } from './query'
+import fc from 'fast-check'
 import { SHELL } from '../../../shared/launcher'
 
 const HOME = '/Users/me'
@@ -126,6 +128,69 @@ describe('commandChoices', () => {
   it('셸 행은 shell 로 보이고, 입력한 낱말로 거른다', () => {
     const list = commandList(['claude', 'codex'], true)
     expect(commandChoices(list, '').map((r) => r.label)).toEqual(['claude', 'codex', 'shell'])
-    expect(commandChoices(list, 'sh')).toEqual([{ command: SHELL, label: 'shell' }])
+    expect(commandChoices(list, 'sh')).toEqual([{ command: SHELL, label: 'shell', own: false }])
+  })
+
+  it('workspace 의 명령은 own 으로 표시한다', () => {
+    const own = [',deploy']
+    const list = commandList(['claude'], false, own)
+    expect(commandChoices(list, '', own)).toEqual([
+      { command: ',deploy', label: ',deploy', own: true },
+      { command: 'claude', label: 'claude', own: false }
+    ])
+    expect(commandChoices(list, 'dep', own).map((r) => r.command)).toEqual([',deploy'])
+  })
+})
+
+describe('commandList 의 workspace 명령', () => {
+  it('workspace 명령을 더한 순서로 앞에 두고, launcher.commands 와 겹치는 것은 workspace 쪽에만 둔다', () => {
+    expect(commandList(['claude', 'codex'], true, ['make', 'codex'])).toEqual([
+      'make',
+      'codex',
+      'claude',
+      SHELL
+    ])
+  })
+
+  it('결과에 겹치는 명령이 없고 workspace 명령의 순서를 지킨다', () => {
+    const cmd = fc.string({ minLength: 1, maxLength: 4 })
+    fc.assert(
+      fc.property(
+        fc.array(cmd, { maxLength: 6 }),
+        fc.uniqueArray(cmd, { maxLength: 6 }),
+        fc.boolean(),
+        (commands, own, shell) => {
+          const list = commandList(
+            commands.filter((c) => c !== SHELL),
+            shell,
+            own
+          )
+          expect(list.slice(0, own.length)).toEqual(own)
+          for (const c of own) expect(list.filter((x) => x === c)).toHaveLength(1)
+        }
+      )
+    )
+  })
+
+  it('기억한 명령이 지워졌으면 첫 줄을 고른다', () => {
+    expect(pickCommand(commandList(['claude'], false, []), ',deploy')).toBe('claude')
+    expect(pickCommand(commandList(['claude'], false, [',deploy']), ',deploy')).toBe(',deploy')
+  })
+})
+
+describe('addable', () => {
+  const list = commandList(['claude', 'codex'], true, [',deploy'])
+
+  it('친 글의 앞뒤 공백을 뺀 명령을 돌려준다', () => {
+    expect(addable('  ,standup ', list)).toBe(',standup')
+    expect(addable('claude --model opus', list)).toBe('claude --model opus')
+  })
+
+  it.each(['', '   ', 'claude', ' ,deploy', 'shell'])('%j 이면 null 이다', (q) => {
+    expect(addable(q, list)).toBeNull()
+  })
+
+  it('목록에 셸 행이 없어도 shell 은 더하지 않는다', () => {
+    expect(addable('shell', commandList(['claude'], false))).toBeNull()
   })
 })

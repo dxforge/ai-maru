@@ -68,7 +68,8 @@ export type CanvasPrefs = { open?: true; width?: number; side?: 'left' }
  * 디렉토리로, 홈 밖의 디렉토리로 한 번 정하면 바꾸지 않는다. 첫 cell 이 `cd` 하거나 다른 cell 이 첫 자리로 와도
  * workspace 의 경로가 따라 바뀌지 않게 하기 위해서다. `favorites` 는 즐겨찾기 디렉토리의 절대경로로, 넣은 순서다.
  * `kept` 인 workspace 는 마지막 cell 을 닫아도 남는다. cell 이 없는 workspace 는 이때만 있다. 즐겨찾기는 `kept` 인
- * workspace 만 갖는다.
+ * workspace 만 갖는다. `commands` 는 이 workspace 의 런처 목록에만 보이는 명령(`launcher.commands` 의 항목과 같은 꼴)으로,
+ * 더한 순서다. 즐겨찾기처럼 `kept` 인 workspace 만 갖는다.
  */
 type WorkspaceOf<P> = {
   key: number
@@ -77,6 +78,7 @@ type WorkspaceOf<P> = {
   kept?: true
   dir?: string
   favorites?: string[]
+  commands?: string[]
   cells: CellOf<P>[]
 }
 
@@ -285,7 +287,7 @@ function parseScreenCell(v: unknown): ScreenCell | null {
 
 function parseWorkspaceRow(w: unknown): WorkspaceRow | null {
   if (!isObject(w) || typeof w.id !== 'string') return null
-  const { name: given, dir, favorites } = w
+  const { name: given, dir, favorites, commands } = w
   // 이 필드의 옛 이름이 `pinned` 다. 형식 버전을 올리지 않고 이름만 바꿔, 옛 빌드가 쓴 줄도 읽는다.
   const kept = 'kept' in w ? w.kept : w.pinned
   if (!optString(given) || !optString(dir)) return null
@@ -293,13 +295,20 @@ function parseWorkspaceRow(w: unknown): WorkspaceRow | null {
   if (kept !== undefined && kept !== true) return null
   // `rename`(`store.ts`)이 빈 이름을 받으면 이름을 지우는 것과 맞춰, 비었거나 공백뿐인 이름은 이름이 없는 것으로 본다.
   const name = given?.trim() ? given : undefined
+  // 옛 빌드는 keep 을 켜지 않아도 즐겨찾기가 있으면 workspace 를 남겼다. 그 workspace 가 계속 남도록 keep 을 켠 것으로 읽는다.
+  const isKept = kept === true || !!favorites?.length
+  // 명령 목록은 고칠 수 없어도 workspace 를 버릴 까닭이 없어 이 필드만 버린다.
+  const ownCommands =
+    isKept && isStrings(commands) && commands.length && commands.every((c) => c.trim())
+      ? commands
+      : undefined
   return compact<WorkspaceRow>({
     id: w.id,
     name,
-    // 옛 빌드는 keep 을 켜지 않아도 즐겨찾기가 있으면 workspace 를 남겼다. 그 workspace 가 계속 남도록 keep 을 켠 것으로 읽는다.
-    kept: kept === true || !!favorites?.length || undefined,
+    kept: isKept || undefined,
     dir,
-    favorites: favorites?.length ? favorites : undefined
+    favorites: favorites?.length ? favorites : undefined,
+    commands: ownCommands
   })
 }
 

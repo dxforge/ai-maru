@@ -10,7 +10,7 @@ import {
   watch
 } from 'vue'
 import type { Position } from '../config/layout'
-import { Play, SquareTerminal, X } from '@lucide/vue'
+import { Play, Plus, SquareTerminal, X } from '@lucide/vue'
 import { launcherIcon } from '../icons'
 import AgentLogo from './AgentLogo.vue'
 import {
@@ -23,6 +23,7 @@ import {
   pickCommand,
   commandChoices,
   commandList,
+  addable,
   type Row
 } from '../launcher/query'
 import { placeAnchored, type Anchor, type Placement } from '../launcher/anchor'
@@ -31,8 +32,11 @@ import { arrowIndex, closeOnFocusLoss, revealSelected } from './palette'
 
 export type LaunchWhere = 'workspace' | 'cell' | 'split-right' | 'split-down'
 
-/** `dir` 이 없으면 pane 을 여는 쪽이 정한 디렉토리(홈)에서 띄운다. */
-export type Launch = { dir?: string; command: string; where: LaunchWhere }
+/**
+ * `dir` 이 없으면 pane 을 여는 쪽이 정한 디렉토리(홈)에서 띄운다. `own` 은 workspace 의 명령 목록(`own` prop)에서 고른
+ * 것이고 `dir` 은 그 workspace 의 디렉토리다. `add` 면 그 목록에 아직 없는 명령이라, 띄우면서 목록에 더한다.
+ */
+export type Launch = { dir?: string; command: string; where: LaunchWhere; own?: true; add?: true }
 
 const WHERE_LABELS: Record<LaunchWhere, string> = {
   workspace: 'New Workspace',
@@ -46,24 +50,30 @@ const WHERE_LABELS: Record<LaunchWhere, string> = {
  * 키로 열면 되므로 `at.shell` 이 아니면 목록에 두지 않는다. `at.anchor` 를 주면 창 아래 가운데(`position` 이 `top` 이면 위
  * 가운데)가 아니라 그 박스 바로 아래에 박스 폭으로 띄운다. 아래에 다 들어가지 않고 위가 더 넓으면 박스 위에 띄운다. 이때
  * 디렉토리와 자리를 적는 줄은 숨긴다. 박스가 이미 그 디렉토리를 보이기 때문이다.
+ *
+ * `own` 은 workspace 의 명령과 그 workspace 의 디렉토리다. `at` 과 함께 줄 때만 보인다. 목록의 앞에 두고, 친 명령을 더하는
+ * 행과 지우는 버튼(`remove`)을 단다.
  */
 const {
   position,
   commands,
   home = undefined,
-  at = undefined
+  at = undefined,
+  own = undefined
 } = defineProps<{
   position: Position
   commands: readonly string[]
   home?: string
   at?: { dir?: string; where: LaunchWhere; shell?: boolean; anchor?: Anchor }
+  own?: { dir: string; commands: readonly string[] }
 }>()
-const emit = defineEmits<{ launch: [launch: Launch]; close: [] }>()
+const emit = defineEmits<{ launch: [launch: Launch]; remove: [command: string]; close: [] }>()
 
 const input = useTemplateRef<HTMLInputElement>('input')
 const query = ref('')
 const recent = shallowRef<readonly string[]>([])
-const list = computed(() => commandList(commands, !at || at.shell === true))
+const ownCommands = computed(() => (at && own ? own.commands : []))
+const list = computed(() => commandList(commands, !at || at.shell === true, ownCommands.value))
 /** 마지막으로 띄운 명령. 명령 단계에서 처음 고르는 행이다. */
 const command = ref(commands[0])
 const problem = ref<string | null>(null)
@@ -103,11 +113,18 @@ watch(
 const pathMode = computed(() => !chosen.value && isPathInput(query.value))
 
 const commandRows = computed(() =>
-  commandChoices(list.value, query.value).map((r) => ({
+  commandChoices(list.value, query.value, ownCommands.value).map((r) => ({
     ...r,
     icon: launcherIcon(r.command)
   }))
 )
+/** 명령 행 뒤에 붙는, 친 명령을 workspace 에 더하는 행이다. */
+const adding = computed(() => (at && own ? addable(query.value, list.value) : null))
+/** workspace 의 명령과 공통 명령이 함께 보일 때 그 사이에 줄을 긋는 자리다. */
+const divideAt = computed(() => {
+  const i = commandRows.value.findIndex((r) => !r.own)
+  return i > 0 ? i : -1
+})
 
 const rows = computed<Row[]>(() => {
   if (!pathMode.value) return filterRecent(recent.value, query.value, home)
@@ -142,7 +159,13 @@ watch([query, chosen], () => {
 })
 revealSelected(useTemplateRef<HTMLUListElement>('list'), index)
 
-const count = computed(() => (chosen.value ? commandRows.value.length : rows.value.length))
+const count = computed(() =>
+  chosen.value ? commandRows.value.length + (adding.value ? 1 : 0) : rows.value.length
+)
+// 명령을 지워 행이 줄면 선택을 남은 행 안으로 옮긴다.
+watch(count, (n) => {
+  if (index.value >= n) index.value = Math.max(0, n - 1)
+})
 
 const empty = computed(() => {
   if (chosen.value) return 'No matching commands'
@@ -150,7 +173,15 @@ const empty = computed(() => {
   return recent.value.length ? 'No matching directories' : 'No recent directories'
 })
 
+/** 고른 행이 workspace 의 명령이거나 더하는 행이면 workspace 의 디렉토리에서 뜬다. */
+const ownSelected = computed(() => {
+  if (!own || !at) return false
+  const row = commandRows.value[index.value]
+  return row ? row.own : index.value === commandRows.value.length && adding.value !== null
+})
+
 const section = computed(() => {
+  if (chosen.value && ownSelected.value) return tildePath(own!.dir, home)
   if (chosen.value) return chosen.value.label
   return pathMode.value ? 'Open directory' : 'Recent'
 })
@@ -199,14 +230,20 @@ function target(): Row | undefined {
   return pathMode.value ? { path: expandPath(query.value, home), label: query.value } : undefined
 }
 
-async function launch(dir: string | undefined, cmd: string, cell: boolean): Promise<void> {
+async function launch(
+  dir: string | undefined,
+  cmd: string,
+  cell: boolean,
+  mine: { own?: true; add?: true } = {}
+): Promise<void> {
   if (launching) return
   launching = true
   try {
     if (at) {
       // 띄울 pane 은 기록이 끝나기를 기다릴 까닭이 없다. 실패는 main 이 로그로 남긴다.
       void window.maru.launchedCommand(cmd)
-      emit('launch', { dir, command: cmd, where: at.where })
+      const from = mine.own && own ? own.dir : dir
+      emit('launch', { dir: from, command: cmd, where: at.where, ...mine })
       return
     }
     const r = await window.maru.launched(dir!, cmd)
@@ -247,8 +284,14 @@ async function enter(cell: boolean): Promise<void> {
   }
   // 기억한 명령이 오기 전에 누른 Enter 도 그 명령을 띄운다.
   await loaded
-  const row = commandRows.value[index.value]
-  if (row) void launch(c.dir, row.command, cell)
+  launchAt(index.value, c.dir, cell)
+}
+
+function launchAt(i: number, dir: string | undefined, cell: boolean): void {
+  const row = commandRows.value[i]
+  if (row) void launch(dir, row.command, cell, row.own ? { own: true } : {})
+  else if (i === commandRows.value.length && adding.value !== null)
+    void launch(dir, adding.value, cell, { own: true, add: true })
 }
 
 const meta = ref(false)
@@ -272,6 +315,7 @@ function onKeydown(e: KeyboardEvent): void {
   meta.value = e.metaKey
   if (e.isComposing) return
   const row = chosen.value ? undefined : rows.value[index.value]
+  const ownRow = chosen.value ? commandRows.value[index.value] : undefined
   const n = count.value
   const moved = arrowIndex(e.key, index.value, n)
   if (moved !== undefined) index.value = moved
@@ -279,6 +323,8 @@ function onKeydown(e: KeyboardEvent): void {
   // ⌘⌫ 는 입력창에서 커서 앞을 줄 처음까지 지우는 키라, 최근 목록의 행 지우기는 ⇧⌘⌫ 에 둔다.
   else if (e.key === 'Backspace' && e.metaKey && e.shiftKey && row && !pathMode.value)
     void forget(row)
+  else if (e.key === 'Backspace' && e.metaKey && e.shiftKey && ownRow?.own)
+    emit('remove', ownRow.command)
   else if (e.key === 'Backspace' && chosen.value && query.value === '') back()
   else if (e.key === 'Tab') {
     if (row) query.value = `${row.label}/`
@@ -314,27 +360,49 @@ function onKeydown(e: KeyboardEvent): void {
       />
       <ul v-if="chosen" ref="list" v-overlay-scroll="'y'" class="list">
         <li v-if="problem" class="problem">{{ problem }}</li>
+        <template v-for="(r, i) in commandRows" :key="r.command">
+          <li v-if="i === divideAt" class="divider" role="separator" />
+          <li
+            class="item"
+            :class="{ selected: i === index, own: r.own }"
+            @mousemove="index = i"
+            @click="(e) => launchAt(i, chosen!.dir, e.metaKey)"
+          >
+            <span class="program"
+              ><span class="program-icon"
+                ><SquareTerminal
+                  v-if="r.icon === 'terminal'"
+                  class="text-icon"
+                  data-icon="terminal" /><Play
+                  v-else-if="r.icon === 'running'"
+                  class="text-icon"
+                  data-icon="running" /><AgentLogo v-else :agent="r.icon" /></span
+              ><span class="path">{{ r.label }}</span></span
+            >
+            <button
+              v-if="r.own"
+              v-tooltip="{ text: 'Remove from this workspace', keys: '⇧⌘⌫' }"
+              class="remove"
+              aria-label="Remove from this workspace"
+              @click.stop="emit('remove', r.command)"
+            >
+              <X class="text-icon" />
+            </button>
+          </li>
+        </template>
         <li
-          v-for="(r, i) in commandRows"
-          :key="r.command"
-          class="item"
-          :class="{ selected: i === index }"
-          @mousemove="index = i"
-          @click="(e) => launch(chosen!.dir, r.command, e.metaKey)"
+          v-if="adding !== null"
+          class="item add"
+          :class="{ selected: index === commandRows.length }"
+          @mousemove="index = commandRows.length"
+          @click="(e) => launchAt(commandRows.length, chosen!.dir, e.metaKey)"
         >
           <span class="program"
-            ><span class="program-icon"
-              ><SquareTerminal
-                v-if="r.icon === 'terminal'"
-                class="text-icon"
-                data-icon="terminal" /><Play
-                v-else-if="r.icon === 'running'"
-                class="text-icon"
-                data-icon="running" /><AgentLogo v-else :agent="r.icon" /></span
-            ><span class="path">{{ r.label }}</span></span
+            ><span class="program-icon"><Plus class="text-icon" /></span
+            ><span class="path">Add '{{ adding }}' to this workspace</span></span
           >
         </li>
-        <li v-if="!commandRows.length" class="empty">{{ empty }}</li>
+        <li v-if="!commandRows.length && adding === null" class="empty">{{ empty }}</li>
       </ul>
       <ul v-else ref="list" v-overlay-scroll="'y'" class="list">
         <li v-if="problem" class="problem">{{ problem }}</li>
@@ -418,6 +486,11 @@ function onKeydown(e: KeyboardEvent): void {
 .where {
   flex: none;
   font-weight: normal;
+}
+
+.divider {
+  margin: var(--space-2) 0;
+  border-top: 1px solid var(--line);
 }
 
 .remove {

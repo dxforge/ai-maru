@@ -53,8 +53,14 @@ export function joinDir(parent: string, name: string): string {
   return parent.endsWith('/') ? parent + name : `${parent}/${name}`
 }
 
-export function commandList(commands: readonly string[], shell: boolean): readonly string[] {
-  return shell ? [...commands, SHELL] : commands
+/** `own` 은 workspace 의 명령으로 앞에 둔다. `commands` 에 같은 명령이 있으면 `own` 쪽에만 둔다. */
+export function commandList(
+  commands: readonly string[],
+  shell: boolean,
+  own: readonly string[] = []
+): readonly string[] {
+  const common = commands.filter((c) => !own.includes(c))
+  return shell ? [...own, ...common, SHELL] : [...own, ...common]
 }
 
 export function pickCommand(list: readonly string[], remembered: string | null): string {
@@ -63,9 +69,19 @@ export function pickCommand(list: readonly string[], remembered: string | null):
 
 export function commandChoices(
   list: readonly string[],
-  query: string
-): { command: string; label: string }[] {
+  query: string,
+  own: readonly string[] = []
+): { command: string; label: string; own: boolean }[] {
   return list
-    .map((c) => ({ command: c, label: c === SHELL ? 'shell' : c }))
+    .map((c) => ({ command: c, label: c === SHELL ? 'shell' : c, own: own.includes(c) }))
     .filter((r) => matchesWords(r.label, query))
+}
+
+/**
+ * workspace 에 더할 수 있는 명령이다. 친 글의 앞뒤 공백을 뺀 것이 비었거나, `list` 에 이미 있거나, 셸 행의 이름 `shell`
+ * 이면 null 이다.
+ */
+export function addable(query: string, list: readonly string[]): string | null {
+  const command = query.trim()
+  return command && command !== 'shell' && !list.includes(command) ? command : null
 }
