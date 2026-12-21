@@ -190,7 +190,6 @@ export function uiColors(theme: TerminalTheme) {
   }
 }
 
-/** 16색 ANSI 팔레트의 `ITheme` 키. n 째가 색 번호 n 이다. */
 export const ANSI_NAMES = [
   'black',
   'red',

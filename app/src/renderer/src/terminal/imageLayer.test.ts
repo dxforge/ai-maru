@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { Terminal } from '@xterm/xterm'
 import { describe, expect, it } from 'vitest'
-import { handleKittyGraphics, paletteColor } from './imageLayer'
+import { cellBackground, handleKittyGraphics, paletteColor, selected } from './imageLayer'
 
 describe('paletteColor', () => {
   const theme = { red: '#aa0000', brightWhite: '#fefefe', extendedAnsi: ['#123456'] }
@@ -29,6 +29,44 @@ describe('paletteColor', () => {
 
 const write = (term: Terminal, data: string | Uint8Array) =>
   new Promise<void>((done) => term.write(data, done))
+
+describe('cellBackground', () => {
+  const theme = { background: '#101010', foreground: '#e0e0e0', red: '#cc0000' }
+  it.each([
+    ['기본색', '', '#101010'],
+    ['24bit 배경', '\x1b[48;2;1;2;3m', '#010203'],
+    ['16색 배경', '\x1b[41m', '#cc0000'],
+    ['256색 배경', '\x1b[48;5;196m', '#ff0000'],
+    ['inverse 는 전경색', '\x1b[7m', '#e0e0e0'],
+    ['inverse 와 24bit 전경색', '\x1b[7;38;2;4;5;6m', '#040506']
+  ])('%s', async (_, sgr, color) => {
+    const term = new Terminal({ cols: 4, rows: 1, allowProposedApi: true })
+    await write(term, `${sgr}x`)
+    const cell = term.buffer.active.getLine(0)!.getCell(0)!
+    expect(cellBackground(cell, theme)).toBe(color)
+    term.dispose()
+  })
+})
+
+describe('selected', () => {
+  // xterm 의 선택 범위는 0부터 세고, 끝 열은 들지 않는다.
+  const range = { start: { x: 3, y: 1 }, end: { x: 2, y: 3 } }
+  it.each([
+    [2, 1, false],
+    [3, 1, true],
+    [79, 1, true],
+    [0, 2, true],
+    [1, 3, true],
+    [2, 3, false],
+    [5, 0, false],
+    [0, 4, false]
+  ])('(%i, %i) 는 %s', (x, y, inside) => {
+    expect(selected(range, x, y)).toBe(inside)
+  })
+  it('선택이 없으면 어느 칸도 아니다', () => {
+    expect(selected(undefined, 0, 0)).toBe(false)
+  })
+})
 
 function setup() {
   const term = new Terminal({ cols: 20, rows: 4, allowProposedApi: true })

@@ -18,7 +18,6 @@ const PLACEHOLDER_CHAR = String.fromCodePoint(PLACEHOLDER)
 // 이미지 위에 겹쳐 칠하는 선택 색의 불투명도. 선택 색을 그대로 칠하면 선택한 동안 이미지가 가려진다.
 const SELECTION_ALPHA = 0.5
 
-/** 256색 팔레트의 16번 이후. xterm 과 같은 값이다. */
 export function paletteColor(index: number, theme: ITheme): string | undefined {
   if (index < 16) return theme[ANSI_NAMES[index]]
   const extended = theme.extendedAnsi?.[index - 16]
@@ -38,8 +37,7 @@ function rgb(value: number): string {
   return `#${value.toString(16).padStart(6, '0')}`
 }
 
-/** 글자 칸의 배경색. placeholder 글자를 가릴 때 이 색으로 먼저 칠한다. */
-function cellBackground(cell: IBufferCell, theme: ITheme): string {
+export function cellBackground(cell: IBufferCell, theme: ITheme): string {
   const inverse = cell.isInverse()
   const mode = inverse ? 'Fg' : 'Bg'
   const fallback = (inverse ? theme.foreground : theme.background) ?? '#000000'
@@ -53,8 +51,7 @@ function readCell(cell: IBufferCell, x: number): CellRead {
   return { x, chars: cell.getChars(), fg }
 }
 
-/** 버퍼 좌표(0부터)가 선택(`term.getSelectionPosition()`) 안에 있는지. */
-function selected(s: IBufferRange | undefined, x: number, y: number): boolean {
+export function selected(s: IBufferRange | undefined, x: number, y: number): boolean {
   if (!s) return false
   // typings 는 1부터라고 적었지만 xterm 은 selection service 의 값(0부터, 끝 열은 빼고)을 그대로 돌려준다.
   if (y < s.start.y || y > s.end.y) return false
@@ -68,12 +65,11 @@ async function decodePng(png: Uint8Array): Promise<{ image: ImageBitmap; size: S
   return { image, size: { width: image.width, height: image.height } }
 }
 
-/** pty 출력을 `attach` 의 `output` 으로 받는다. */
 export type ImageLayer = IDisposable & OutputFilter
 
 /**
- * APC `G` 를 `images` 에 넘기고, 프로그램이 보낸 RIS 에 `images` 를 비운다. resync 뒤에 maru-pty 가 보내는 RIS 로는 비우지
- * 않아, 재생한 placeholder 에 같은 이미지가 다시 그려진다. 출력의 placeholder 는 `PlaceholderRewriter` 로 바꿔 쓴다.
+ * 프로그램이 보낸 RIS 에는 `images` 를 비우고, resync 뒤에 `maru-pty` 가 보내는 RIS 로는 비우지 않는다
+ * (`docs/contracts/claude-integration.md` 의 「이미지 썸네일은 kitty graphics 의 Unicode placeholder 로 받는다」).
  */
 export function handleKittyGraphics(
   term: Terminal,
@@ -126,7 +122,6 @@ export function attachImageLayer(term: Terminal): ImageLayer {
   )
   const placeholders = new PlaceholderRewriter()
   const graphics = handleKittyGraphics(term, images, placeholders)
-  // 그린 placeholder 가 있는 화면 행. 다시 그릴 때 이 행만 지운다.
   let drawnRows = new Set<number>()
 
   const refresh = (): void => term.refresh(0, term.rows - 1)

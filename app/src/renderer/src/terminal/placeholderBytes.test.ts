@@ -15,14 +15,12 @@ const v = (n: number): string => String.fromCodePoint(SELECTORS[n])
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 
-/** `chunks` 로 나눠 받은 출력을 바꿔 쓴 결과. */
 function rewrite(...chunks: (string | Uint8Array)[]): string {
   const r = new PlaceholderRewriter()
   const out = chunks.map((c) => r.rewrite(typeof c === 'string' ? encoder.encode(c) : c))
   return decoder.decode(Buffer.concat(out))
 }
 
-/** 글을 placeholder 마다 잘라, 각 placeholder 가 싣는 번호를 읽는다. */
 const readAll = (text: string) =>
   text
     .split(P)

@@ -2,8 +2,9 @@
  * kitty graphics protocol 가운데 Claude Code 가 썸네일에 쓰는 부분 — `U=1` 가상 배치와 Unicode placeholder.
  * 규격: https://sw.kovidgoyal.net/kitty/graphics-protocol/#unicode-placeholders
  *
- * 프로그램은 이미지를 `a=T,U=1` 로 보낸 뒤 화면에 U+10EEEE 를 찍는다. 그 글자 칸에 붙은 diacritic 둘이 이미지의 몇째
- * 행·열 조각인지 알리고, 전경색(24bit)이 이미지 id 다. 이 파일은 DOM 과 상관없는 해석만 한다. 그리기는 `imageLayer.ts` 가 한다.
+ * 프로그램은 이미지를 `a=T,U=1` 로 보낸 뒤 화면에 U+10EEEE 를 찍는다. 그 글자 칸에 붙은 diacritic 셋이 이미지의 몇째
+ * 행·열 조각인지와 id 의 가장 높은 바이트를 싣고, 전경색(24bit)이 id 의 나머지 세 바이트를 싣는다. 이 파일은 DOM 과
+ * 상관없는 해석만 한다. 그리기는 `imageLayer.ts` 가 한다.
  */
 
 export const PLACEHOLDER = 0x10eeee
@@ -32,7 +33,6 @@ export const SELECTORS: readonly number[] = [
   ...Array.from({ length: 240 }, (_, i) => 0xe0100 + i)
 ]
 
-/** 행·열·id 번호를 싣는 글자(diacritic 또는 variation selector)에서 그 번호로. */
 export const MARK_INDEX: ReadonlyMap<number, number> = new Map([
   ...DIACRITICS.map((cp, i) => [cp, i] as const),
   ...SELECTORS.map((cp, i) => [cp, i] as const)
@@ -41,10 +41,6 @@ export const MARK_INDEX: ReadonlyMap<number, number> = new Map([
 /** 글자 칸 하나의 placeholder 해석. 빠진 diacritic 은 `undefined` 다. `idHigh` 는 이미지 id 의 가장 높은 바이트다. */
 export type Placeholder = { row?: number; col?: number; idHigh?: number }
 
-/**
- * 글자 칸의 글자가 placeholder 면 그 해석을, 아니면 `undefined` 를 돌려준다. 번호는 diacritic 과 `SELECTORS` 어느 쪽으로도
- * 읽는다. 둘 다 아닌 글자 뒤는 읽지 않는다.
- */
 export function readPlaceholder(chars: string): Placeholder | undefined {
   if (chars.codePointAt(0) !== PLACEHOLDER) return undefined
   const read: number[] = []
@@ -56,7 +52,6 @@ export function readPlaceholder(chars: string): Placeholder | undefined {
   return { row: read[0], col: read[1], idHigh: read[2] }
 }
 
-/** 복사한 글에서 placeholder 와 그 뒤에 붙은 diacritic·variation selector 를 뺀다. */
 export function stripPlaceholders(text: string): string {
   if (!text.includes(String.fromCodePoint(PLACEHOLDER))) return text
   let out = ''
@@ -75,7 +70,6 @@ export function stripPlaceholders(text: string): string {
 /** 한 행에서 placeholder 칸 하나. `x` 는 터미널의 열, `row`·`col` 은 이미지 안의 조각 자리다. */
 export type PlaceholderCell = { x: number; id: number; row: number; col: number }
 
-/** 한 글자 칸을 읽은 값. 전경색이 24bit 가 아니면 `fg` 는 `undefined` 다. */
 export type CellRead = { x: number; chars: string; fg: number | undefined }
 
 /**
@@ -106,7 +100,6 @@ export function placeholderCells(cells: Iterable<CellRead>): PlaceholderCell[] {
   return out
 }
 
-/** 같은 이미지의 같은 행에서 열이 이어지는 placeholder 칸 묶음. 한 번에 잘라 그린다. */
 export type Run = { x: number; width: number; id: number; row: number; col: number }
 
 export function runs(cells: readonly PlaceholderCell[]): Run[] {
@@ -171,7 +164,8 @@ export type StoredImage<T> = { image: T; size: Size; cols?: number; rows?: numbe
 /** PNG 바이트를 그릴 수 있는 이미지로 바꾼다. 실패하면 reject 한다. */
 export type Decode<T> = (png: Uint8Array) => Promise<{ image: T; size: Size }>
 
-// 한 터미널이 들고 있는 이미지 바이트(압축 전 PNG)의 합의 한도. 넘으면 오래된 이미지부터 버린다.
+// 한 터미널이 들고 있는 이미지를 디코딩한 크기(RGBA 4바이트 × 픽셀 수) 합의 한도. 넘으면 오래된 이미지부터 버린다. PNG
+// 바이트로 세면 작은 PNG 가 큰 픽셀 버퍼로 풀리는 것을 막지 못한다.
 const STORE_LIMIT = 64 * 1024 * 1024
 // 청크로 받는 중인 이미지의 한도. 넘으면 그 이미지를 버린다.
 const CHUNKS_LIMIT = 32 * 1024 * 1024
@@ -179,8 +173,8 @@ const CHUNKS_LIMIT = 32 * 1024 * 1024
 type Pending = { id: number; cols?: number; rows?: number; chunks: string[]; length: number }
 
 /**
- * kitty graphics 명령을 받아 이미지를 들고 있는다. 받는 것은 Claude Code 가 쓰는 범위다: `a=T`·`a=t` 의 `U=1`, `t=d`,
- * `f=100`, 청크(`m=1`), `a=d`. 그 밖의 명령은 버린다. 질의(`a=q`)에는 답하지 않는다 — 답하면 다른 프로그램이 커서 자리
+ * kitty graphics 명령을 받아 이미지를 들고 있는다. 받는 것은 Claude Code 가 쓰는 범위다: `U=1` 인 `a=T`, `a=t`, `t=d`,
+ * `f=100`, 청크(`m=1`), `a=d`. 그 밖의 명령은 버린다. 질의(`a=q`)에는 답하지 않는다. 답하면 다른 프로그램이 커서 자리
  * 배치를 보내는데, 그것은 그리지 않기 때문이다.
  */
 export class KittyImages<T> {
@@ -201,7 +195,6 @@ export class KittyImages<T> {
     return this.images.get(id)
   }
 
-  /** APC `G` 의 본문을 받는다. */
   handle(data: string): void {
     const { keys, payload } = parseCommand(data)
     // 청크의 뒤 조각은 `m` 과 payload 만 싣는다.
@@ -224,7 +217,6 @@ export class KittyImages<T> {
     this.continue(keys, payload)
   }
 
-  /** 이미지를 모두 지운다. 프로그램이 보낸 RIS(규격대로)와 `a=d,d=a` 에 부른다. */
   reset(): void {
     this.pending = undefined
     this.generation.clear()
@@ -262,7 +254,13 @@ export class KittyImages<T> {
         if (this.generation.get(p.id) !== generation) return this.dispose(image)
         this.generation.delete(p.id)
         this.remove(p.id)
-        this.images.set(p.id, { image, size, cols: p.cols, rows: p.rows, bytes: png.length })
+        this.images.set(p.id, {
+          image,
+          size,
+          cols: p.cols,
+          rows: p.rows,
+          bytes: size.width * size.height * 4
+        })
         this.evict(p.id)
         this.changed()
       },

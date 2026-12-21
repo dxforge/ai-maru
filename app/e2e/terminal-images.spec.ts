@@ -31,7 +31,6 @@ function pngChunk(type: string, data: Buffer): Buffer {
   return out
 }
 
-/** 왼쪽 절반은 빨강, 오른쪽 절반은 파랑인 `width`×`height` PNG. */
 function redBluePng(width: number, height: number): Buffer {
   const stride = width * 4 + 1
   const raw = Buffer.alloc(stride * height)
@@ -53,10 +52,6 @@ function redBluePng(width: number, height: number): Buffer {
 const IMAGE_ID = 0x887af3
 const COLS = 6
 
-/**
- * 이미지 id 의 색으로 placeholder 한 행(행 번호 0)을 찍는다. n 째 placeholder 의 열은 `columns[n]` 째 diacritic 이다.
- * 앞뒤에 글자 둘씩을 붙인다.
- */
 function placeholderRow(
   label: string,
   id: number,
@@ -86,7 +81,6 @@ function imageOutput(): string {
   )
 }
 
-/** `output` 를 파일로 써서 포커스된 pane 에 찍는다. `before` 는 그 앞에 돌릴 셸 명령이다. */
 async function showImage(page: Page, dataDir: string, before = '', output = imageOutput()) {
   const file = join(dataDir, 'image.bin')
   writeFileSync(file, output)
@@ -102,7 +96,6 @@ const screenOrigin = (page: Page) =>
 
 type Rgb = [number, number, number]
 
-/** 포커스된 pane 의 글자 칸(`col`, `row`) 안쪽 픽셀을 창에 그려진 그대로 읽는다. 칸 경계 1px 은 뺀다. */
 async function cellPixels(
   app: ElectronApplication,
   page: Page,
@@ -162,7 +155,6 @@ for (const [name, env] of RENDERERS) {
       const pixels = await cellPixels(app, page, col, MISSING_ROW)
       expect(pixels.every((p) => same(p, background))).toBe(true)
     }
-    // placeholder 옆 글자는 그대로 보인다.
     const label = await cellPixels(app, page, 0, IMAGE_ROW)
     expect(label.some((p) => !same(p, background))).toBe(true)
   })
@@ -245,7 +237,6 @@ for (const [name, opts] of RENDERERS)
       `before\r\n${placeholderRow('    ', IMAGE_ID, WIDE_COLUMNS)}after\r\n`
     )
     const background = (await cellPixels(app, page, 40, 0))[0]
-    // placeholder 칸과 그 왼쪽 한 칸, 오른쪽 두 칸.
     for (let col = LEFT - 1; col <= LEFT + WIDE_COLUMNS.length + 1; col++) {
       const pixels = await cellPixels(app, page, col, IMAGE_ROW)
       expect(pixels.filter((p) => !same(p, background)).length, `col ${col}`).toBe(0)

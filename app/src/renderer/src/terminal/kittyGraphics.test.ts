@@ -260,7 +260,6 @@ describe('parseCommand', () => {
   })
 })
 
-// decode 는 PNG 바이트를 글로 돌려준다. `resolve` 를 부를 때까지 끝나지 않는다.
 function harness(limit?: number) {
   const pending: { png: string; resolve: () => void; reject: () => void }[] = []
   const disposed: string[] = []
@@ -412,8 +411,9 @@ describe('KittyImages', () => {
     expect(h.changes()).toBe(0)
   })
 
-  it('한도를 넘으면 오래된 이미지부터 놓고, 방금 받은 이미지는 남긴다', async () => {
-    const h = harness(10)
+  // harness 의 decode 는 PNG 바이트 n 개를 n×1 픽셀로 푼다. 한도는 디코딩한 크기(픽셀 × 4)로 센다.
+  it('디코딩한 크기가 한도를 넘으면 오래된 이미지부터 놓고, 방금 받은 이미지는 남긴다', async () => {
+    const h = harness(40)
     for (const [id, png] of [
       [1, 'aaaa'],
       [2, 'bbbb'],
@@ -426,5 +426,23 @@ describe('KittyImages', () => {
     h.images.handle(`a=T,U=1,f=100,i=4;${b64('x'.repeat(20))}`)
     await h.finish()
     expect([2, 3, 4].map((id) => h.images.get(id) !== undefined)).toEqual([false, false, true])
+  })
+
+  it('a=d,d=i 도 그 id 만 지운다', async () => {
+    const h = harness()
+    h.images.handle(`a=T,U=1,f=100,i=1;${b64('one')}`)
+    h.images.handle(`a=T,U=1,f=100,i=2;${b64('two')}`)
+    await h.finish()
+    h.images.handle('a=d,d=i,i=1')
+    expect([1, 2].map((id) => h.images.get(id)?.image)).toEqual([undefined, 'two'])
+  })
+
+  it('청크를 받는 중에 a 나 i 가 있는 명령이 오면 받던 청크를 버리고 그 명령을 처리한다', async () => {
+    const h = harness()
+    h.images.handle(`a=T,U=1,f=100,i=1,m=1;${b64('ab')}`)
+    h.images.handle(`a=T,U=1,f=100,i=2;${b64('two')}`)
+    h.images.handle(`m=0;${b64('cd')}`)
+    await h.finish()
+    expect([1, 2].map((id) => h.images.get(id)?.image)).toEqual([undefined, 'two'])
   })
 })

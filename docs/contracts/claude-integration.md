@@ -82,7 +82,7 @@ renderer 는 claude 가 넣은 마크다운의 `mermaid`·`svg` 블록을 화면
 
 renderer 는 xterm 의 APC `G` handler 로 이 명령을 받고, xterm 위에 얹은 canvas 에서 placeholder 글자 칸을 그 칸의 배경색으로 덮은 뒤 이미지 조각을 그린다. 이미지를 `c`×`r` 글자 칸 상자 안에 비율을 지켜 가운데에 맞춘다. 받는 것은 claude 가 쓰는 범위다: `a=T`(`U=1` 만)·`a=t`, `t=d`, `f=100`, 청크(`m=1`), `a=d`(`d=a`·`A`·`i`·`I`). 그 밖의 명령은 버린다. 질의(`a=q`)에는 답하지 않는다. 답하면 다른 프로그램(kitty `icat` 등)이 지원한다고 보고 커서 자리 배치를 보내는데, 그것은 그리지 않기 때문이다. 이미지를 받지 못한 placeholder 칸(앱을 다시 띄운 뒤의 재생 등)은 빈칸으로 그린다. 선택한 글을 복사하면 U+10EEEE 와 그 뒤에 붙은 diacritic 을 뺀다.
 
-renderer 는 pty 의 바이트를 xterm 에 넘기기 전에 placeholder 뒤의 번호 글자 셋까지를 같은 번호의 variation selector(U+FE00–FE0D, U+E0100–E01EF)로 바꾼다. xterm 은 diacritic(히브리어 accent 등)을 글자 칸 밖까지 그려, canvas 가 덮지 못하는 옆 칸에 점이 남기 때문이다. selector 는 그려지지 않고 글자 칸의 폭도 바꾸지 않는다. 폭을 바꾸는 VS15·VS16 은 쓰지 않으므로 selector 는 254개이고, 번호가 254 이상인 diacritic 은 그대로 둔다. 번호를 읽을 때와 복사할 때 뺄 때는 diacritic 과 selector 를 둘 다 받는다. resync 헤더를 받으면 청크 끝에서 들고 있던 조각을 버린다.
+renderer 는 pty 의 바이트를 xterm 에 넘기기 전에 placeholder 뒤의 번호 글자 셋까지를 같은 번호의 variation selector(U+FE00–FE0D, U+E0100–E01EF)로 바꾼다. xterm 은 diacritic(히브리어 accent 등)을 글자 칸 밖까지 그려, canvas 가 덮지 못하는 옆 칸에 점이 남기 때문이다. selector 는 그려지지 않고 글자 칸의 폭도 바꾸지 않는다. 폭을 바꾸는 VS15·VS16 은 쓰지 않으므로 selector 는 254개이고, 번호가 254 이상인 diacritic 은 그대로 둔다. 번호를 읽을 때와 복사한 글에서 뺄 때는 diacritic 과 selector 를 둘 다 받는다. resync 헤더를 받으면 청크 끝에서 들고 있던 조각을 버린다.
 
 프로그램이 보낸 RIS 는 kitty 규격대로 이미지를 모두 지운다. `maru-pty` 가 resync 헤더 뒤에 보내는 RIS(`terminal-grid-and-replay.md` 의 「밀린 클라이언트는 RIS 와 재생으로 다시 맞춘다」)로는 지우지 않는다. 재생한 placeholder 에 같은 이미지가 다시 그려지게 하기 위해서다.
 

@@ -4,7 +4,6 @@ const encoder = new TextEncoder()
 const utf8 = (cp: number): Uint8Array => encoder.encode(String.fromCodePoint(cp))
 
 const PLACEHOLDER_UTF8 = utf8(PLACEHOLDER)
-// 번호를 싣는 diacritic 에서 같은 번호인 selector 의 UTF-8 로. 번호가 `SELECTORS` 의 수 이상인 diacritic 은 없어 그대로 둔다.
 const SELECTOR_UTF8: ReadonlyMap<number, Uint8Array> = new Map(
   DIACRITICS.slice(0, SELECTORS.length).map((cp, i) => [cp, utf8(SELECTORS[i])])
 )
@@ -26,7 +25,7 @@ function decode(bytes: Uint8Array, at: number, length: number): number {
 /**
  * pty 출력에서 Unicode placeholder 뒤의 diacritic(행·열·id 높은 바이트) 셋까지를 같은 번호의 variation selector
  * (`SELECTORS`)로 바꾼다. xterm 은 diacritic 을 글자 칸 밖까지 그려, 이미지 canvas 가 덮지 못하는 옆 칸에 점이 남기
- * 때문이다. variation selector 는 폭이 없고 그려지지 않는다. 번호가 `SELECTORS` 를 넘는 diacritic 은 그대로 둔다.
+ * 때문이다. variation selector 는 폭이 없고 그려지지 않는다. 번호가 `SELECTORS` 의 수(254) 이상인 diacritic 은 그대로 둔다.
  * 이미 selector 로 온 번호는 그대로 두고 센다. 청크 경계에 걸린 글자는 다음 청크까지 들고 있는다.
  */
 export class PlaceholderRewriter {

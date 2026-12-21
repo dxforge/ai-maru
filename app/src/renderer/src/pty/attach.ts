@@ -11,15 +11,13 @@ export type AttachHandlers = {
   onSpawned(id: string, cwd: string | undefined): void
   /** pty 가 뜨기 전에 실패했다. 터미널에는 쓰지 않으므로 받는 쪽이 이유를 보인다. */
   onOpenFailed(message: string): void
-  /** pty 출력을 xterm 에 쓰기 전에 거치는 필터. */
   output?: OutputFilter
 }
 
 export type OutputFilter = {
-  /** 받은 출력 청크를 xterm 에 쓸 바이트로 바꾼다. */
   rewrite(chunk: Uint8Array): Uint8Array
   /**
-   * resync 헤더를 받았다. 뒤이어 오는 출력은 maru-pty 가 보내는 RIS 와 재생이다. 받은 자리에서 부르므로, 그 앞에 받은
+   * resync 헤더를 받았다. 뒤이어 오는 출력은 `maru-pty` 가 보내는 RIS 와 재생이다. 받은 자리에서 부르므로, 그 앞에 받은
    * 출력을 xterm 이 아직 다 처리하지 않았을 수 있다.
    */
   resync(): void

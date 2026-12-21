@@ -433,7 +433,6 @@ describe('attach', () => {
       expect(changed(fresh)).toBe(false)
     }
   )
-  // 재생한 placeholder 가 이미지를 다시 찾을 수 있도록, resync 헤더 뒤에 오는 RIS 로는 이미지를 지우지 않는다.
   it('resync 헤더 뒤의 RIS 로는 이미지를 지우지 않고, 그 뒤 프로그램이 보낸 RIS 로는 지운다', async () => {
     const term = new Terminal({ cols: 20, rows: 4, allowProposedApi: true })
     const got: string[] = []
