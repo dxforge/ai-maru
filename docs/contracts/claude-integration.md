@@ -75,3 +75,15 @@ renderer 는 claude 가 넣은 마크다운의 `mermaid`·`svg` 블록을 화면
 - 코드: `mcp.ts` 의 `CANVAS_LIST_TOOL`·`CANVAS_GET_TOOL`·`listText`·`docContent` ↔ `main.rs` 의 `canvas_list`·`canvas_row`·`canvas_get` ↔ `shared/canvas.ts` 의 `NO_CELL`
 - 바꾸면: 칸이나 메타를 바꾸면 CLI 와 MCP 를 함께 바꾼다.
 - 테스트: `mcp.test.ts` › 「cell·all 과 pty 를 canvas.list 처리로 넘기고 CLI 와 같은 헤더의 탭 구분 줄로 돌려준다」, 「id·cell 과 pty 를 canvas.get 처리로 넘기고 메타와 원문을 두 content 로 돌려준다」, `cli.rs` › `canvas_list_prints_tab_separated_columns_with_a_header`, `canvas_get_prints_the_source_as_it_was_put`
+
+## 이미지 썸네일은 kitty graphics 의 Unicode placeholder 로 받는다
+
+앱은 pane 의 env 에 `CLAUDE_CODE_FORCE_TERMINAL_IMAGES=1` 을 넣는다. claude 는 XTVERSION 이름이 ghostty·kitty 이거나 이 변수가 있을 때만 이미지 썸네일을 그리는데, 앱은 XTVERSION 에 `ai-maru` 로 답하기 때문이다. 켜지면 claude 는 이미지를 `ESC _G a=T,U=1,f=100,i=<id>,c=<열>,r=<행>;<PNG base64> ESC \` 로 보내고, 화면에는 U+10EEEE 와 행·열 diacritic 을 찍는다. 그 글자의 전경색(24bit)이 이미지 id 다. 썸네일을 누르면 같은 id 를 더 큰 `c`·`r` 로 다시 보내고, 지울 때 `a=d,d=I,i=<id>` 를 보낸다.
+
+renderer 는 xterm 의 APC `G` handler 로 이 명령을 받고, xterm 위에 얹은 canvas 에서 placeholder 글자 칸을 그 칸의 배경색으로 덮은 뒤 이미지 조각을 그린다. 이미지를 `c`×`r` 글자 칸 상자 안에 비율을 지켜 가운데에 맞춘다. 받는 것은 claude 가 쓰는 범위다: `a=T`(`U=1` 만)·`a=t`, `t=d`, `f=100`, 청크(`m=1`), `a=d`(`d=a`·`A`·`i`·`I`). 그 밖의 명령은 버린다. 질의(`a=q`)에는 답하지 않는다. 답하면 다른 프로그램(kitty `icat` 등)이 지원한다고 보고 커서 자리 배치를 보내는데, 그것은 그리지 않기 때문이다. 이미지를 받지 못한 placeholder 칸(앱을 다시 띄운 뒤의 재생 등)은 빈칸으로 그린다. 선택한 글을 복사하면 U+10EEEE 와 그 뒤에 붙은 diacritic 을 뺀다.
+
+프로그램이 보낸 RIS 는 kitty 규격대로 이미지를 모두 지운다. `maru-pty` 가 resync 헤더 뒤에 보내는 RIS(`terminal-grid-and-replay.md` 의 「밀린 클라이언트는 RIS 와 재생으로 다시 맞춘다」)로는 지우지 않는다. 재생한 placeholder 에 같은 이미지가 다시 그려지게 하기 위해서다.
+
+- 코드: `pty.ts` 의 `shellEnv` ↔ `renderer/src/terminal/imageLayer.ts`(`attachImageLayer`·`handleKittyGraphics`)·`kittyGraphics.ts`(`KittyImages`·`placeholderCells`·`stripPlaceholders`) ↔ `renderer/src/pty/attach.ts`(`onResync`) ↔ `xtversion.ts`
+- 바꾸면: `@xterm/addon-image` 를 붙이면 kitty graphics 는 끄고 sixel·iTerm2 만 맡긴다. 둘이 APC `G` 를 함께 받으면 이미지를 커서 자리에도 그려 화면을 민다. 질의에 답하게 하면 커서 자리 배치(`U=1` 없는 `a=T`·`a=p`)도 그려야 한다.
+- 테스트: `pty.test.ts` › 「앱 소켓과 pty id, CLI 와 claude plugin 의 경로를 넣고 CLI 와 claude shim 의 디렉토리를 PATH 앞에 붙인다」, `kittyGraphics.test.ts` › 「%s 는 받지 않는다」, 「a=d,d=I 는 그 id 만 지운다」, `imageLayer.test.ts` › 「resync 헤더 뒤의 RIS 로는 이미지를 지우지 않고, 그 뒤 프로그램이 보낸 RIS 로는 지운다」, `app/e2e/terminal-images.spec.ts` › 「%s renderer: 이미지를 받은 placeholder 칸에는 이미지를, 받지 못한 칸에는 배경만 그린다」, 「선택한 placeholder 칸에만 선택 색을 겹치고, 복사한 글에는 placeholder 가 없다」

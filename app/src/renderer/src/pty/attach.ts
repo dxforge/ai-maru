@@ -11,6 +11,8 @@ export type AttachHandlers = {
   onSpawned(id: string, cwd: string | undefined): void
   /** pty 가 뜨기 전에 실패했다. 터미널에는 쓰지 않으므로 받는 쪽이 이유를 보인다. */
   onOpenFailed(message: string): void
+  /** resync 헤더를 받았다. maru-pty 가 뒤이어 보내는 RIS 를 xterm 이 처리하기 전에 부른다. */
+  onResync?(): void
 }
 
 export type Attachment = {
@@ -89,7 +91,7 @@ export function attach(term: Terminal, conn: PtyConnection, handlers: AttachHand
       case 'resync':
         // xterm 을 따로 reset 하지 않는다. maru-pty 가 이 헤더 뒤에 RIS 와 재생을 보낸다(`docs/contracts/terminal-grid-and-replay.md`).
         // 커서만 먼저 보이게 둔다. xterm 의 RIS 는 숨긴 커서를 되돌리지 않고, 재생은 커서가 숨었을 때만 `?25l` 을 싣기 때문이다.
-        term.write('\x1b[?25h')
+        term.write('\x1b[?25h', handlers.onResync)
         if (!primary) term.resize(m.cols, m.rows)
         break
       case 'replay_end':
