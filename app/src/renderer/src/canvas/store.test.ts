@@ -411,14 +411,14 @@ describe('복사·저장할 내용', () => {
     c.put({
       id: 'i',
       kind: 'image',
-      name: 'Pasted image',
+      name: 'shot.png',
       mime: 'image/png',
       bytes: new Uint8Array([1, 2, 3])
     })
     const entry = docOf(c, 'i')!
     expect(await copyOf(entry)).toBeUndefined()
     expect(await fileOf(entry)).toEqual({
-      name: 'Pasted image.png',
+      name: 'shot.png',
       data: new Uint8Array([1, 2, 3])
     })
   })

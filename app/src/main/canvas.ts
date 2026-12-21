@@ -86,52 +86,6 @@ export async function canvasDocFor(path: string, line?: number): Promise<CanvasD
   return doc.kind === 'markdown' ? { ...doc, title: basename(path) } : doc
 }
 
-/** Electron `clipboard.read()` 의 항목 가운데 쓰는 것. */
-export type ClipboardEntry = {
-  types: readonly string[]
-  getType(type: 'image/png'): Promise<unknown>
-}
-
-// macOS 클립보드에 TIFF 만 있어도 Electron 은 `image/png` 로 바꿔 준다(Electron 45.1 에서 확인했다).
-async function clipboardPng(
-  read: () => Promise<readonly ClipboardEntry[]>
-): Promise<Uint8Array | null> {
-  const entry = (await read()).find((e) => e.types.includes('image/png'))
-  const blob = await entry?.getType('image/png')
-  return blob instanceof Blob ? Buffer.from(await blob.arrayBuffer()) : null
-}
-
-/** 터미널에 붙이거나 끌어다 놓은 이미지를 Canvas 에 넣는다. 터미널에 가는 내용은 renderer 가 따로 정한다. */
-export function canvasPaste(
-  window: () => BrowserWindow | undefined,
-  windowReady: WindowReady,
-  cellOf: CellOf,
-  readClipboard: () => Promise<readonly ClipboardEntry[]>
-) {
-  const put = (doc: CanvasDoc, pty: string): Promise<void> =>
-    putCanvas(window, windowReady, doc, ownerOf(pty, cellOf))
-  return {
-    /** 못 읽는 경로가 있어도 나머지 이미지는 넣는다. 못 넣은 것은 끝에 모아 throw 한다. */
-    async files(pty: string, paths: readonly string[]): Promise<void> {
-      const failed: unknown[] = []
-      for (const path of paths) {
-        const mime = imageType(path)
-        if (!mime) continue
-        await imageFile(path, mime)
-          .then((doc) => put(doc, pty))
-          .catch((e: unknown) => failed.push(e))
-      }
-      if (failed.length) throw new AggregateError(failed, 'some pasted images were not put')
-    },
-    async clipboard(pty: string): Promise<void> {
-      const bytes = await clipboardPng(readClipboard)
-      if (!bytes) return
-      const id = `clipboard:${randomUUID()}`
-      await put({ id, kind: 'image', name: 'Pasted image', mime: 'image/png', bytes }, pty)
-    }
-  }
-}
-
 export function copyFormats(text: unknown, html: unknown): Record<string, string> {
   if (typeof text !== 'string') throw new Error('the copied text must be a string')
   if (html === undefined) return { 'text/plain': text }

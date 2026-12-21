@@ -4,10 +4,10 @@ import { join } from 'node:path'
 import type { ElectronApplication, Page } from '@playwright/test'
 import {
   activePane,
-  canvasSettled,
   canvasTitles,
   expect,
   panes,
+  putCanvas,
   screen,
   split,
   test,
@@ -218,43 +218,37 @@ async function armRaw(page: Page, out: string, bracketed: boolean, n: number): P
 
 const rawInput = (out: string) => () => existsSync(out) && readFileSync(out, 'latin1')
 
-const canvasImageWidths = (page: Page) =>
-  page
-    .locator('.canvas.window .image')
-    .evaluateAll((imgs) => imgs.map((img) => (img as HTMLImageElement).naturalWidth))
+/** 붙인 입력이 프로그램에 닿은 뒤에 부른다. 이 함수가 넣은 문서 하나만 Canvas 에 있어야 한다. */
+async function expectNoPastedDoc(app: ElectronApplication, page: Page): Promise<void> {
+  await putCanvas(app, { id: 'after', kind: 'markdown', text: 'after', title: 'after' })
+  await expect(canvasTitles(page)).toHaveText(['after'])
+}
 
-test('이미지만 든 클립보드를 붙여넣거나 ⌃V 를 누르면 프로그램이 받을 입력은 그대로 가고, 누를 때마다 Canvas 에 그 이미지가 한 장씩 뜬다', async ({
+test('이미지만 든 클립보드를 붙여넣거나 ⌃V 를 누르면 프로그램이 받을 입력은 그대로 가고, Canvas 에는 문서가 생기지 않는다', async ({
   launch,
   dataDir
 }) => {
   const { app, page } = await launch()
   copyImage(writePng(dataDir, 'shot.png'))
 
-  await test.step('이미지만 든 클립보드를 붙여넣으면 경로를 넣지 않고 xterm 이 빈 bracketed paste 를 보내며, Canvas 에 그 이미지가 뜬다', async () => {
+  await test.step('이미지만 든 클립보드를 붙여넣으면 경로를 넣지 않고 xterm 이 빈 bracketed paste 를 보낸다', async () => {
     const out = join(dataDir, 'raw-out')
     await armRaw(page, out, true, 1)
     await paste(app)
     await expect.poll(rawInput(out)).toBe('\x1b[200~\x1b[201~')
-    await expect(canvasTitles(page)).toHaveText(['Pasted image'])
-    await expect.poll(() => canvasImageWidths(page)).toEqual([1])
   })
 
-  await test.step('같은 클립보드 이미지를 두 번 붙여넣으면 Canvas 에 문서가 둘 남는다', async () => {
-    await paste(app)
-    await expect(canvasTitles(page)).toHaveText(['Pasted image', 'Pasted image'])
-  })
-
-  await test.step('⌃V 는 그대로 프로그램에 가고, 클립보드의 이미지가 Canvas 에 뜬다', async () => {
+  await test.step('⌃V 는 그대로 프로그램에 간다', async () => {
     const out = join(dataDir, 'raw-v-out')
     await armRaw(page, out, false, 2)
     await page.keyboard.press('Control+v')
     await expect.poll(rawInput(out)).toBe('\x16')
-    await expect(canvasTitles(page)).toHaveText(['Pasted image', 'Pasted image', 'Pasted image'])
-    await expect.poll(() => canvasImageWidths(page)).toEqual([1, 1, 1])
   })
+
+  await expectNoPastedDoc(app, page)
 })
 
-test('Finder 에서 복사하거나 드롭한 이미지 파일은 경로로 붙고, Canvas 에 파일 이름으로 뜬다', async ({
+test('Finder 에서 복사하거나 드롭한 이미지 파일은 경로로 붙고, Canvas 에는 문서가 생기지 않는다', async ({
   launch,
   dataDir,
   defer
@@ -267,12 +261,7 @@ test('Finder 에서 복사하거나 드롭한 이미지 파일은 경로로 붙�
   await armPrintf(page)
   await copyFiles([copied], defer)
   await paste(app)
-  // 붙여넣은 이미지가 Canvas 를 여는 동안 드롭하면 드롭 지점을 Canvas 가 덮어 터미널이 드롭을 받지 못한다.
-  // 붙여넣은 문서가 Canvas 에 뜨기 전에 드롭하면 두 문서의 순서도 바뀔 수 있다.
-  await expect(canvasTitles(page)).toHaveText(['copied.png'])
-  await canvasSettled(page)
   await dropFiles(page, 0, [dropped])
   expect(await readArgs(page, out)).toEqual([copied, dropped, 'END'])
-  await expect(canvasTitles(page)).toHaveText(['dropped.png', 'copied.png'])
-  await expect.poll(() => canvasImageWidths(page)).toEqual([1, 1])
+  await expectNoPastedDoc(app, page)
 })

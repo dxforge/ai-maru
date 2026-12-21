@@ -52,15 +52,9 @@ describe('saveName', () => {
     expect(saveName(code({ name: 'Makefile' }))).toBe('Makefile')
   })
 
-  it('붙인 이미지는 Pasted image.png 이고, name 에 확장자가 없으면 mime 에서 고른다', () => {
-    expect(saveName(image({ id: 'clipboard:1', name: 'Pasted image' }))).toBe('Pasted image.png')
-    expect(saveName(image({ name: 'photo', mime: 'image/jpeg' }))).toBe('photo.jpg')
-    expect(saveName(image({ name: 'vector', mime: 'image/svg+xml' }))).toBe('vector.svg')
-  })
-
   it('파일 이름에 쓸 수 없는 글자를 바꾸고, 다 지워지면 id 를 쓴다', () => {
     expect(saveName(md({ title: 'a/b: c' }))).toBe('a-b- c.md')
-    expect(saveName(md({ id: 'clipboard:1', title: '   ' }))).toBe('clipboard-1.md')
+    expect(saveName(md({ id: 'doc:1', title: '   ' }))).toBe('doc-1.md')
   })
 
   it('제목이 `.`·`..` 뿐이면 id 를 쓰고, `.` 으로 시작하는 이름은 그대로 둔다', () => {

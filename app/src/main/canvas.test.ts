@@ -10,12 +10,10 @@ import {
   copyFormats,
   docSaver,
   fileDoc,
-  canvasPaste,
   CODE_MAX_BYTES,
   createCanvasRequests,
   putCanvas,
-  type CellOf,
-  type ClipboardEntry
+  type CellOf
 } from './canvas'
 import { InvalidParams } from './cli-server'
 import { createWindowReady } from './window-ready'
@@ -671,111 +669,6 @@ describe('createCanvasRequests', () => {
       expect(sent).toEqual([])
     }
   )
-})
-
-describe('canvasPaste', () => {
-  const inC1: CellOf = () => 'c-1'
-  const text: ClipboardEntry = {
-    types: ['text/plain'],
-    getType: () => Promise.reject(new Error('not on the clipboard'))
-  }
-  const emptyClipboard = () => Promise.resolve([text])
-  const png = (bytes: number[]) => (): Promise<ClipboardEntry[]> =>
-    Promise.resolve([
-      text,
-      {
-        types: ['image/png'],
-        getType: async () => new Blob([new Uint8Array(bytes)], { type: 'image/png' })
-      }
-    ])
-
-  it('클립보드에 PNG 가 없으면 아무것도 넣지 않는다', async () => {
-    const { win, sent } = fakeWindow()
-    await canvasPaste(() => win, readyWindow(), inC1, emptyClipboard).clipboard('p-1')
-    expect(sent).toEqual([])
-  })
-
-  it('클립보드 이미지는 PNG 바이트를 붙인 pty 의 cell 에 Pasted image 로 넣는다', async () => {
-    const { win, sent } = fakeWindow()
-    await canvasPaste(() => win, readyWindow(), inC1, png([1, 2])).clipboard('p-1')
-    expect(sent).toEqual([
-      [
-        'canvas:put',
-        {
-          id: expect.stringMatching(/^clipboard:/),
-          kind: 'image',
-          name: 'Pasted image',
-          mime: 'image/png',
-          bytes: Buffer.from([1, 2]),
-          pty: 'p-1',
-          cell: 'c-1'
-        }
-      ]
-    ])
-  })
-
-  it('같은 클립보드 이미지를 두 번 붙이면 다른 문서 둘이다', async () => {
-    const { win, sent } = fakeWindow()
-    const paste = canvasPaste(() => win, readyWindow(), noCell, png([1]))
-    await paste.clipboard('p-1')
-    await paste.clipboard('p-1')
-    const ids = sent.map(([, v]) => (v as { id: string }).id)
-    expect(ids).toHaveLength(2)
-    expect(ids[0]).not.toBe(ids[1])
-  })
-
-  it('파일은 이미지 확장자인 것만 경로를 id 로, 받은 순서대로 넣는다', async () => {
-    const { win, sent } = fakeWindow()
-    const a = file('a.png', [1])
-    const b = file('b.JPG', [2])
-    const md = file('n.md', [35])
-    await canvasPaste(() => win, readyWindow(), inC1, emptyClipboard).files('p-1', [
-      a,
-      md,
-      join(dir, 'dir'),
-      b
-    ])
-    expect(sent).toEqual([
-      [
-        'canvas:put',
-        {
-          id: a,
-          kind: 'image',
-          name: 'a.png',
-          mime: 'image/png',
-          bytes: Buffer.from([1]),
-          path: a,
-          pty: 'p-1',
-          cell: 'c-1'
-        }
-      ],
-      [
-        'canvas:put',
-        {
-          id: b,
-          kind: 'image',
-          name: 'b.JPG',
-          mime: 'image/jpeg',
-          bytes: Buffer.from([2]),
-          path: b,
-          pty: 'p-1',
-          cell: 'c-1'
-        }
-      ]
-    ])
-  })
-
-  it('못 읽는 이미지 경로가 앞에 있어도 뒤의 이미지는 넣고, 끝에 실패를 알린다', async () => {
-    const { win, sent } = fakeWindow()
-    const folder = join(dir, 'paste-folder.png')
-    mkdirSync(folder)
-    const after = file('after.png', [2])
-    const error = await canvasPaste(() => win, readyWindow(), inC1, emptyClipboard)
-      .files('p-1', [folder, after])
-      .catch((e: unknown) => e)
-    expect(sent.map(([, item]) => (item as { id: string }).id)).toEqual([after])
-    expect(error).toBeInstanceOf(AggregateError)
-  })
 })
 
 describe('copyFormats', () => {

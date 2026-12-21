@@ -52,7 +52,7 @@ const api = {
     ipcRenderer.on('command:run', (_event, id: CommandId) => cb(id))
   },
   /**
-   * `request` 는 main 이 답을 기다리는 put(`canvas.put`·MCP `canvas_put`)에만 있고, 링크·붙여넣기로 넣은 문서에는 없다.
+   * `request` 는 main 이 답을 기다리는 put(`canvas.put`·MCP `canvas_put`)에만 있고, 링크로 연 문서에는 없다.
    * 답은 `canvasReply` 로 보낸다.
    */
   onCanvasPut: (cb: (item: CanvasItem, request?: number) => void): void => {
@@ -138,12 +138,6 @@ const api = {
   /** 줄을 넘어 이어 붙인 경로 후보마다 있는 가장 긴 것. 상대경로는 `openLink` 와 같은 기준으로 푼다. */
   longestExistingPaths: (groups: PathCandidates[], ptyId: string): Promise<FoundPath[]> =>
     ipcRenderer.invoke('link:longest-existing', groups, ptyId),
-  /** 붙이거나 끌어다 놓은 파일 가운데 이미지를 `ptyId` 의 cell 의 Canvas 문서로 넣는다. */
-  pasteFilesToCanvas: (ptyId: string, paths: string[]): void =>
-    ipcRenderer.send('canvas:paste-files', ptyId, paths),
-  /** 클립보드에 이미지가 있으면 `ptyId` 의 cell 의 Canvas 문서로 넣는다. */
-  pasteClipboardToCanvas: (ptyId: string): void =>
-    ipcRenderer.send('canvas:paste-clipboard', ptyId),
   copyImage: (png: Uint8Array): Promise<void> => ipcRenderer.invoke('canvas:copy-image', png),
   /** Canvas 문서를 클립보드에 쓴다. `html` 이 있으면 `text` 와 함께 싣는다. */
   copyDoc: (text: string, html?: string): Promise<void> =>
