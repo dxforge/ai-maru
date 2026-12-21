@@ -163,7 +163,9 @@
 //! 자리가 있으면 원래 자리에, 아니면 cell 의 오른쪽 끝에 놓는다. 오른쪽 끝에도 자리가 없으면 아무것도 바꾸지 않고
 //! -32001 `no_space` 로 답한다. 이미 화면에 있으면 배치를 바꾸지 않는다. `no_focus` 가 true 가 아니면 그 pane 이 든
 //! cell 을 선택하고(다른 workspace 면 그 workspace 로 가고, 접힌 workspace 는 편다) 그 pane 에 포커스를 준다.
-//! `no_focus` 가 true 면 선택한 cell·포커스·스크롤을 바꾸지 않는다. `target` 의 검사와 오류는 `pane.close` 와 같다.
+//! `no_focus` 가 true 면 선택한 cell·포커스·스크롤을 바꾸지 않는다. 다만 모든 pane 이 숨어 선택한 cell 이 없었으면
+//! 그 pane 이 든 cell 을 선택한다. 키 입력 포커스는 그때도 옮기지 않는다. `target` 의 검사와 오류는 `pane.close` 와
+//! 같다.
 //!
 //! `pty.read`·`pty.send`·`pty.kill` 의 `target` 은 `pty.list` 에 나오는 pty 의 id 다. 창의 어느 workspace·cell 의
 //! pane 의 pty 든, job 의 pty 든 되고, 부른 pty 도 된다. `pty.list` 에 없는 pty 면 `invalid_params` 다.
@@ -547,7 +549,9 @@ enum PaneCommand {
     Foreground {
         /// Id of the pane to bring back, e.g. n-1a2b3c4d.
         pane: String,
-        /// Keep the selected cell, the focus and the scroll position as they are.
+        /// Keep the selected cell, the focus and the scroll position as they are. When every pane is
+        /// in the background and no cell is selected, the pane's cell is selected without taking
+        /// the keyboard focus.
         #[arg(long)]
         no_focus: bool,
     },

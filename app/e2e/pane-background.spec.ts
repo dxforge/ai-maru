@@ -11,6 +11,7 @@ import {
   focusPane,
   hoverCard,
   newCell,
+  newWorkspace,
   paneBox,
   panes,
   resizeGridTo,
@@ -22,7 +23,8 @@ import {
   test,
   toast,
   toggleView,
-  typesInto
+  typesInto,
+  workspaceHeads
 } from './app'
 
 const paneRowsOf = (page: Page, cell: number) => cellGroups(page).nth(cell).locator('.pane-row')
@@ -340,10 +342,9 @@ test('maru pane foreground 는 다른 cell 의 background pane 을 원래 자리
   await expect(pane).toHaveClass(/background/)
   await newCell(launched, 2)
   await typesInto(page, 0, 'other')
-  // 왼쪽 cell 이 넓어지면 앱이 스크롤을 옮겨 보던 cell 을 화면의 같은 x 에 붙잡는다. 그래서 `scrollLeft` 가 아니라 그 x 를 잰다.
+  // 왼쪽 cell 이 넓어지면 앱이 스크롤을 옮겨 보던 cell 을 화면의 같은 x 에 둔다. 그래서 `scrollLeft` 가 아니라 그 x 를 잰다.
   const viewed = async (): Promise<number> => (await cellViews(page).nth(1).boundingBox())!.x
   const x = await settled(viewed)
-  // cell 0 의 pane 들의 x 를 cell 왼쪽에서 잰다. 화면 x 는 스크롤에 따라 바뀌기 때문이다.
   const order = (): Promise<number[]> =>
     cellViews(page)
       .first()
@@ -430,7 +431,7 @@ test('maru pane foreground --no-focus 로 같은 cell 의 pane 을 되돌리면 
   await expect(screen(page, page.locator(`.pane[data-pty="${typingPty}"]`))).toShow('still-7')
 })
 
-test('maru pane foreground 는 되돌릴 자리가 없으면 토스트 없이 no space 오류로 끝나고 pane 은 background 로 남는다', async ({
+test('maru pane foreground 는 되돌릴 자리가 없으면 토스트 없이 no space 오류로 끝나고 pane 은 background 로, 포커스는 치던 pane 에 남는다. 사이드바 줄을 누르면 토스트를 띄운다', async ({
   launch,
   dataDir
 }) => {
@@ -442,6 +443,7 @@ test('maru pane foreground 는 되돌릴 자리가 없으면 토스트 없이 no
   const id = await paneIdOf(dataDir, back, back)
   await cli(dataDir, back, ['pane', 'background', id])
   await split(app, page, 'split-right', 3)
+  const typing = (await activePane(page).getAttribute('data-pty'))!
 
   expect(await cliError(dataDir, back, ['pane', 'foreground', id])).toContain(
     'no space to bring the pane back'
@@ -449,4 +451,54 @@ test('maru pane foreground 는 되돌릴 자리가 없으면 토스트 없이 no
   const pane = page.locator(`.pane[data-pty="${back}"]`)
   await expect(pane).toHaveClass(/background/)
   await expect(toast(page)).toHaveCount(0)
+  await expect(activePane(page)).toHaveAttribute('data-pty', typing)
+  await page.keyboard.type('echo still-$((2+2))\n')
+  await expect(screen(page, activePane(page))).toShow('still-4')
+
+  await paneRowsOf(page, 0).and(page.locator('[aria-label$=". Background"]')).click()
+  await expect(toast(page)).toContainText('No space for a new pane')
+  await expect(pane).toHaveClass(/background/)
+})
+
+test('maru pane foreground --no-focus 는 모든 pane 이 숨어 고른 cell 이 없으면 그 cell 을 고르고, 열려 있던 ⌘P 전환기의 입력창은 포커스를 지킨다', async ({
+  launch,
+  dataDir
+}) => {
+  const { app, page } = await launch()
+  const pty = (await panes(page).first().getAttribute('data-pty'))!
+  const id = await paneIdOf(dataDir, pty, pty)
+  await cli(dataDir, pty, ['pane', 'background', id])
+  await expect(page.locator('.panes.empty')).toHaveCount(1)
+  await clickMenu(app, 'go-to-pane')
+  const query = page.locator('.palette.switcher .query')
+  await expect(query).toBeFocused()
+
+  expect(await cli(dataDir, pty, ['pane', 'foreground', '--no-focus', id])).toBe('')
+  const pane = page.locator(`.pane[data-pty="${pty}"]`)
+  await expect(pane).not.toHaveClass(/background/)
+  await expect(pane.locator('.terminal-view')).toHaveClass(/active/)
+  await expect(cellViews(page).nth(0)).toHaveClass(/selected/)
+  await expect(query).toBeFocused()
+})
+
+test('maru pane foreground 는 다른 workspace 의 pane 이면 접힌 그 workspace 를 펴고 그 pane 으로 키 입력을 옮긴다', async ({
+  launch,
+  dataDir
+}) => {
+  const launched = await launch()
+  const { app, page } = launched
+  await split(app, page, 'split-right', 2)
+  const back = (await panes(page).nth(1).getAttribute('data-pty'))!
+  const id = await paneIdOf(dataDir, back, back)
+  await cli(dataDir, back, ['pane', 'background', id])
+  await newWorkspace(launched, 2)
+  await workspaceHeads(page).nth(0).click()
+  await expect(workspaceHeads(page).nth(0)).toHaveAttribute('aria-label', /^Expand /)
+
+  expect(await cli(dataDir, back, ['pane', 'foreground', id])).toBe('')
+  await expect(workspaceHeads(page).nth(0)).toHaveAttribute('aria-label', /^Collapse /)
+  const pane = page.locator(`.pane[data-pty="${back}"]`)
+  await expect(pane.locator('.terminal-view')).toHaveClass(/active/)
+  await page.keyboard.type('echo moved-$((3+4))\n')
+  await expect(screen(page, pane)).toShow('moved-7')
 })

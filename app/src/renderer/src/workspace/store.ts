@@ -513,7 +513,8 @@ export function createWorkspaces(
 
   /**
    * background pane 을 원래 자리나 cell 오른쪽 끝에 되돌린다. 선택한 cell 과 포커스는 부른 쪽이 옮긴다. 다만 모든 pane 이
-   * 숨었던 cell 은 되돌린 pane 이 포커스를 받고, 고른 cell 이 없었으면 그 cell 을 고른다.
+   * 숨었던 cell 이면 되돌린 pane 에 그 cell 의 포커스를 준다. 고른 cell 이 없었으면 그 cell 을 고른다. 고르지 않으면
+   * single 보기가 빈 화면이 되기 때문이다.
    */
   function bringBack(
     key: number,

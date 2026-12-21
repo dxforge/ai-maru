@@ -26,6 +26,7 @@ import { createCanvas, openCells } from './canvas/store'
 import { svgError } from './canvas/svgBlocks'
 import { createSeenTracker } from './pty/seen'
 import { createPtyStates, syncPtyStates } from './pty/states'
+import { holdFocus } from './terminal/focusHold'
 import { syncJobs } from './workspace/jobs'
 import CanvasPanel from './components/CanvasPanel.vue'
 import CommandPalette from './components/CommandPalette.vue'
@@ -483,10 +484,10 @@ window.maru.onPaneBackground((id, target) => {
   window.maru.paneReply(id, null)
 })
 
-// 자리가 없으면 `maru pane new` 처럼 토스트 없이 `no_space` 로 답한다. 이미 보이는 pane 은 배치를 그대로 둔다.
 window.maru.onPaneForeground((id, { focus, ...target }) => {
   const pane = workspaces.paneOf(target)
   if (!pane) return window.maru.paneReply(id, noPane(target))
+  if (!focus) holdFocus()
   if (!bringBackPane(pane.key, false)) {
     return window.maru.paneReply(id, {
       error: 'no_space',
@@ -1195,8 +1196,6 @@ function focusPane(cell: number, pane: number): void {
   workspaces.select(cell)
 }
 
-// background pane 을 원래 자리나 cell 오른쪽 끝에 되돌린다. 보이는 pane 이면 그대로 true 다. `warn` 이면 자리가 없을 때
-// 토스트를 띄운다.
 function bringBackPane(pane: number, warn: boolean): boolean {
   return (
     !workspaces.pane(pane)?.background ||
