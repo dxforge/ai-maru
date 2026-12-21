@@ -487,24 +487,14 @@ window.maru.onPaneBackground((id, target) => {
 window.maru.onPaneForeground((id, { focus, ...target }) => {
   const pane = workspaces.paneOf(target)
   if (!pane) return window.maru.paneReply(id, noPane(target))
-  const key = pane.key
-  const back =
-    !pane.background ||
-    workspaces.bringBack(
-      key,
-      () => roomFor(key, 'right', true),
-      (home) => roomForHome(key, home),
-      focus
-    )
-  if (!back) {
+  if (!bringBackPane(pane.key, false)) {
     return window.maru.paneReply(id, {
       error: 'no_space',
       message: 'no space to bring the pane back'
     })
   }
-  const cell = workspaces.owner(key)
-  const workspace = cell && workspaces.workspaceOf(cell.key)
-  if (focus && workspace) reveal(workspace.key, cell.key, key)
+  const at = focus && workspaces.locate(pane.ptyId)
+  if (at) reveal(at.workspace, at.cell, at.pane)
   window.maru.paneReply(id, null)
 })
 
@@ -1205,16 +1195,22 @@ function focusPane(cell: number, pane: number): void {
   workspaces.select(cell)
 }
 
-function selectPane(cell: number, pane: number): void {
-  if (!workspaces.pane(pane)?.background) workspaces.focusPane(pane)
-  else if (
-    !workspaces.bringBack(
+// background pane 을 원래 자리나 cell 오른쪽 끝에 되돌린다. 보이는 pane 이면 그대로 true 다. `warn` 이면 자리가 없을 때
+// 토스트를 띄운다.
+function bringBackPane(pane: number, warn: boolean): boolean {
+  return (
+    !workspaces.pane(pane)?.background ||
+    workspaces.bringBack(
       pane,
-      () => roomOrWarn(pane, 'right', true),
+      () => (warn ? roomOrWarn : roomFor)(pane, 'right', true),
       (home) => roomForHome(pane, home)
     )
   )
-    return
+}
+
+function selectPane(cell: number, pane: number): void {
+  if (!bringBackPane(pane, true)) return
+  workspaces.focusPane(pane)
   selectCell(cell)
 }
 
