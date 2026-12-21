@@ -136,8 +136,13 @@ export function orderedPanes<P extends { key: number; background?: true }>(c: {
 
 export type PlaceError = 'no_caller' | 'no_cell' | 'other_workspace'
 
-/** keep 을 끈 workspace 와, 닫았으면 그 자리 `at`, 지웠으면 그 즐겨찾기다. */
-export type Unkept = { workspace: Workspace; at?: number; favorites?: string[] }
+/** keep 을 끈 workspace 와, 닫았으면 그 자리 `at`, 지웠으면 그 즐겨찾기와 명령이다. */
+export type Unkept = {
+  workspace: Workspace
+  at?: number
+  favorites?: string[]
+  commands?: string[]
+}
 
 export type PaneCommand = Pick<Pane, 'command' | 'keep'>
 
@@ -271,8 +276,8 @@ export function createWorkspaces(
   }
 
   /**
-   * keep 을 켜거나 끈다. workspace 는 자리를 옮기지 않는다. 즐겨찾기는 keep 을 켠 workspace 만 가지므로 끌 때 함께 지우고,
-   * cell 이 없는 workspace 는 닫는다. 즐겨찾기를 지웠거나 workspace 를 닫았으면 `reinstate` 로 되돌릴 수 있게 그것을
+   * keep 을 켜거나 끈다. workspace 는 자리를 옮기지 않는다. 즐겨찾기와 명령은 keep 을 켠 workspace 만 가지므로 끌 때 함께
+   * 지우고, cell 이 없는 workspace 는 닫는다. 지운 것이 있거나 workspace 를 닫았으면 `reinstate` 로 되돌릴 수 있게 그것을
    * 돌려주고, 아니면 `undefined` 를 돌려준다.
    */
   function toggleKeep(key: number): Unkept | undefined {
@@ -287,20 +292,23 @@ export function createWorkspaces(
       w.kept = true
       return undefined
     }
-    const { favorites } = w
+    const { favorites, commands } = w
     delete w.kept
     delete w.favorites
+    delete w.commands
     const at = dropUnkept(w)
-    if (at < 0) return favorites && { workspace: w, favorites }
-    return { workspace: w, at, favorites }
+    if (at < 0)
+      return favorites || commands ? compact({ workspace: w, favorites, commands }) : undefined
+    return compact({ workspace: w, at, favorites, commands })
   }
 
-  function reinstate({ workspace: w, at, favorites }: Unkept): void {
+  function reinstate({ workspace: w, at, favorites, commands }: Unkept): void {
     const gone = !workspaceByKey(w.key)
     if (at !== undefined && !gone) return
     w.kept = true
     // 즐겨찾기만 지운 뒤에도 Undo 전에 마지막 cell 을 닫아 workspace 가 닫히거나, keep 을 다시 켜 즐겨찾기를 더할 수 있다.
     if (favorites) w.favorites = [...new Set([...favorites, ...(w.favorites ?? [])])]
+    if (commands) w.commands = [...new Set([...commands, ...(w.commands ?? [])])]
     if (gone) list.value.splice(Math.min(at ?? list.value.length, list.value.length), 0, w)
   }
 
@@ -333,6 +341,20 @@ export function createWorkspaces(
     if (w) dropFavorite(w, dir)
   }
 
+  function addCommand(workspace: number, command: string): void {
+    const w = workspaceByKey(workspace)
+    if (!w?.kept || w.commands?.includes(command)) return
+    w.commands = [...(w.commands ?? []), command]
+  }
+
+  function removeCommand(workspace: number, command: string): void {
+    const w = workspaceByKey(workspace)
+    if (!w) return
+    const rest = w.commands?.filter((c) => c !== command)
+    if (rest?.length) w.commands = rest
+    else delete w.commands
+  }
+
   function openIn(workspace: number, dir: string, extra: PaneCommand = {}): number | undefined {
     const w = workspaceByKey(workspace)
     if (!w) return undefined
@@ -346,11 +368,10 @@ export function createWorkspaces(
     if (w && !w.cells.length) list.value.splice(list.value.indexOf(w), 1)
   }
 
-  function openCell(startDir?: string, extra: PaneCommand = {}): void {
-    const from = selected()
-    if (!from) return open(startDir, extra)
-    const w = workspaceOf(from.key)!
-    const at = w.cells.findIndex((c) => c.key === from.key) + 1
+  function openCell(startDir?: string, extra: PaneCommand = {}, from = selected()?.key): void {
+    const w = from === undefined ? undefined : workspaceOf(from)
+    if (!w) return open(startDir, extra)
+    const at = w.cells.findIndex((c) => c.key === from) + 1
     selectedKey.value = insertCell(w, at, { startDir, ...extra }).key
   }
 
@@ -458,8 +479,8 @@ export function createWorkspaces(
     else delete w.name
   }
 
-  function split(direction: SplitDirection, init?: PaneInit): void {
-    const c = selected()
+  function split(direction: SplitDirection, init?: PaneInit, cell = selected()?.key): void {
+    const c = cells().find((x) => x.key === cell)
     if (!c) return
     const from = focusedPane(c)
     c.focused = splitFrom(from.key, direction, init ?? { startDir: from.cwd })
@@ -835,6 +856,8 @@ export function createWorkspaces(
     reinstate,
     toggleFavorite,
     removeFavorite,
+    addCommand,
+    removeCommand,
     openIn,
     discard,
     split,

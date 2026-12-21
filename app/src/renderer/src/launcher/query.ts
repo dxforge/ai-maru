@@ -53,19 +53,53 @@ export function joinDir(parent: string, name: string): string {
   return parent.endsWith('/') ? parent + name : `${parent}/${name}`
 }
 
-export function commandList(commands: readonly string[], shell: boolean): readonly string[] {
-  return shell ? [...commands, SHELL] : commands
+export function commandList(
+  commands: readonly string[],
+  shell: boolean,
+  own: readonly string[] = []
+): readonly string[] {
+  const common = commands.filter((c) => !own.includes(c))
+  return shell ? [...own, ...common, SHELL] : [...own, ...common]
 }
 
-export function pickCommand(list: readonly string[], remembered: string | null): string {
-  return remembered !== null && list.includes(remembered) ? remembered : list[0]
+/**
+ * 기억한 명령이 `list` 에 없으면 `list[0]` 이 아니라 `commands` 의 첫 명령을 고른다. `list[0]` 은 이 workspace 의
+ * 명령일 수 있어, 다른 workspace 의 명령을 띄운 뒤 누른 Enter 가 이 workspace 의 명령을 뜻하지 않게 띄우기
+ * 때문이다. `commands` 가 비었으면 `list[0]` 을 고른다.
+ */
+export function pickCommand(
+  list: readonly string[],
+  remembered: string | null,
+  commands: readonly string[] = []
+): string {
+  if (remembered !== null && list.includes(remembered)) return remembered
+  return commands.find((c) => list.includes(c)) ?? list[0]
 }
 
+export type CommandChoice = { command: string; label: string; own: boolean; add?: true }
+
+/** `adding` 이면 친 명령을 workspace 에 더하는 행(`add`)을 끝에 붙인다. */
 export function commandChoices(
   list: readonly string[],
-  query: string
-): { command: string; label: string }[] {
-  return list
-    .map((c) => ({ command: c, label: c === SHELL ? 'shell' : c }))
+  query: string,
+  own: readonly string[] = [],
+  adding = false
+): CommandChoice[] {
+  const rows: CommandChoice[] = list
+    .map((c) => ({ command: c, label: c === SHELL ? 'shell' : c, own: own.includes(c) }))
     .filter((r) => matchesWords(r.label, query))
+  const add = adding ? addable(query, list) : null
+  if (add !== null) rows.push({ command: add, label: add, own: true, add: true })
+  return rows
+}
+
+/** workspace 의 명령 뒤에 공통 명령이 이어지는 자리이고, 둘이 함께 보이지 않으면 -1 이다. */
+export function divideAt(rows: readonly CommandChoice[]): number {
+  const i = rows.findIndex((r) => !r.own)
+  return i > 0 ? i : -1
+}
+
+export function addable(query: string, list: readonly string[]): string | null {
+  const command = query.trim()
+  return command && command !== 'shell' && !list.includes(command) ? command : null
 }

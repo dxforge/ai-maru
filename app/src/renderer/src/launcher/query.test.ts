@@ -7,8 +7,11 @@ import {
   pathQuery,
   pickCommand,
   commandChoices,
-  commandList
+  commandList,
+  addable,
+  divideAt
 } from './query'
+import fc from 'fast-check'
 import { SHELL } from '../../../shared/launcher'
 
 const HOME = '/Users/me'
@@ -126,6 +129,105 @@ describe('commandChoices', () => {
   it('셸 행은 shell 로 보이고, 입력한 낱말로 거른다', () => {
     const list = commandList(['claude', 'codex'], true)
     expect(commandChoices(list, '').map((r) => r.label)).toEqual(['claude', 'codex', 'shell'])
-    expect(commandChoices(list, 'sh')).toEqual([{ command: SHELL, label: 'shell' }])
+    expect(commandChoices(list, 'sh')).toEqual([{ command: SHELL, label: 'shell', own: false }])
+  })
+
+  it('workspace 의 명령은 own 으로 표시한다', () => {
+    const own = [',deploy']
+    const list = commandList(['claude'], false, own)
+    expect(commandChoices(list, '', own)).toEqual([
+      { command: ',deploy', label: ',deploy', own: true },
+      { command: 'claude', label: 'claude', own: false }
+    ])
+    expect(commandChoices(list, 'dep', own).map((r) => r.command)).toEqual([',deploy'])
+  })
+
+  it('adding 이면 더할 수 있는 친 명령을 끝에 add 행으로 붙인다', () => {
+    const own = [',deploy']
+    const list = commandList(['claude'], false, own)
+    expect(commandChoices(list, ' ,standup ', own, true)).toEqual([
+      { command: ',standup', label: ',standup', own: true, add: true }
+    ])
+    expect(commandChoices(list, ',standup', own)).toEqual([])
+    expect(commandChoices(list, 'claude', own, true)).toEqual([
+      { command: 'claude', label: 'claude', own: false }
+    ])
+  })
+})
+
+describe('divideAt', () => {
+  const row = (own: boolean, add?: true) => ({ command: 'c', label: 'c', own, ...(add && { add }) })
+
+  it('workspace 의 명령 뒤에 공통 명령이 이어지는 자리다', () => {
+    expect(divideAt([row(true), row(true), row(false), row(false)])).toBe(2)
+  })
+
+  it.each([
+    ['공통 명령만', [row(false), row(false)]],
+    ['workspace 명령만', [row(true), row(true, true)]],
+    ['행이 없음', []]
+  ])('%s 이면 -1 이다', (_, rows) => {
+    expect(divideAt(rows)).toBe(-1)
+  })
+})
+
+describe('commandList 의 workspace 명령', () => {
+  it('workspace 명령을 더한 순서로 앞에 두고, launcher.commands 와 겹치는 것은 workspace 쪽에만 둔다', () => {
+    expect(commandList(['claude', 'codex'], true, ['make', 'codex'])).toEqual([
+      'make',
+      'codex',
+      'claude',
+      SHELL
+    ])
+  })
+
+  it('결과에 겹치는 명령이 없고 workspace 명령의 순서를 지킨다', () => {
+    const cmd = fc.string({ minLength: 1, maxLength: 4 })
+    fc.assert(
+      fc.property(
+        fc.array(cmd, { maxLength: 6 }),
+        fc.uniqueArray(cmd, { maxLength: 6 }),
+        fc.boolean(),
+        (commands, own, shell) => {
+          const list = commandList(
+            commands.filter((c) => c !== SHELL),
+            shell,
+            own
+          )
+          expect(list.slice(0, own.length)).toEqual(own)
+          for (const c of own) expect(list.filter((x) => x === c)).toHaveLength(1)
+        }
+      )
+    )
+  })
+
+  it('기억한 명령이 목록에 없으면 workspace 명령이 앞에 있어도 첫 공통 명령을 고른다', () => {
+    const common = ['claude', 'codex']
+    expect(pickCommand(commandList(common, false, [',deploy']), ',other', common)).toBe('claude')
+    expect(pickCommand(commandList(common, false, [',deploy']), ',deploy', common)).toBe(',deploy')
+    expect(pickCommand(commandList(common, false, ['claude', ',deploy']), null, common)).toBe(
+      'claude'
+    )
+  })
+
+  it('공통 명령이 없으면 첫 줄을 고른다', () => {
+    expect(pickCommand(commandList([], true, [',deploy']), 'gone', [])).toBe(',deploy')
+  })
+})
+
+describe('addable', () => {
+  const list = commandList(['claude', 'codex'], true, [',deploy'])
+
+  it('친 글의 앞뒤 공백을 뺀 명령을 돌려준다', () => {
+    expect(addable('  ,standup ', list)).toBe(',standup')
+    expect(addable('claude --model opus', list)).toBe('claude --model opus')
+  })
+
+  it.each(['', '   ', 'claude', ' ,deploy', 'shell'])('%j 이면 null 이다', (q) => {
+    expect(addable(q, list)).toBeNull()
+  })
+
+  it('목록에 셸 행이 없어도 shell 은 더하지 않는다', () => {
+    expect(addable('shell', commandList(['claude'], false))).toBeNull()
   })
 })

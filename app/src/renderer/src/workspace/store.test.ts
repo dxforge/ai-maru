@@ -1841,6 +1841,81 @@ describe('workspace keep', () => {
     expect(ws.list.value[0]).toMatchObject({ kept: true, favorites: ['/d-1', '/new'] })
   })
 
+  it('addCommand 는 keep 을 켠 workspace 에만 끝에 더하고 겹치면 그대로 두며, removeCommand 는 마지막 명령을 지우면 키를 없앤다', () => {
+    const ws = opened(2)
+    const [a, b] = wsKeys(ws)
+    ws.addCommand(a, ',deploy')
+    expect(ws.list.value[0]).not.toHaveProperty('commands')
+    ws.toggleKeep(a)
+    ws.addCommand(a, ',deploy')
+    ws.addCommand(a, 'make dev')
+    ws.addCommand(a, ',deploy')
+    expect(ws.list.value[0].commands).toEqual([',deploy', 'make dev'])
+    expect(ws.list.value[1]).not.toHaveProperty('commands')
+    ws.removeCommand(b, ',deploy')
+    ws.removeCommand(a, ',deploy')
+    expect(ws.list.value[0].commands).toEqual(['make dev'])
+    ws.removeCommand(a, 'make dev')
+    expect(ws.list.value[0]).not.toHaveProperty('commands')
+  })
+
+  it('명령만 있는 workspace 의 keep 을 끄면 명령을 지워 돌려주고, keep 을 다시 켜 더한 명령과 합쳐 되살린다', () => {
+    const ws = opened(1)
+    const [a] = wsKeys(ws)
+    ws.toggleKeep(a)
+    ws.addCommand(a, ',deploy')
+    const unkept = ws.toggleKeep(a)!
+    expect(unkept).toEqual({ workspace: expect.anything(), commands: [',deploy'] })
+    expect(ws.list.value[0]).not.toHaveProperty('commands')
+    ws.toggleKeep(a)
+    ws.addCommand(a, 'make dev')
+    ws.addCommand(a, ',deploy')
+    ws.reinstate(unkept)
+    expect(ws.list.value[0].commands).toEqual([',deploy', 'make dev'])
+  })
+
+  it('cell 이 없는 workspace 의 keep 을 끄면 즐겨찾기·명령과 함께 닫고 reinstate 가 둘 다 되살린다', () => {
+    const ws = opened(2)
+    const [a, b] = wsKeys(ws)
+    const [x] = keys(ws)
+    ws.toggleKeep(a)
+    ws.toggleFavorite(x)
+    ws.addCommand(a, ',deploy')
+    shut(ws, x)
+    const unkept = ws.toggleKeep(a)!
+    expect(unkept).toMatchObject({ at: 0, favorites: ['/d-0'], commands: [',deploy'] })
+    expect(wsKeys(ws)).toEqual([b])
+    ws.reinstate(unkept)
+    expect(ws.list.value[0]).toMatchObject({ favorites: ['/d-0'], commands: [',deploy'] })
+  })
+
+  it('명령은 재시작 뒤에도 남는다', () => {
+    const ws = opened(1)
+    const [a] = wsKeys(ws)
+    ws.toggleKeep(a)
+    ws.addCommand(a, ',deploy')
+    expect(restarted(ws).list.value[0].commands).toEqual([',deploy'])
+  })
+
+  it('openCell·split 은 cell 을 주면 선택한 cell 이 아니라 그 cell 에서 연다', () => {
+    const ws = opened(2)
+    const [x, y] = keys(ws)
+    ws.select(y)
+    ws.openCell('/w', { command: ['tool'], keep: true }, x)
+    const w0 = ws.list.value[0]
+    expect(w0.cells.map((c) => c.panes[0].startDir)).toEqual(['/d-0', '/w'])
+    expect(w0.cells[1].panes[0]).toMatchObject({ command: ['tool'], keep: true })
+    expect(ws.selected()!.key).toBe(w0.cells[1].key)
+    ws.split('right', { startDir: '/s' }, x)
+    expect(
+      ws
+        .cells()
+        .find((c) => c.key === x)!
+        .panes.map((p) => p.startDir)
+    ).toEqual(['/d-0', '/s'])
+    expect(ws.cells().find((c) => c.key === y)!.panes).toHaveLength(1)
+  })
+
   it('reinstate 는 그 사이 목록이 줄었으면 끝에 두고, 이미 목록에 있으면 아무것도 하지 않는다', () => {
     const ws = opened(3)
     const [a, b, c] = wsKeys(ws)
