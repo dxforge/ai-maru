@@ -66,7 +66,7 @@ Widen Cell · Narrow Cell 이 선택한 cell 의 pane 폭을 한 번에 바꾸�
 
 keep 을 켠 workspace 는 사이드바에서 cell 카드들 위에 점선 카드를 둔다. 카드는 workspace 디렉토리 줄 하나다. 즐겨찾기가 있으면 그 줄 끝에 즐겨찾기 수를 `+N` 으로 표시한다. `+N` 을 누르면 즐겨찾기 목록이 뜬다. 카드의 디렉토리 줄이나 즐겨찾기 목록의 줄을 누르면 그 디렉토리의 명령 단계가 뜬다. 디렉토리 줄을 눌렀으면 그 줄 바로 아래에, 목록에서 골랐으면 목록이 있던 자리에 뜬다. 아래에 다 들어가지 않고 위의 자리가 더 넓으면 위에 뜬다. 이 목록에는 `shell` 이 있다. 고른 명령은 그 workspace 끝에 새 cell 로 뜬다. Enter 와 ⌘Enter 는 같은 자리에 띄우고, Esc 는 아무것도 띄우지 않고 닫는다. 이렇게 띄운 디렉토리도 최근 목록에 넣지 않는다.
 
-keep 을 켠 workspace 에는 그 workspace 에서만 쓰는 명령을 둘 수 있다. 이 명령은 점선 카드와 `+N` 목록의 workspace 디렉토리 줄, ⌘P 의 workspace 디렉토리 줄, ⌘J ⌘T·⌘D·⇧⌘D(와 같은 목록을 띄우는 메뉴·명령 팔레트 항목)의 명령 목록에서 `launcher.commands` 위에 보인다. ⌘J ⌘T·⌘D·⇧⌘D 는 선택한 cell 의 workspace 명령을 보인다. 즐겨찾기 줄, ⌘O, ⌘J ⌘N 의 목록에는 보이지 않는다. 고른 명령은 어느 목록에서 골랐든 workspace 디렉토리에서 뜬다. 띄우는 자리와 인자를 나누는 법은 `launcher.commands` 의 명령과 같다. workspace 디렉토리가 없어졌으면 띄우지 않는다.
+keep 을 켠 workspace 에는 그 workspace 에서만 쓰는 명령을 둘 수 있다. 이 명령은 점선 카드와 `+N` 목록의 workspace 디렉토리 줄, ⌘P 의 workspace 디렉토리 줄, ⌘J ⌘T·⌘D·⇧⌘D(와 같은 목록을 띄우는 메뉴·명령 팔레트 항목)의 명령 목록에서 `launcher.commands` 위에 보인다. ⌘J ⌘T·⌘D·⇧⌘D 는 선택한 cell 의 workspace 명령을 보인다. 즐겨찾기 줄, ⌘O, ⌘J ⌘N 의 목록에는 보이지 않는다. 다만 workspace 디렉토리 자체를 즐겨찾기에 넣은 줄에는 보인다. 그 줄에서 뜨는 디렉토리가 workspace 디렉토리와 같기 때문이다. 마지막으로 띄운 명령이 지금 목록에 없으면 명령 단계는 `launcher.commands` 의 첫 명령을 먼저 고른다. 고른 명령은 어느 목록에서 골랐든 workspace 디렉토리에서 뜬다. 띄우는 자리와 인자를 나누는 법은 `launcher.commands` 의 명령과 같다. workspace 디렉토리가 없어졌으면 띄우지 않는다.
 
 명령은 이 목록에서 쳐서 더한다. 친 명령이 목록에 없으면 목록 끝에 `Add '…' to this workspace` 줄이 생기고, 그 줄을 고르면 명령을 더하고 바로 띄운다. 행의 × 나 ⇧⌘⌫ 로 지운다. keep 을 끄면 즐겨찾기와 함께 지워지고, 그때 뜨는 토스트의 Undo 로 되살린다. 이 명령은 `config.toml` 이 아니라 앱이 저장하는 workspace 상태에 들어가며, 앱을 다시 띄워도 남는다.
 

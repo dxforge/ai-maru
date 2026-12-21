@@ -201,9 +201,17 @@ describe('commandList 의 workspace 명령', () => {
     )
   })
 
-  it('기억한 명령이 지워졌으면 첫 줄을 고른다', () => {
-    expect(pickCommand(commandList(['claude'], false, []), ',deploy')).toBe('claude')
-    expect(pickCommand(commandList(['claude'], false, [',deploy']), ',deploy')).toBe(',deploy')
+  it('기억한 명령이 목록에 없으면 workspace 명령이 앞에 있어도 첫 공통 명령을 고른다', () => {
+    const common = ['claude', 'codex']
+    expect(pickCommand(commandList(common, false, [',deploy']), ',other', common)).toBe('claude')
+    expect(pickCommand(commandList(common, false, [',deploy']), ',deploy', common)).toBe(',deploy')
+    expect(pickCommand(commandList(common, false, ['claude', ',deploy']), null, common)).toBe(
+      'claude'
+    )
+  })
+
+  it('공통 명령이 없으면 첫 줄을 고른다', () => {
+    expect(pickCommand(commandList([], true, [',deploy']), 'gone', [])).toBe(',deploy')
   })
 })
 

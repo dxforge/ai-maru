@@ -143,6 +143,24 @@ test('keep 을 켠 workspace 에 런처에서 친 명령을 더하면 바로 그
     await closeLauncher(page)
   })
 
+  await test.step('다른 workspace 의 명령을 띄운 뒤 ⌘J ⌘T 는 이 workspace 의 명령이 아니라 첫 공통 명령을 고른다', async () => {
+    const betaOwn = tool(dataDir, 'beta-own')
+    await clickMenu(app, 'launch-cell')
+    await page.keyboard.type(betaOwn)
+    await page.keyboard.press('Enter')
+    await expect(launcher(page)).toHaveCount(0)
+    await expect(screen(page)).toShow(`beta-own-in-${home}/beta`)
+
+    await cellItems(page).nth(0).click()
+    await clickMenu(app, 'launch-cell')
+    const rows = launcher(page).locator('.item, .divider')
+    await expect(rows).toHaveCount(3)
+    await expect(rows.nth(2)).toContainText(common)
+    await expect(rows.nth(2)).toHaveClass(/selected/)
+    await expect(ownItems(page)).not.toHaveClass(/selected/)
+    await closeLauncher(page)
+  })
+
   await restartWith(app)
   const again = await launch(shell)
   const p = again.page

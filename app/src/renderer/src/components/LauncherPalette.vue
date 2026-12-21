@@ -81,9 +81,9 @@ let launching = false
 
 const loaded = window.maru.launcherState().then((state) => {
   recent.value = state.recent
-  command.value = pickCommand(list.value, state.command)
+  command.value = pickCommand(list.value, state.command, commands)
 })
-watch(list, (l) => (command.value = pickCommand(l, command.value)))
+watch(list, (l) => (command.value = pickCommand(l, command.value, commands)))
 
 /** 디렉토리를 고른 뒤의 명령 단계. `query` 는 돌아갈 때 되살릴 디렉토리 단계의 입력이다. */
 const chosen = shallowRef<{ dir?: string; label: string; query: string } | null>(

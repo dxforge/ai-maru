@@ -62,8 +62,18 @@ export function commandList(
   return shell ? [...own, ...common, SHELL] : [...own, ...common]
 }
 
-export function pickCommand(list: readonly string[], remembered: string | null): string {
-  return remembered !== null && list.includes(remembered) ? remembered : list[0]
+/**
+ * 기억한 명령이 `list` 에 없으면 `list[0]` 이 아니라 `commands` 의 첫 명령을 고른다. `list[0]` 은 이 workspace 의
+ * 명령일 수 있어, 다른 workspace 의 명령을 띄운 뒤 누른 Enter 가 이 workspace 의 명령을 뜻하지 않게 띄우기
+ * 때문이다. `commands` 가 비었으면 `list[0]` 을 고른다.
+ */
+export function pickCommand(
+  list: readonly string[],
+  remembered: string | null,
+  commands: readonly string[] = []
+): string {
+  if (remembered !== null && list.includes(remembered)) return remembered
+  return commands.find((c) => list.includes(c)) ?? list[0]
 }
 
 export type CommandChoice = { command: string; label: string; own: boolean; add?: true }
