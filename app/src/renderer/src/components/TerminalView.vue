@@ -26,6 +26,7 @@ import { isSelectAll, terminalInput } from '../../../shared/shortcuts'
 import { sameFont, type TerminalFont } from '../config/terminal'
 import { alignComposition } from '../terminal/composition'
 import { focusHeld } from '../terminal/focusHold'
+import { attachImageLayer, type ImageLayer } from '../terminal/imageLayer'
 import { baseLayoutKeySequence, kittyFlags } from '../terminal/kitty'
 import { createLinkHandler, keepLinkClicks, registerLinkProvider } from '../terminal/links'
 import { hasImage, isImagePasteKey } from '../terminal/canvas-paste'
@@ -101,6 +102,7 @@ const term = new Terminal({
 // 이 addon 을 빼거나 바꾸면 `maru-pty` 와 글자 폭이 달라진다(`docs/contracts/terminal-grid-and-replay.md` 의 "xterm 과 `maru-pty` 는 글자 폭을 같은 규칙으로 센다").
 term.loadAddon(new UnicodeGraphemesAddon())
 answerXtVersion(term)
+let imageLayer: ImageLayer | undefined
 // 링크는 ⌘+클릭으로만 연다(Terminal.app·iTerm2 의 관행). 그냥 클릭은 터미널로 간다.
 function activateLink(event: MouseEvent, text: string): void {
   if (!event.metaKey) return
@@ -392,6 +394,7 @@ watch(
 
 onMounted(() => {
   term.open(host.value!)
+  imageLayer = attachImageLayer(term)
   keepLinkClicks(term, () => hoveredUrl.value !== null || textLinks.hovering)
   trackComposition(term.textarea!)
   alignComposition(term, webglCanvas)
@@ -426,7 +429,8 @@ onMounted(() => {
       clearTimeout(tick)
       outcome.value = 'opened'
       emit('spawned', dir)
-    }
+    },
+    output: imageLayer
   })
   // 조합한 글자는 다음 키가 오면 그 키보다 먼저 setTimeout 을 기다리지 않고 간다. 그 바로 뒤에 보낸다.
   // pty 에 보내는 attach 의 listener 보다 뒤에 걸어야 미룬 키가 조합한 글자 뒤로 간다.
@@ -442,6 +446,7 @@ onBeforeUnmount(() => {
   intersection?.disconnect()
   if (resyncFrame !== undefined) cancelAnimationFrame(resyncFrame)
   textLinks.dispose()
+  imageLayer?.dispose()
   if (webgl) disposeWebgl()
   term.dispose()
   pty?.close()

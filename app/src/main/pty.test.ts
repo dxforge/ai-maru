@@ -123,7 +123,8 @@ describe('shellEnv', () => {
       ZDOTDIR: '/res/zsh',
       MARU_ZDOTDIR: '/res/zsh',
       COLORTERM: 'truecolor',
-      CLAUDE_CODE_FORCE_STRIKETHROUGH: '1'
+      CLAUDE_CODE_FORCE_STRIKETHROUGH: '1',
+      CLAUDE_CODE_FORCE_TERMINAL_IMAGES: '1'
     })
   })
 
@@ -136,7 +137,8 @@ describe('shellEnv', () => {
         MARU_CLI: '/outer/maru',
         MARU_CLAUDE_PLUGIN: '/outer/plugin',
         COLORTERM: 'outer',
-        CLAUDE_CODE_FORCE_STRIKETHROUGH: 'outer'
+        CLAUDE_CODE_FORCE_STRIKETHROUGH: 'outer',
+        CLAUDE_CODE_FORCE_TERMINAL_IMAGES: '0'
       },
       'p-1',
       setup
@@ -147,7 +149,8 @@ describe('shellEnv', () => {
       MARU_CLI: '/build/bin/maru',
       MARU_CLAUDE_PLUGIN: '/res/claude-plugin',
       COLORTERM: 'truecolor',
-      CLAUDE_CODE_FORCE_STRIKETHROUGH: '1'
+      CLAUDE_CODE_FORCE_STRIKETHROUGH: '1',
+      CLAUDE_CODE_FORCE_TERMINAL_IMAGES: '1'
     })
   })
 

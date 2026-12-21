@@ -23,6 +23,7 @@
     "src/renderer/src/canvas/zoom.ts",
     "src/renderer/src/config/launcher.ts",
     "src/renderer/src/config/notification.ts",
+    "src/renderer/src/terminal/kittyGraphics.ts",
     "src/renderer/src/workspace/columns.ts",
     "src/renderer/src/workspace/layout.ts",
     "playwright.config.ts",

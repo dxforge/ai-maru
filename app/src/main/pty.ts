@@ -445,7 +445,10 @@ export function shellEnv(env: NodeJS.ProcessEnv, id: string, setup: ShellSetup):
     COLORTERM: 'truecolor',
     // claude 는 TERM_PROGRAM 으로 알아보는 터미널이거나 이 값이 있을 때만 마크다운 취소선을 SGR 9 로 낸다. xterm.js 는
     // SGR 9 를 그린다. `ptyEnv` 가 CLAUDE_ 를 거르므로 거른 뒤에 넣는다.
-    CLAUDE_CODE_FORCE_STRIKETHROUGH: '1'
+    CLAUDE_CODE_FORCE_STRIKETHROUGH: '1',
+    // claude 는 터미널 이름이 ghostty·kitty 이거나 이 값이 있을 때만 이미지 썸네일을 kitty graphics 의 Unicode placeholder 로
+    // 그린다. renderer 의 `imageLayer.ts` 가 그것을 그린다(`docs/contracts/claude-integration.md` 의 "이미지 썸네일").
+    CLAUDE_CODE_FORCE_TERMINAL_IMAGES: '1'
   }
 }
 
