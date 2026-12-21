@@ -62,7 +62,7 @@ Canvas 마크다운은 펜스 블록 `mermaid`·`svg` 를 코드 대신 그림�
 
 ## `canvas_put` 은 그리지 못한 그림 블록을 알려 주고, claude 는 고쳐 다시 넣는다
 
-renderer 는 claude 가 넣은 마크다운의 `mermaid`·`svg` 블록을 화면 표시와 따로 검사해 main 에 답한다. 다른 cell 을 보는 중이거나 카드가 접혔거나 hold 중이어도 검사한다. mermaid 는 그릴 때와 같은 설정으로 `parse` 하고, `svg` 는 그릴 때와 같이 sanitize 한 뒤 `<svg>` 와 크기가 있는지 본다. `canvas_put` 은 id 다음 줄에 그리지 못한 블록마다 순번(문서의 그림 블록 가운데 몇 번째인지)·종류·시작 줄·오류 원문을 싣고 `isError` 를 달지 않는다. 문서는 들어갔기 때문이다. mermaid 파일(`.mmd`·`.mermaid`)은 문서 줄을 싣지 않는다. 마감(`WINDOW_WAIT_MS`)까지 검사가 끝나지 않거나 검사가 던지면 `블록 검사가 끝나지 않았다` 를 싣는다. 참조되지 않은 각주 정의 안의 블록은 화면이 그리지 않으므로 검사하지 않는다. 도구 설명과 `canvas-markdown` skill 은 오류가 오면 그 블록을 고쳐 같은 id 로 다시 넣으라고 적는다. 터미널의 경로 링크와 붙여넣기로 들어온 문서는 검사하지 않는다.
+renderer 는 claude 가 넣은 마크다운의 `mermaid`·`svg` 블록을 화면 표시와 따로 검사해 main 에 답한다. 다른 cell 을 보는 중이거나 카드가 접혔거나 hold 중이어도 검사한다. mermaid 는 그릴 때와 같은 설정으로 `parse` 하고, `svg` 는 그릴 때와 같이 sanitize 한 뒤 `<svg>` 와 크기가 있는지 본다. `canvas_put` 은 id 다음 줄에 그리지 못한 블록마다 순번(문서의 그림 블록 가운데 몇 번째인지)·종류·시작 줄·오류 원문을 싣고 `isError` 를 달지 않는다. 문서는 들어갔기 때문이다. mermaid 파일(`.mmd`·`.mermaid`)은 문서 줄을 싣지 않는다. 마감(`WINDOW_WAIT_MS`)까지 검사가 끝나지 않거나 검사가 던지면 `블록 검사가 끝나지 않았다` 를 싣는다. 참조되지 않은 각주 정의 안의 블록은 화면이 그리지 않으므로 검사하지 않는다. 도구 설명과 `canvas-markdown` skill 은 오류가 오면 그 블록을 고쳐 같은 id 로 다시 넣으라고 적는다. 터미널의 경로 링크로 연 문서는 검사하지 않는다.
 
 - 코드: `mcp.ts` 의 `blockReport`·`CANVAS_PUT_TOOL` ↔ `canvas.ts` 의 `createCanvasRequests` ↔ `App.vue` 의 `onCanvasPut` → `canvas/blockCheck.ts` 의 `putAndCheck`·`checkBlocks`·`diagramBlocks` ↔ `mermaid.ts` 의 `parseMermaid`, `svgBlocks.ts` 의 `svgError`, `main.rs` 의 `block_report`
 - 바꾸면: 그리는 쪽(`markdown.ts`·`mermaid.ts`·`svgBlocks.ts`)이 블록을 고르는 규칙이나 설정을 바꾸면 검사도 함께 바꾼다. 어긋나면 화면에 오류가 보이는데 claude 는 모르거나, 그려진 블록을 틀렸다고 받는다. `maru canvas put` 은 같은 줄을 stderr 에 낸다.

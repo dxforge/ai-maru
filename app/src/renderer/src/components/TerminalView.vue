@@ -29,7 +29,6 @@ import { focusHeld } from '../terminal/focusHold'
 import { attachImageLayer, type ImageLayer } from '../terminal/imageLayer'
 import { baseLayoutKeySequence, kittyFlags } from '../terminal/kitty'
 import { createLinkHandler, keepLinkClicks, registerLinkProvider } from '../terminal/links'
-import { hasImage, isImagePasteKey } from '../terminal/canvas-paste'
 import { diskPaths, pastePaths } from '../terminal/paths'
 import { WebglRetry } from '../terminal/webgl-retry'
 import { answerXtVersion } from '../terminal/xtversion'
@@ -141,8 +140,6 @@ function trackComposition(textarea: HTMLTextAreaElement): void {
   })
 }
 term.attachCustomKeyEventHandler((e) => {
-  // ⌃V 는 막지 않고 pty 에 그대로 보낸다. Claude Code 가 이 키를 받아 클립보드의 이미지를 직접 읽기 때문이다.
-  if (isImagePasteKey(e)) window.maru.pasteClipboardToCanvas(ptyId)
   const input = terminalInput(e)
   if (input !== undefined) {
     if (e.type === 'keydown') sendInput(input)
@@ -313,7 +310,6 @@ function pasteFiles(files: FileList | undefined): boolean {
   const paths = diskPaths(Array.from(files ?? [], window.maru.pathForFile))
   if (!paths.length) return false
   term.paste(pastePaths(paths))
-  window.maru.pasteFilesToCanvas(ptyId, paths)
   return true
 }
 function onDragOver(e: DragEvent): void {
@@ -332,13 +328,9 @@ function onDrop(e: DragEvent): void {
 // 경로가 없으면 막지 않는다. 이미지만 든 클립보드에서 xterm 이 보내는 빈 bracketed paste 를 받아야 Claude Code 가
 // 클립보드의 이미지를 읽기 때문이다.
 function onPaste(e: ClipboardEvent): void {
-  if (pasteFiles(e.clipboardData?.files)) {
-    e.preventDefault()
-    e.stopPropagation()
-    return
-  }
-  const types = Array.from(e.clipboardData?.items ?? [], (item) => item.type)
-  if (hasImage(types)) window.maru.pasteClipboardToCanvas(ptyId)
+  if (!pasteFiles(e.clipboardData?.files)) return
+  e.preventDefault()
+  e.stopPropagation()
 }
 
 let conn: PtyConnection | undefined

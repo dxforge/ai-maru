@@ -20,7 +20,7 @@ function quote(path: string): string {
 /**
  * paste·drop 으로 받은 File 의 경로 가운데 디스크에 있는 것. 클립보드 이미지처럼 디스크에 없는 File 은 경로가 `''` 다.
  * 드롭한 경로는 디스크의 이름 그대로 오지만, Finder 복사의 file URL 은 디스크의 이름이 NFC 여도 NFD 로 온다.
- * 같은 파일을 드롭하든 붙여넣든 같은 글자로 붙고 같은 Canvas 문서가 되게 NFC 로 맞춘다.
+ * 같은 파일을 드롭하든 붙여넣든 같은 글자로 붙게 NFC 로 맞춘다.
  */
 export function diskPaths(paths: readonly string[]): string[] {
   return paths.filter((p) => p !== '').map((p) => p.normalize('NFC'))

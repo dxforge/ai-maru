@@ -46,7 +46,7 @@ renderer 는 화면을 되살린 다음 tick 에 `pane:ready` 를 보낸다. 그
 
 ## 창과 pty 를 기다리는 상한은 `maru` 의 상한보다 짧다
 
-main 은 창에 넘길 pane 요청을 쌓인 시간까지 넣어 `WINDOW_WAIT_MS` 안에 답하지 못하면 실패로 답한다. Canvas 요청도 쌓인 시간까지 넣어 그 안에 창에 넘기지 못하면 실패로 답한다. 넘긴 뒤 그 안에 답이 없으면 `canvas.put` 은 블록 검사가 끝나지 않았다는 답(`unchecked`)으로, `canvas.list`·`canvas.get` 은 실패로 답한다. 링크와 붙여넣기로 넣는 문서(`putCanvas`)는 넘기기만 하고 답을 기다리지 않는다. `maru job read`·`maru job send`·`maru pty read`·`maru pty send` 가 pty 를 기다리는 상한(`JOB_REPLY_MS`, `index.ts` 의 `capturePtyText`·`pastePtyText`)도 같다. `maru job new` 는 시작 폴더를 확인한 뒤, job 을 띄우는 시간 제한(`JOB_SPAWN_TIMEOUT_MS`)과 그 뒤 SIGKILL 까지 기다리는 시간(`JOB_KILL_TIMEOUT_MS`)을 더한 시간 안에 답한다. 시작 폴더 확인(`startDir`)에는 시간 제한이 없다. `maru` 가 `TIMEOUT` 이 지나면 시간 초과로 끝나므로, main 의 오류가 그 안에 닿아야 한다.
+main 은 창에 넘길 pane 요청을 쌓인 시간까지 넣어 `WINDOW_WAIT_MS` 안에 답하지 못하면 실패로 답한다. Canvas 요청도 쌓인 시간까지 넣어 그 안에 창에 넘기지 못하면 실패로 답한다. 넘긴 뒤 그 안에 답이 없으면 `canvas.put` 은 블록 검사가 끝나지 않았다는 답(`unchecked`)으로, `canvas.list`·`canvas.get` 은 실패로 답한다. 링크로 여는 문서(`putCanvas`)는 넘기기만 하고 답을 기다리지 않는다. `maru job read`·`maru job send`·`maru pty read`·`maru pty send` 가 pty 를 기다리는 상한(`JOB_REPLY_MS`, `index.ts` 의 `capturePtyText`·`pastePtyText`)도 같다. `maru job new` 는 시작 폴더를 확인한 뒤, job 을 띄우는 시간 제한(`JOB_SPAWN_TIMEOUT_MS`)과 그 뒤 SIGKILL 까지 기다리는 시간(`JOB_KILL_TIMEOUT_MS`)을 더한 시간 안에 답한다. 시작 폴더 확인(`startDir`)에는 시간 제한이 없다. `maru` 가 `TIMEOUT` 이 지나면 시간 초과로 끝나므로, main 의 오류가 그 안에 닿아야 한다.
 
 - 코드: `window-ready.ts` 의 `WINDOW_WAIT_MS`, `job.ts` 의 `JOB_REPLY_MS`, `pty.ts` 의 `JOB_SPAWN_TIMEOUT_MS`·`JOB_KILL_TIMEOUT_MS` ↔ `core/crates/maru/src/main.rs` 의 `TIMEOUT`
 - 바꾸면: main 의 상한이 `TIMEOUT` 보다 길면, `maru` 는 이유 없는 시간 초과로 끝나고 main 은 그 뒤에 요청을 처리한다.

@@ -18,7 +18,6 @@ import {
   utilityProcess
 } from 'electron'
 import {
-  canvasPaste,
   copyFormats,
   createCanvasRequests,
   docSaver,
@@ -983,15 +982,6 @@ function start(): void {
       return { ok: false, reason: 'not a link' }
     }
     return openLink(text, pty, linkOpener)
-  })
-  const paste = canvasPaste(mainWindow, windowReady, cellOf, () => clipboard.read())
-  const pasteFailed = (e: unknown): void => console.error('maru: cannot put the pasted image:', e)
-  ipcMain.on('canvas:paste-files', (_event, pty: unknown, paths: unknown) => {
-    if (!isPtyId(pty) || !Array.isArray(paths) || !paths.every((p) => typeof p === 'string')) return
-    paste.files(pty, paths).catch(pasteFailed)
-  })
-  ipcMain.on('canvas:paste-clipboard', (_event, pty: unknown) => {
-    if (isPtyId(pty)) paste.clipboard(pty).catch(pasteFailed)
   })
   ipcMain.handle('canvas:copy-image', (_event, png: unknown) => {
     if (!(png instanceof Uint8Array)) throw new Error('canvas:copy-image takes PNG bytes')

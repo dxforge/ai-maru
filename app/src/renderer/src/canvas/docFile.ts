@@ -1,4 +1,4 @@
-import { IMAGE_TYPES, isMermaidPath, mermaidSource, type CanvasDoc } from '../../../shared/canvas'
+import { isMermaidPath, mermaidSource, type CanvasDoc } from '../../../shared/canvas'
 
 /**
  * 문서를 복사·저장할 때 쓰는 원문. `text` 는 main 이 보낸 글자 그대로이고, mermaid 파일은 펜스를 벗긴 파일 원문이다.
@@ -22,19 +22,10 @@ const extOf = (name: string): string => {
   return dot > 0 ? name.slice(dot) : ''
 }
 
-const IMAGE_EXTS: Readonly<Record<string, string>> = Object.fromEntries(
-  Object.entries(IMAGE_TYPES)
-    .reverse()
-    .map(([ext, mime]) => [mime, ext])
-)
-
 export function saveName(doc: CanvasDoc, heading?: string): string {
   if (doc.path) return fileName(doc.path)
   const title = doc.kind === 'markdown' ? doc.title || heading : doc.title || doc.name
-  const ext =
-    doc.kind === 'markdown'
-      ? '.md'
-      : extOf(doc.name) || (doc.kind === 'image' ? (IMAGE_EXTS[doc.mime] ?? '') : '')
+  const ext = doc.kind === 'markdown' ? '.md' : extOf(doc.name)
   const base = fileSafe(title ?? '') || fileSafe(doc.id) || 'Untitled'
   return base.toLowerCase().endsWith(ext.toLowerCase()) ? base : base + ext
 }
