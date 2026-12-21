@@ -1,4 +1,4 @@
-import { chmodSync, writeFileSync } from 'node:fs'
+import { chmodSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import {
@@ -8,6 +8,7 @@ import {
   expect,
   keepWorkspace,
   newWorkspace,
+  panes,
   restartWith,
   run,
   screen,
@@ -74,6 +75,10 @@ test('keep 을 켠 workspace 에 런처에서 친 명령을 더하면 바로 그
     await expect(rows.nth(0)).toHaveClass(/own/)
     await expect(rows.nth(1)).toHaveClass(/divider/)
     await expect(rows.nth(2)).toContainText(common)
+    await page.keyboard.press('ArrowDown')
+    await expect(rows.nth(2)).toHaveClass(/selected/)
+    await page.keyboard.press('Shift+Meta+Backspace')
+    await expect(rows).toHaveCount(3)
     await closeLauncher(page)
   })
 
@@ -115,6 +120,17 @@ test('keep 을 켠 workspace 에 런처에서 친 명령을 더하면 바로 그
     await expect(launcher(page)).toBeVisible()
     await expect(launcher(page)).not.toContainText(own)
     await closeLauncher(page)
+  })
+
+  await test.step('⌘J ⌘D 로 고른 workspace 의 명령은 pane 의 디렉토리가 아니라 workspace 디렉토리에서 나뉘어 뜬다', async () => {
+    // 첫 cell 의 pane 은 ~/other 에 있다.
+    await cellItems(page).nth(0).click()
+    await clickMenu(app, 'launch-split-right')
+    await expect(ownItems(page)).toHaveClass(/selected/)
+    await page.keyboard.press('Enter')
+    await expect(launcher(page)).toHaveCount(0)
+    await expect(panes(page)).toHaveCount(2)
+    await expect(screen(page)).toShow(`own-in-${home}/alpha`)
   })
 
   await test.step('다른 workspace 의 ⌘J ⌘T 목록에는 보이지 않는다', async () => {
@@ -173,6 +189,21 @@ test('keep 을 켠 workspace 에 런처에서 친 명령을 더하면 바로 그
     await clickMenu(again.app, 'go-to-pane')
     await switcher(p).locator('.dir-item').filter({ hasText: '~/alpha' }).click()
     await expect(ownItems(p)).toHaveCount(1)
+    await closeLauncher(p)
+  })
+
+  await test.step('workspace 디렉토리가 없어졌으면 띄우지도 더하지도 않고 알린다', async () => {
+    renameSync(join(home, 'alpha'), join(home, 'alpha-moved'))
+    await clickMenu(again.app, 'launch-cell')
+    await expect(ownItems(p)).toHaveCount(1)
+    await p.keyboard.type(extra)
+    await p.keyboard.press('Enter')
+    await expect(launcher(p)).toHaveCount(0)
+    await expect(toast(p)).toContainText("Couldn't open the directory")
+    renameSync(join(home, 'alpha-moved'), join(home, 'alpha'))
+    await clickMenu(again.app, 'launch-cell')
+    await expect(ownItems(p)).toHaveCount(1)
+    await expect(launcher(p)).not.toContainText(extra)
     await closeLauncher(p)
   })
 })

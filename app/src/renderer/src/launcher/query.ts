@@ -53,7 +53,6 @@ export function joinDir(parent: string, name: string): string {
   return parent.endsWith('/') ? parent + name : `${parent}/${name}`
 }
 
-/** `own` 은 workspace 의 명령으로 앞에 둔다. `commands` 에 같은 명령이 있으면 `own` 쪽에만 둔다. */
 export function commandList(
   commands: readonly string[],
   shell: boolean,
@@ -67,20 +66,29 @@ export function pickCommand(list: readonly string[], remembered: string | null):
   return remembered !== null && list.includes(remembered) ? remembered : list[0]
 }
 
+export type CommandChoice = { command: string; label: string; own: boolean; add?: true }
+
+/** `adding` 이면 친 명령을 workspace 에 더하는 행(`add`)을 끝에 붙인다. */
 export function commandChoices(
   list: readonly string[],
   query: string,
-  own: readonly string[] = []
-): { command: string; label: string; own: boolean }[] {
-  return list
+  own: readonly string[] = [],
+  adding = false
+): CommandChoice[] {
+  const rows: CommandChoice[] = list
     .map((c) => ({ command: c, label: c === SHELL ? 'shell' : c, own: own.includes(c) }))
     .filter((r) => matchesWords(r.label, query))
+  const add = adding ? addable(query, list) : null
+  if (add !== null) rows.push({ command: add, label: add, own: true, add: true })
+  return rows
 }
 
-/**
- * workspace 에 더할 수 있는 명령이다. 친 글의 앞뒤 공백을 뺀 것이 비었거나, `list` 에 이미 있거나, 셸 행의 이름 `shell`
- * 이면 null 이다.
- */
+/** workspace 의 명령 뒤에 공통 명령이 이어지는 자리이고, 둘이 함께 보이지 않으면 -1 이다. */
+export function divideAt(rows: readonly CommandChoice[]): number {
+  const i = rows.findIndex((r) => !r.own)
+  return i > 0 ? i : -1
+}
+
 export function addable(query: string, list: readonly string[]): string | null {
   const command = query.trim()
   return command && command !== 'shell' && !list.includes(command) ? command : null

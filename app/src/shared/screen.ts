@@ -297,10 +297,11 @@ function parseWorkspaceRow(w: unknown): WorkspaceRow | null {
   const name = given?.trim() ? given : undefined
   // 옛 빌드는 keep 을 켜지 않아도 즐겨찾기가 있으면 workspace 를 남겼다. 그 workspace 가 계속 남도록 keep 을 켠 것으로 읽는다.
   const isKept = kept === true || !!favorites?.length
-  // 명령 목록은 고칠 수 없어도 workspace 를 버릴 까닭이 없어 이 필드만 버린다.
+  // `commands` 의 모양이 틀려도 workspace 는 버리지 않고 이 필드만 버린다. 명령 목록을 잃어도 workspace 의 나머지는
+  // 그대로 쓸 수 있기 때문이다.
   const ownCommands =
     isKept && isStrings(commands) && commands.length && commands.every((c) => c.trim())
-      ? commands
+      ? [...new Set(commands)]
       : undefined
   return compact<WorkspaceRow>({
     id: w.id,

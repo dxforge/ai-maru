@@ -318,6 +318,14 @@ describe('parseScreen', () => {
     expect(t!.rows).toEqual([{ id: 'w-00000001', kept: true, dir: '/work/app' }])
   })
 
+  it('같은 명령이 두 번 있으면 하나만 남긴다', () => {
+    const t = parseWorkspacesTable({
+      version: STATE_VERSIONS.workspaces,
+      rows: [{ id: 'w-00000001', kept: true, dir: '/work/app', commands: ['a', 'b', 'a'] }]
+    })
+    expect(t!.rows[0].commands).toEqual(['a', 'b'])
+  })
+
   it('keep 을 끈 workspace 줄의 명령은 버린다', () => {
     const t = parseWorkspacesTable({
       version: STATE_VERSIONS.workspaces,

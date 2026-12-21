@@ -8,7 +8,8 @@ import {
   pickCommand,
   commandChoices,
   commandList,
-  addable
+  addable,
+  divideAt
 } from './query'
 import fc from 'fast-check'
 import { SHELL } from '../../../shared/launcher'
@@ -139,6 +140,34 @@ describe('commandChoices', () => {
       { command: 'claude', label: 'claude', own: false }
     ])
     expect(commandChoices(list, 'dep', own).map((r) => r.command)).toEqual([',deploy'])
+  })
+
+  it('adding 이면 더할 수 있는 친 명령을 끝에 add 행으로 붙인다', () => {
+    const own = [',deploy']
+    const list = commandList(['claude'], false, own)
+    expect(commandChoices(list, ' ,standup ', own, true)).toEqual([
+      { command: ',standup', label: ',standup', own: true, add: true }
+    ])
+    expect(commandChoices(list, ',standup', own)).toEqual([])
+    expect(commandChoices(list, 'claude', own, true)).toEqual([
+      { command: 'claude', label: 'claude', own: false }
+    ])
+  })
+})
+
+describe('divideAt', () => {
+  const row = (own: boolean, add?: true) => ({ command: 'c', label: 'c', own, ...(add && { add }) })
+
+  it('workspace 의 명령 뒤에 공통 명령이 이어지는 자리다', () => {
+    expect(divideAt([row(true), row(true), row(false), row(false)])).toBe(2)
+  })
+
+  it.each([
+    ['공통 명령만', [row(false), row(false)]],
+    ['workspace 명령만', [row(true), row(true, true)]],
+    ['행이 없음', []]
+  ])('%s 이면 -1 이다', (_, rows) => {
+    expect(divideAt(rows)).toBe(-1)
   })
 })
 

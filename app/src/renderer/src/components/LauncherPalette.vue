@@ -23,7 +23,7 @@ import {
   pickCommand,
   commandChoices,
   commandList,
-  addable,
+  divideAt,
   type Row
 } from '../launcher/query'
 import { placeAnchored, type Anchor, type Placement } from '../launcher/anchor'
@@ -112,25 +112,13 @@ watch(
 
 const pathMode = computed(() => !chosen.value && isPathInput(query.value))
 
-/** 마지막 행은 친 명령을 workspace 에 더하는 행(`add`)일 수 있다. */
-const commandRows = computed(() => {
-  type CommandRow = ReturnType<typeof commandChoices>[number] & {
-    add?: true
-    icon: ReturnType<typeof launcherIcon>
-  }
-  const rows: CommandRow[] = commandChoices(list.value, query.value, ownCommands.value).map(
-    (r) => ({ ...r, icon: launcherIcon(r.command) })
-  )
-  const adding = own ? addable(query.value, list.value) : null
-  if (adding !== null)
-    rows.push({ command: adding, label: adding, own: true, add: true, icon: launcherIcon(adding) })
-  return rows
-})
-/** workspace 의 명령과 공통 명령이 함께 보일 때 그 사이에 줄을 긋는 자리다. */
-const divideAt = computed(() => {
-  const i = commandRows.value.findIndex((r) => !r.own)
-  return i > 0 ? i : -1
-})
+const commandRows = computed(() =>
+  commandChoices(list.value, query.value, ownCommands.value, own !== undefined).map((r) => ({
+    ...r,
+    icon: launcherIcon(r.command)
+  }))
+)
+const dividerAt = computed(() => divideAt(commandRows.value))
 
 const rows = computed<Row[]>(() => {
   if (!pathMode.value) return filterRecent(recent.value, query.value, home)
@@ -177,7 +165,6 @@ const empty = computed(() => {
   return recent.value.length ? 'No matching directories' : 'No recent directories'
 })
 
-/** 고른 행이 workspace 의 명령이거나 더하는 행이면 workspace 의 디렉토리에서 뜬다. */
 const ownSelected = computed(() => commandRows.value[index.value]?.own === true)
 
 const section = computed(() => {
@@ -358,7 +345,7 @@ function onKeydown(e: KeyboardEvent): void {
       <ul v-if="chosen" ref="list" v-overlay-scroll="'y'" class="list">
         <li v-if="problem" class="problem">{{ problem }}</li>
         <template v-for="(r, i) in commandRows" :key="r.command">
-          <li v-if="i === divideAt" class="divider" role="separator" />
+          <li v-if="i === dividerAt" class="divider" role="separator" />
           <li
             class="item"
             :class="{ selected: i === index, own: r.own && !r.add, add: r.add }"

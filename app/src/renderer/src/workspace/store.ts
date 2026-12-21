@@ -341,7 +341,6 @@ export function createWorkspaces(
     if (w) dropFavorite(w, dir)
   }
 
-  /** keep 을 켠 workspace 의 명령 목록 끝에 더한다. 이미 있으면 그대로 둔다. */
   function addCommand(workspace: number, command: string): void {
     const w = workspaceByKey(workspace)
     if (!w?.kept || w.commands?.includes(command)) return
@@ -369,7 +368,6 @@ export function createWorkspaces(
     if (w && !w.cells.length) list.value.splice(list.value.indexOf(w), 1)
   }
 
-  /** `from` 은 새 cell 을 바로 뒤에 둘 cell 이다. 없으면 선택한 cell 이다. */
   function openCell(startDir?: string, extra: PaneCommand = {}, from = selected()?.key): void {
     const w = from === undefined ? undefined : workspaceOf(from)
     if (!w) return open(startDir, extra)
@@ -481,7 +479,6 @@ export function createWorkspaces(
     else delete w.name
   }
 
-  /** `cell` 이 없으면 선택한 cell 을 나눈다. */
   function split(direction: SplitDirection, init?: PaneInit, cell = selected()?.key): void {
     const c = cells().find((x) => x.key === cell)
     if (!c) return

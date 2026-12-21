@@ -1430,7 +1430,6 @@ type LaunchAt = { own?: number } & (
 )
 const launchAt = ref<LaunchAt>({ where: 'cell' })
 
-/** workspace 의 명령이 뜨는 디렉토리다. keep 을 켜지 않았거나 디렉토리를 모르면 없다. */
 function ownWorkspace(
   key: number | undefined
 ): { dir: string; commands: readonly string[] } | undefined {
@@ -1507,7 +1506,6 @@ function launch({ command, where, own, add, dir }: Launch, at?: LaunchAt): void 
   closeOverlay()
 }
 
-/** `cell` 을 주면 선택된 cell 대신 그 cell 에 띄운다. */
 async function place(
   where: LaunchWhere,
   at: LaunchAt | undefined,
@@ -1524,8 +1522,8 @@ async function place(
 }
 
 /**
- * workspace 의 명령을 그 workspace 디렉토리에서 띄운다. 디렉토리가 없어졌으면 띄우지도 `added` 를 더하지도 않는다. 디렉토리를
- * 확인하는 동안 선택이 바뀌어도 고른 때의 cell 에 띄운다.
+ * 디렉토리가 없어졌으면 띄우지도 `added` 를 더하지도 않는다. 디렉토리를 확인하는 동안 선택이 바뀌어도 고른 때의 cell 에
+ * 띄운다.
  */
 async function launchOwn(
   at: LaunchAt,
@@ -1536,6 +1534,13 @@ async function launchOwn(
 ): Promise<void> {
   const cell = workspaces.selectedKey.value ?? undefined
   if (!(await isDirectory(dir))) return
+  // 확인하는 동안 그 cell 이 닫혔거나 나눌 자리가 없어졌으면 띄우지 못하므로 `added` 도 더하지 않는다. cell 이 닫혔는데
+  // 띄우면 `openCell` 이 새 workspace 를 연다.
+  if (at.inWorkspace === undefined) {
+    if (!workspaces.cells().some((c) => c.key === cell)) return
+    const split = SPLIT_OF[where]
+    if (split && !canSplit(split, cell)) return
+  }
   if (added !== undefined) workspaces.addCommand(at.own!, added)
   await place(where, at, dir, pane, cell)
   // 런처를 닫을 때 준 포커스는 디렉토리를 확인하기 전의 pane 에 갔으므로 새 pane 으로 옮긴다. 그 사이에 다른
