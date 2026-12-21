@@ -56,6 +56,59 @@ describe('PlaceholderRewriter', () => {
     expect(decoder.decode(r.rewrite(encoder.encode(`a${d(0)}`)))).toBe(`a${d(0)}`)
   })
 
+  it.each([
+    ['continuation 이 아닌 둘째 바이트', [0xcc, 0x45, 0x41]],
+    ['overlong 으로 쓴 diacritic', [0xe0, 0x8c, 0x85, 0x41]],
+    ['쓰지 않는 첫 바이트', [0xfa, 0xa3, 0xa0, 0x41]]
+  ])('placeholder 뒤의 %s 는 번호로 읽지 않고 바이트를 그대로 옮긴다', (_, after) => {
+    const bytes = Uint8Array.from([...encoder.encode(P), ...after])
+    const whole = new PlaceholderRewriter().rewrite(bytes)
+    expect([...whole]).toEqual([...bytes])
+    for (let cut = 1; cut < bytes.length; cut++) {
+      const r = new PlaceholderRewriter()
+      const parts = [r.rewrite(bytes.subarray(0, cut)), r.rewrite(bytes.subarray(cut))]
+      expect([...Buffer.concat(parts)]).toEqual([...bytes])
+    }
+  })
+
+  it('UTF-8 이 아닌 바이트가 섞여도 selector 로 바꾼 것 밖의 바이트는 잃지 않는다', () => {
+    const toDiacritic = new Map(
+      SELECTORS.map((cp, i) => [
+        Buffer.from(String.fromCodePoint(cp)).toString('hex'),
+        encoder.encode(d(i))
+      ])
+    )
+    // selector 를 다시 diacritic 으로 돌린다. selector 는 UTF-8 로 3바이트(FE00–FE0D)나 4바이트다.
+    const undo = (bytes: Uint8Array): number[] => {
+      const out: number[] = []
+      for (let i = 0; i < bytes.length;) {
+        const n = [3, 4].find((n) =>
+          toDiacritic.has(Buffer.from(bytes.subarray(i, i + n)).toString('hex'))
+        )
+        if (n === undefined) {
+          out.push(bytes[i++])
+          continue
+        }
+        out.push(...toDiacritic.get(Buffer.from(bytes.subarray(i, i + n)).toString('hex'))!)
+        i += n
+      }
+      return out
+    }
+    const bytePiece = fc.oneof(
+      fc.uint8Array({ maxLength: 4 }),
+      fc.constant(encoder.encode(P)),
+      fc.integer({ min: 0, max: SELECTORS.length - 1 }).map((n) => encoder.encode(d(n)))
+    )
+    fc.assert(
+      fc.property(fc.array(bytePiece), (pieces) => {
+        // 끝에 덜 온 글자는 다음 청크를 기다리므로, 끝을 ASCII 로 닫는다.
+        const bytes = Uint8Array.from([...pieces.flatMap((b) => [...b]), 0x78])
+        fc.pre(!SELECTORS.some((cp) => decoder.decode(bytes).includes(String.fromCodePoint(cp))))
+        expect(undo(new PlaceholderRewriter().rewrite(bytes))).toEqual([...bytes])
+      })
+    )
+  })
+
   it('placeholder 를 지나야 seen 이 된다', () => {
     const r = new PlaceholderRewriter()
     r.rewrite(encoder.encode(`a${d(0)}`))

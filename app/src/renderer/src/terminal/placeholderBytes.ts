@@ -9,16 +9,23 @@ const SELECTOR_UTF8: ReadonlyMap<number, Uint8Array> = new Map(
 )
 
 function sequenceLength(lead: number): number {
-  if (lead >= 0xf0 && lead <= 0xf7) return 4
-  if (lead >= 0xe0) return 3
-  if (lead >= 0xc0) return 2
+  if (lead >= 0xc2 && lead <= 0xdf) return 2
+  if (lead >= 0xe0 && lead <= 0xef) return 3
+  if (lead >= 0xf0 && lead <= 0xf4) return 4
   return 1
 }
 
-function decode(bytes: Uint8Array, at: number, length: number): number {
-  if (length === 1) return bytes[at]
+// `at` 에서 시작하는 글자의 code point. 뒤 바이트가 아직 오지 않았으면 'partial', UTF-8 이 아니면 undefined 다.
+function readChar(bytes: Uint8Array, at: number): number | 'partial' | undefined {
+  const length = sequenceLength(bytes[at])
+  if (length === 1) return bytes[at] < 0x80 ? bytes[at] : undefined
+  const end = Math.min(at + length, bytes.length)
+  for (let k = at + 1; k < end; k++) if ((bytes[k] & 0xc0) !== 0x80) return undefined
+  if (end < at + length) return 'partial'
   let cp = bytes[at] & (0xff >> (length + 1))
-  for (let k = 1; k < length; k++) cp = (cp << 6) | (bytes[at + k] & 0x3f)
+  for (let k = at + 1; k < end; k++) cp = (cp << 6) | (bytes[k] & 0x3f)
+  // 더 짧게 쓸 수 있는 값(overlong)과 U+10FFFF 를 넘는 값은 UTF-8 이 아니다.
+  if (cp < [0, 0, 0x80, 0x800, 0x10000][length] || cp > 0x10ffff) return undefined
   return cp
 }
 
@@ -26,7 +33,8 @@ function decode(bytes: Uint8Array, at: number, length: number): number {
  * pty 출력에서 Unicode placeholder 뒤의 diacritic(행·열·id 높은 바이트) 셋까지를 같은 번호의 variation selector
  * (`SELECTORS`)로 바꾼다. xterm 은 diacritic 을 글자 칸 밖까지 그려, 이미지 canvas 가 덮지 못하는 옆 칸에 점이 남기
  * 때문이다. variation selector 는 폭이 없고 그려지지 않는다. 번호가 `SELECTORS` 의 수(254) 이상인 diacritic 은 그대로 둔다.
- * 이미 selector 로 온 번호는 그대로 두고 센다. 청크 경계에 걸린 글자는 다음 청크까지 들고 있는다.
+ * 이미 selector 로 온 번호는 그대로 두고 센다. UTF-8 이 아닌 바이트는 번호로 읽지 않고 그대로 옮긴다. 청크 경계에 걸린
+ * 글자는 다음 청크까지 들고 있는다.
  */
 export class PlaceholderRewriter {
   private carry: Uint8Array | undefined
@@ -56,13 +64,13 @@ export class PlaceholderRewriter {
     let i = 0
     while (i < input.length) {
       if (this.marks >= 0) {
-        const length = sequenceLength(input[i])
-        if (i + length > input.length) {
+        const cp = readChar(input, i)
+        if (cp === 'partial') {
           this.carry = input.slice(i)
           break
         }
-        const cp = decode(input, i, length)
-        if (MARK_INDEX.has(cp)) {
+        if (cp !== undefined && MARK_INDEX.has(cp)) {
+          const length = sequenceLength(input[i])
           const bytes = SELECTOR_UTF8.get(cp) ?? input.subarray(i, i + length)
           out.set(bytes, n)
           n += bytes.length
