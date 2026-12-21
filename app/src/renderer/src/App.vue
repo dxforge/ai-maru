@@ -112,8 +112,7 @@ import {
   type Cell,
   type PaneCommand,
   type PaneInit,
-  type PlaceError,
-  workspaceDir
+  type PlaceError
 } from './workspace/store'
 
 const canvas = createCanvas({
@@ -606,8 +605,7 @@ async function openDir(workspace: number, dir: string, anchor?: Anchor): Promise
   if (!(await isDirectory(dir))) return false
   // 즐겨찾기는 workspace 디렉토리와 다른 폴더라, 그 workspace 의 명령을 보이면 고른 폴더가 아닌 곳에서 뜬다. 그래서 줄의
   // 종류가 아니라 경로로 가린다.
-  const w = workspaces.list.value.find((x) => x.key === workspace)
-  const root = w && ownDir(w)
+  const root = ownWorkspace(workspace)?.dir
   const own = root !== undefined && samePath(root, dir) ? workspace : undefined
   launchAt.value = { dir, where: 'cell', inWorkspace: workspace, shell: true, anchor, own }
   overlay.value = 'launch'
@@ -937,8 +935,8 @@ function roomForHome(pane: number, home: Layout): boolean {
   return !c?.layout || roomForLayout(roomOf(c, c.layout), home)
 }
 
-function canSplit(direction: SplitDirection): boolean {
-  const c = workspaces.selected()
+function canSplit(direction: SplitDirection, cell = workspaces.selectedKey.value): boolean {
+  const c = workspaces.cells().find((x) => x.key === cell)
   return !!c && roomOrWarn(c.focused, direction, false)
 }
 
@@ -955,8 +953,12 @@ function roomOrWarn(from: number, direction: SplitDirection, full: boolean): boo
   return true
 }
 
-function splitSelected(direction: SplitDirection, init?: PaneInit): void {
-  if (canSplit(direction)) workspaces.split(direction, init)
+function splitSelected(
+  direction: SplitDirection,
+  init?: PaneInit,
+  cell = workspaces.selectedKey.value
+): void {
+  if (canSplit(direction, cell)) workspaces.split(direction, init, cell ?? undefined)
 }
 
 /**
@@ -1422,29 +1424,21 @@ function keepHorizontalScroll(e: WheelEvent): void {
 type Overlay = 'palette' | 'launcher' | 'launch' | 'switcher'
 const overlay = ref<Overlay | null>(null)
 /** `own` 은 런처에 명령 목록을 보일 workspace 의 key 다. */
-type LaunchAt =
-  | { dir?: string; where: LaunchWhere; inWorkspace?: undefined; own?: number }
-  | {
-      dir: string
-      where: 'cell'
-      inWorkspace: number
-      shell: true
-      anchor?: Anchor
-      own?: number
-    }
+type LaunchAt = { own?: number } & (
+  | { dir?: string; where: LaunchWhere; inWorkspace?: undefined }
+  | { dir: string; where: 'cell'; inWorkspace: number; shell: true; anchor?: Anchor }
+)
 const launchAt = ref<LaunchAt>({ where: 'cell' })
 
 /** workspace 의 명령이 뜨는 디렉토리다. keep 을 켜지 않았거나 디렉토리를 모르면 없다. */
-function ownDir(w: Parameters<typeof workspaceDir>[0]): string | undefined {
-  return w.kept ? workspaceDir(w) : undefined
+function ownWorkspace(
+  key: number | undefined
+): { dir: string; commands: readonly string[] } | undefined {
+  const w = workspaces.list.value.find((x) => x.key === key)
+  return w?.kept && w.dir !== undefined ? { dir: w.dir, commands: w.commands ?? [] } : undefined
 }
 
-const ownLaunch = computed(() => {
-  const key = launchAt.value.own
-  const w = key === undefined ? undefined : workspaces.list.value.find((x) => x.key === key)
-  const dir = w && ownDir(w)
-  return dir === undefined ? undefined : { dir, commands: w!.commands ?? [] }
-})
+const ownLaunch = computed(() => ownWorkspace(launchAt.value.own))
 const palette = useTemplateRef<InstanceType<typeof CommandPalette>>('palette')
 const launcher = useTemplateRef<InstanceType<typeof LauncherPalette>>('launcher')
 const switcher = useTemplateRef<InstanceType<typeof PaneSwitcher>>('switcher')
@@ -1505,19 +1499,28 @@ const SPLIT_OF: Partial<Record<LaunchWhere, SplitDirection>> = {
 }
 
 /** `at` 은 디렉토리 단계 없이 띄운 런처의 `launchAt` 이다. 디렉토리 단계부터 연 런처는 넘기지 않는다. */
-function launch({ dir, command, where, own, add }: Launch, at?: LaunchAt): void {
+function launch({ command, where, own, add, dir }: Launch, at?: LaunchAt): void {
   const pane = command === SHELL ? {} : ({ command: commandArgv(command), keep: true } as const)
+  const root = own ? ownWorkspace(at?.own)?.dir : undefined
+  if (root !== undefined) void launchOwn(at!, root, where, pane, add ? command : undefined)
+  else void place(where, at, dir, pane)
+  closeOverlay()
+}
+
+/** `cell` 을 주면 선택된 cell 대신 그 cell 에 띄운다. */
+async function place(
+  where: LaunchWhere,
+  at: LaunchAt | undefined,
+  dir: string | undefined,
+  pane: PaneCommand,
+  cell?: number
+): Promise<void> {
   const split = SPLIT_OF[where]
-  if (own && at?.own !== undefined && dir !== undefined) {
-    void launchOwn(at, dir, pane, add ? command : undefined)
-    return closeOverlay()
-  }
-  if (at?.inWorkspace !== undefined) void openIn(at.inWorkspace, at.dir, pane)
-  else if (where === 'cell') workspaces.openCell(dir, pane)
+  if (at?.inWorkspace !== undefined) await openIn(at.inWorkspace, at.dir, pane)
+  else if (where === 'cell') workspaces.openCell(dir, pane, cell)
   else if (where === 'workspace') workspaces.open(dir, pane)
   // 목록을 띄운 뒤 창이 작아졌으면 자리가 없을 수 있어 다시 본다.
-  else if (split) splitSelected(split, { startDir: dir, ...pane })
-  closeOverlay()
+  else if (split) splitSelected(split, { startDir: dir, ...pane }, cell)
 }
 
 /**
@@ -1527,24 +1530,14 @@ function launch({ dir, command, where, own, add }: Launch, at?: LaunchAt): void 
 async function launchOwn(
   at: LaunchAt,
   dir: string,
+  where: LaunchWhere,
   pane: PaneCommand,
   added: string | undefined
 ): Promise<void> {
   const cell = workspaces.selectedKey.value ?? undefined
   if (!(await isDirectory(dir))) return
   if (added !== undefined) workspaces.addCommand(at.own!, added)
-  const split = SPLIT_OF[at.where]
-  if (at.inWorkspace !== undefined) {
-    const key = workspaces.openIn(at.inWorkspace, dir, pane)
-    if (key !== undefined) selectCell(key)
-    return
-  }
-  if (at.where === 'cell') workspaces.openCell(dir, pane, cell)
-  else if (split) {
-    const c = workspaces.cells().find((x) => x.key === cell)
-    if (!c || !roomOrWarn(c.focused, split, false)) return
-    workspaces.split(split, { startDir: dir, ...pane }, c.key)
-  }
+  await place(where, at, dir, pane, cell)
   // 런처를 닫을 때 준 포커스는 디렉토리를 확인하기 전의 pane 에 갔으므로 새 pane 으로 옮긴다. 그 사이에 다른
   // overlay 가 떴으면 그 입력창의 포커스를 뺏지 않는다.
   if (overlay.value === null) void focusSelected()
