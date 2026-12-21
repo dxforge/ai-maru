@@ -4,6 +4,7 @@ import {
   appRegionAt,
   cellGroups,
   cellItems,
+  cellViews,
   clickMenu,
   cli,
   expect,
@@ -12,11 +13,15 @@ import {
   newCell,
   paneBox,
   panes,
+  resizeGridTo,
   restartWith,
   screen,
+  settled,
   sidebarCard,
   split,
   test,
+  toast,
+  toggleView,
   typesInto
 } from './app'
 
@@ -303,4 +308,145 @@ test('background 로 띄운 pane 은 보이는 pane 을 나눠도 터미널 크�
   await split(app, page, 'split-right', 3)
   await split(app, page, 'split-right', 4)
   expect(await sizeOf()).toBe(before)
+})
+
+const paneIdOf = async (dataDir: string, caller: string, pty: string): Promise<string> =>
+  (await cli(dataDir, caller, ['pane', 'list']))
+    .split('\n')
+    .find((l) => l.includes(pty))!
+    .split('\t')[0]
+
+const cliError = (dataDir: string, caller: string, args: string[]): Promise<string> =>
+  cli(dataDir, caller, args).then(
+    (out) => Promise.reject(new Error(`succeeded: ${out}`)),
+    (err: { stderr: string }) => err.stderr
+  )
+
+test('maru pane foreground 는 다른 cell 의 background pane 을 원래 자리로 되돌리고 그 cell 과 pane 으로 화면과 포커스를 옮긴다. --no-focus 면 보던 cell·입력·스크롤이 그대로다', async ({
+  launch,
+  dataDir
+}) => {
+  const launched = await launch()
+  const { app, page } = launched
+  await toggleView(launched, 'columns')
+  await split(app, page, 'split-right', 2)
+  await split(app, page, 'split-right', 3)
+  await focusPane(app, page, 'focus-pane-left', 1)
+  await typesInto(page, 1, 'middle')
+  const middle = (await panes(page).nth(1).getAttribute('data-pty'))!
+  const id = await paneIdOf(dataDir, middle, middle)
+  await cli(dataDir, middle, ['pane', 'background', id])
+  const pane = page.locator(`.pane[data-pty="${middle}"]`)
+  await expect(pane).toHaveClass(/background/)
+  await newCell(launched, 2)
+  await typesInto(page, 0, 'other')
+  // 왼쪽 cell 이 넓어지면 앱이 스크롤을 옮겨 보던 cell 을 화면의 같은 x 에 붙잡는다. 그래서 `scrollLeft` 가 아니라 그 x 를 잰다.
+  const viewed = async (): Promise<number> => (await cellViews(page).nth(1).boundingBox())!.x
+  const x = await settled(viewed)
+  // cell 0 의 pane 들의 x 를 cell 왼쪽에서 잰다. 화면 x 는 스크롤에 따라 바뀌기 때문이다.
+  const order = (): Promise<number[]> =>
+    cellViews(page)
+      .first()
+      .evaluate((cell) =>
+        [...cell.querySelectorAll('.pane')].map(
+          (e) => e.getBoundingClientRect().x - cell.getBoundingClientRect().x
+        )
+      )
+
+  await test.step('--no-focus 면 원래 자리로 돌아오되 보던 cell·입력·스크롤은 그대로다', async () => {
+    expect(await cli(dataDir, middle, ['pane', 'foreground', '--no-focus', id])).toBe('')
+    await expect(pane).not.toHaveClass(/background/)
+    await expect(cellViews(page).nth(1)).toHaveClass(/selected/)
+    await expect(panes(page).first().locator('.terminal-view')).toHaveClass(/active/)
+    const [l, m, r] = await order()
+    expect(l).toBeLessThan(m)
+    expect(m).toBeLessThan(r)
+    expect(await settled(viewed)).toBe(x)
+    await page.keyboard.type('echo kept-$((2+5))\n')
+    await expect(screen(page, 0)).toShow('kept-7')
+  })
+
+  await test.step('--no-focus 없이 부르면 그 cell 을 고르고 그 pane 에 입력이 간다', async () => {
+    await cli(dataDir, middle, ['pane', 'background', id])
+    await expect(pane).toHaveClass(/background/)
+    expect(await cli(dataDir, middle, ['pane', 'foreground', id])).toBe('')
+    await expect(cellViews(page).nth(0)).toHaveClass(/selected/)
+    await expect(pane).not.toHaveClass(/background/)
+    await expect(pane.locator('.terminal-view')).toHaveClass(/active/)
+    await page.keyboard.type('echo back-$((3+5))\n')
+    await expect(screen(page, pane)).toShow('back-8')
+  })
+
+  await test.step('이미 보이는 pane 이면 배치는 그대로이고, --no-focus 가 없을 때만 그 pane 으로 옮긴다', async () => {
+    await clickMenu(app, 'next-cell')
+    await expect(cellViews(page).nth(1)).toHaveClass(/selected/)
+    const before = await order()
+    await cli(dataDir, middle, ['pane', 'foreground', '--no-focus', id])
+    await expect(cellViews(page).nth(1)).toHaveClass(/selected/)
+    await cli(dataDir, middle, ['pane', 'foreground', id])
+    await expect(cellViews(page).nth(0)).toHaveClass(/selected/)
+    await expect(pane.locator('.terminal-view')).toHaveClass(/active/)
+    expect(await order()).toEqual(before)
+  })
+
+  await test.step('없는 pane 이면 오류로 끝난다', async () => {
+    expect(await cliError(dataDir, middle, ['pane', 'foreground', 'n-0000ffff'])).toContain(
+      'no pane n-0000ffff'
+    )
+  })
+})
+
+test('maru pane foreground --no-focus 로 같은 cell 의 pane 을 되돌리면 배치가 바뀐 cell 의 오른쪽 끝에 놓이고 치던 터미널에 입력이 계속 간다', async ({
+  launch,
+  dataDir
+}) => {
+  const { app, page } = await launch()
+  await split(app, page, 'split-right', 2)
+  const back = (await panes(page).nth(1).getAttribute('data-pty'))!
+  const id = await paneIdOf(dataDir, back, back)
+  await cli(dataDir, back, ['pane', 'background', id])
+  await split(app, page, 'split-down', 3)
+  const typing = activePane(page)
+  await typesInto(page, 2, 'typing')
+  const typingPty = (await typing.getAttribute('data-pty'))!
+
+  await cli(dataDir, back, ['pane', 'foreground', '--no-focus', id])
+  const pane = page.locator(`.pane[data-pty="${back}"]`)
+  await expect(pane).not.toHaveClass(/background/)
+  const shown = await paneBox(page, 1)
+  for (const i of [0, 2]) {
+    const other = await paneBox(page, i)
+    expect(shown.x).toBeGreaterThan(other.x + other.width - 20)
+  }
+  await expect(page.locator(`.pane[data-pty="${typingPty}"] .terminal-view`)).toHaveClass(/active/)
+  expect(
+    await page.evaluate(
+      (pty) =>
+        !!document.querySelector(`.pane[data-pty="${pty}"]`)?.contains(document.activeElement),
+      typingPty
+    )
+  ).toBe(true)
+  await page.keyboard.type('echo still-$((6+1))\n')
+  await expect(screen(page, page.locator(`.pane[data-pty="${typingPty}"]`))).toShow('still-7')
+})
+
+test('maru pane foreground 는 되돌릴 자리가 없으면 토스트 없이 no space 오류로 끝나고 pane 은 background 로 남는다', async ({
+  launch,
+  dataDir
+}) => {
+  const { app, page } = await launch()
+  // 하한 두 개(글자 칸 46개)는 들어가고 세 개(글자 칸 69개)는 들어가지 않는 폭이다.
+  await resizeGridTo(app, page, 58)
+  await split(app, page, 'split-right', 2)
+  const back = (await panes(page).nth(1).getAttribute('data-pty'))!
+  const id = await paneIdOf(dataDir, back, back)
+  await cli(dataDir, back, ['pane', 'background', id])
+  await split(app, page, 'split-right', 3)
+
+  expect(await cliError(dataDir, back, ['pane', 'foreground', id])).toContain(
+    'no space to bring the pane back'
+  )
+  const pane = page.locator(`.pane[data-pty="${back}"]`)
+  await expect(pane).toHaveClass(/background/)
+  await expect(toast(page)).toHaveCount(0)
 })

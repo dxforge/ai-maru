@@ -1606,6 +1606,28 @@ fn pane_close_background_and_pty_kill_send_the_target_and_print_nothing() {
 }
 
 #[test]
+fn pane_foreground_sends_the_target_and_no_focus_only_when_asked_and_prints_nothing() {
+    for (args, no_focus) in [
+        (&["pane", "foreground", "n-0000000b"][..], None),
+        (
+            &["pane", "foreground", "--no-focus", "n-0000000b"][..],
+            Some(true),
+        ),
+    ] {
+        let tmp = tmpdir();
+        let sock = sock_in(&tmp);
+        let server = serve_once(&sock, |req| result(req, Value::Null));
+        let out = maru(Some(&sock), args);
+        let req = server.join().unwrap();
+        assert!(out.status.success(), "{}", stderr(&out));
+        assert_eq!(stdout(&out), "");
+        assert_eq!(req["method"], "pane.foreground");
+        assert_eq!(req["params"]["target"], "n-0000000b");
+        assert_eq!(req["params"]["no_focus"].as_bool(), no_focus, "{req}");
+    }
+}
+
+#[test]
 fn pty_read_prints_the_text_with_one_trailing_newline() {
     for (text, want) in [("a\nb", "a\nb\n"), ("a\n", "a\n"), ("", "")] {
         let tmp = tmpdir();

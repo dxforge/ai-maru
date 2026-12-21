@@ -62,19 +62,19 @@ main 은 창에 넘길 pane 요청을 쌓인 시간까지 넣어 `WINDOW_WAIT_MS
 
 ## pane 을 찾는 것은 renderer 다
 
-pane 을 가리키는 요청(`pane.new`·`pane.close`·`pane.background`·`pty.kill`)은 `PaneTarget`(`{pane}` 또는 `{pty}`)으로 창에 넘기고, renderer 가 pane 을 찾는다. `pty.kill` 은 넘기기 전에 main 이 job 표와 `lastScreen` 에서 그 pty 를 찾는다(`pty-cli.ts` 의 `find`). 없으면 `no pty` 로 거절하고, job 의 pty 이면 창에 넘기지 않고 `killJob` 으로 끈다. main 은 `lastScreen` 으로 둘을 서로 바꿔 찾지 않는다. pty 가 막 바뀐 틈에는 `lastScreen` 이 다른 pane 을 가리키기 때문이다. main 의 `paneOfPty` 는 오류 문구에만 쓴다.
+pane 을 가리키는 요청(`pane.new`·`pane.close`·`pane.background`·`pane.foreground`·`pty.kill`)은 `PaneTarget`(`{pane}` 또는 `{pty}`)으로 창에 넘기고, renderer 가 pane 을 찾는다. `pty.kill` 은 넘기기 전에 main 이 job 표와 `lastScreen` 에서 그 pty 를 찾는다(`pty-cli.ts` 의 `find`). 없으면 `no pty` 로 거절하고, job 의 pty 이면 창에 넘기지 않고 `killJob` 으로 끈다. main 은 `lastScreen` 으로 둘을 서로 바꿔 찾지 않는다. pty 가 막 바뀐 틈에는 `lastScreen` 이 다른 pane 을 가리키기 때문이다. main 의 `paneOfPty` 는 오류 문구에만 쓴다.
 
-- 코드: `pty-cli.ts` 의 `find`·`pty.kill` → `pane.ts`(`closePty`), `shared/pane.ts` 의 `PaneTarget` ↔ `App.vue` 의 `onPaneNew`·`onPaneClose`·`onPaneBackground` → `store.ts` 의 `paneOf`
+- 코드: `pty-cli.ts` 의 `find`·`pty.kill` → `pane.ts`(`closePty`), `shared/pane.ts` 의 `PaneTarget` ↔ `App.vue` 의 `onPaneNew`·`onPaneClose`·`onPaneBackground`·`onPaneForeground` → `store.ts` 의 `paneOf`
 - 바꾸면: main 이 `lastScreen` 으로 찾아 넘기면, pty 가 막 바뀐 틈에 온 요청이 다른 pane 을 가리킨다.
 - 테스트: `pane.test.ts` › 「target 을 pane 으로 창에 넘기고, 없는 pane 이면 invalid_params」, 「pty 로 창에 넘기고, 창이 그 pty 의 pane 을 못 찾으면 invalid_params」
 
 ## 나눌 자리가 없으면 `no_space` 로 답한다
 
-renderer 는 pane 을 나눌 자리가 없으면 `no_space` 로 답하고, main 은 이것을 `maru` 에 `no_space` 오류로 돌려준다. 오류 코드는 `maru` 의 모듈 문서에 있다.
+renderer 는 pane 을 나눌 자리나 background pane 을 되돌릴 자리가 없으면 `no_space` 로 답하고, main 은 이것을 `maru` 에 `no_space` 오류로 돌려준다. 오류 코드는 `maru` 의 모듈 문서에 있다.
 
 - 코드: `App.vue` 의 `paneReply` ↔ `shared/pane.ts` 의 `PaneReply` ↔ `pane.ts` ↔ `core/crates/maru/src/main.rs` 모듈 문서
 - 바꾸면: 코드 이름을 한쪽만 바꾸면 `maru pane new` 가 이유 없는 실패로 끝난다.
-- 테스트: `pane.test.ts` › 「나눌 자리가 없으면 no_space 로 실패한다」
+- 테스트: `pane.test.ts` › 「나눌 자리가 없으면 no_space 로 실패한다」, 「없는 pane 이면 invalid_params, 되돌릴 자리가 없으면 no_space 로 실패한다」
 
 ## Canvas 문서에는 pty 와 cell 만 붙인다
 

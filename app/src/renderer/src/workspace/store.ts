@@ -511,10 +511,15 @@ export function createWorkspaces(
     if (c.focused === key) c.focused = removed.next
   }
 
+  /**
+   * background pane 을 원래 자리나 cell 오른쪽 끝에 되돌린다. `focus` 를 끄면 선택한 cell 과 그 cell 의 포커스를 바꾸지
+   * 않는다. 다만 모든 pane 이 숨었던 cell 은 되돌린 pane 이 포커스를 받고, 고른 cell 이 없었으면 그 cell 을 고른다.
+   */
   function bringBack(
     key: number,
     roomAtEnd: () => boolean = () => true,
-    roomAtHome: (home: Layout) => boolean = () => true
+    roomAtHome: (home: Layout) => boolean = () => true,
+    focus = true
   ): boolean {
     const c = owner(key)
     const p = c?.panes.find((x) => x.key === key)
@@ -527,9 +532,9 @@ export function createWorkspaces(
     if (!home && !roomAtEnd()) return false
     delete p.background
     if (!home || rest.size === 0) delete c.home
+    if (focus || !c.layout) c.focused = key
     c.layout = home ?? atRightEnd(c.layout, key)
-    c.focused = key
-    selectedKey.value = c.key
+    if (focus || selectedKey.value === null) selectedKey.value = c.key
     return true
   }
 

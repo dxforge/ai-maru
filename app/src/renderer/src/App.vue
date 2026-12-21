@@ -483,6 +483,31 @@ window.maru.onPaneBackground((id, target) => {
   window.maru.paneReply(id, null)
 })
 
+// 자리가 없으면 `maru pane new` 처럼 토스트 없이 `no_space` 로 답한다. 이미 보이는 pane 은 배치를 그대로 둔다.
+window.maru.onPaneForeground((id, { focus, ...target }) => {
+  const pane = workspaces.paneOf(target)
+  if (!pane) return window.maru.paneReply(id, noPane(target))
+  const key = pane.key
+  const back =
+    !pane.background ||
+    workspaces.bringBack(
+      key,
+      () => roomFor(key, 'right', true),
+      (home) => roomForHome(key, home),
+      focus
+    )
+  if (!back) {
+    return window.maru.paneReply(id, {
+      error: 'no_space',
+      message: 'no space to bring the pane back'
+    })
+  }
+  const cell = workspaces.owner(key)
+  const workspace = cell && workspaces.workspaceOf(cell.key)
+  if (focus && workspace) reveal(workspace.key, cell.key, key)
+  window.maru.paneReply(id, null)
+})
+
 window.maru.onPaneClose((id, target) => {
   const pane = workspaces.paneOf(target)
   if (!pane) return window.maru.paneReply(id, noPane(target))
