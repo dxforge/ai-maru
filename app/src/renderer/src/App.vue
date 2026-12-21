@@ -1545,8 +1545,9 @@ async function launchOwn(
     if (!c || !roomOrWarn(c.focused, split, false)) return
     workspaces.split(split, { startDir: dir, ...pane }, c.key)
   }
-  // 런처를 닫을 때 준 포커스는 디렉토리를 확인하기 전의 pane 에 갔으므로 새 pane 으로 옮긴다.
-  void focusSelected()
+  // 런처를 닫을 때 준 포커스는 디렉토리를 확인하기 전의 pane 에 갔으므로 새 pane 으로 옮긴다. 그 사이에 다른
+  // overlay 가 떴으면 그 입력창의 포커스를 뺏지 않는다.
+  if (overlay.value === null) void focusSelected()
 }
 
 function openLaunch(where: LaunchWhere): void {
