@@ -1,4 +1,6 @@
-import type { IBufferCell, IDisposable, ITheme, Terminal } from '@xterm/xterm'
+import type { IBufferCell, IBufferRange, IDisposable, ITheme, Terminal } from '@xterm/xterm'
+import { ANSI_NAMES } from '../../../shared/theme'
+import type { OutputFilter } from '../pty/attach'
 import {
   cellsFor,
   fitInBox,
@@ -10,6 +12,7 @@ import {
   type CellRead,
   type Size
 } from './kittyGraphics'
+import { PlaceholderRewriter } from './placeholderBytes'
 
 const PLACEHOLDER_CHAR = String.fromCodePoint(PLACEHOLDER)
 // 이미지 위에 겹쳐 칠하는 선택 색의 불투명도. 선택 색을 그대로 칠하면 선택한 동안 이미지가 가려진다.
@@ -31,25 +34,6 @@ export function paletteColor(index: number, theme: ITheme): string | undefined {
   return rgb((g << 16) | (g << 8) | g)
 }
 
-const ANSI_NAMES = [
-  'black',
-  'red',
-  'green',
-  'yellow',
-  'blue',
-  'magenta',
-  'cyan',
-  'white',
-  'brightBlack',
-  'brightRed',
-  'brightGreen',
-  'brightYellow',
-  'brightBlue',
-  'brightMagenta',
-  'brightCyan',
-  'brightWhite'
-] as const
-
 function rgb(value: number): string {
   return `#${value.toString(16).padStart(6, '0')}`
 }
@@ -69,9 +53,8 @@ function readCell(cell: IBufferCell, x: number): CellRead {
   return { x, chars: cell.getChars(), fg }
 }
 
-/** 버퍼 좌표(0부터)가 선택 안에 있는지. */
-function selected(term: Terminal, x: number, y: number): boolean {
-  const s = term.getSelectionPosition()
+/** 버퍼 좌표(0부터)가 선택(`term.getSelectionPosition()`) 안에 있는지. */
+function selected(s: IBufferRange | undefined, x: number, y: number): boolean {
   if (!s) return false
   // typings 는 1부터라고 적었지만 xterm 은 selection service 의 값(0부터, 끝 열은 빼고)을 그대로 돌려준다.
   if (y < s.start.y || y > s.end.y) return false
@@ -85,18 +68,17 @@ async function decodePng(png: Uint8Array): Promise<{ image: ImageBitmap; size: S
   return { image, size: { width: image.width, height: image.height } }
 }
 
-export type ImageLayer = IDisposable & {
-  /** maru-pty 가 resync 로 보내는 RIS 앞에 부른다. 그 RIS 로는 이미지를 지우지 않아, 재생한 placeholder 에 다시 그려진다. */
-  keepImagesThroughNextReset(): void
-}
+/** pty 출력을 `attach` 의 `output` 으로 받는다. */
+export type ImageLayer = IDisposable & OutputFilter
 
 /**
- * APC `G` 를 `images` 에 넘기고, 프로그램이 보낸 RIS 에 `images` 를 비운다. `keepImagesThroughNextReset` 을 부른 뒤의
- * RIS 한 번은 비우지 않는다.
+ * APC `G` 를 `images` 에 넘기고, 프로그램이 보낸 RIS 에 `images` 를 비운다. resync 뒤에 maru-pty 가 보내는 RIS 로는 비우지
+ * 않아, 재생한 placeholder 에 같은 이미지가 다시 그려진다. 출력의 placeholder 는 `PlaceholderRewriter` 로 바꿔 쓴다.
  */
 export function handleKittyGraphics(
   term: Terminal,
-  images: Pick<KittyImages<unknown>, 'handle' | 'reset'>
+  images: Pick<KittyImages<unknown>, 'handle' | 'reset'>,
+  placeholders = new PlaceholderRewriter()
 ): ImageLayer {
   let keepNextReset = false
   const disposables = [
@@ -112,7 +94,12 @@ export function handleKittyGraphics(
     })
   ]
   return {
-    keepImagesThroughNextReset: () => (keepNextReset = true),
+    rewrite: (chunk) => placeholders.rewrite(chunk),
+    resync: () => {
+      placeholders.reset()
+      // resync 헤더 앞의 출력을 xterm 이 다 처리한 뒤에 켠다. 그 출력에 프로그램이 보낸 RIS 가 있으면 그것으로는 지운다.
+      term.write('', () => (keepNextReset = true))
+    },
     dispose: () => disposables.forEach((d) => d.dispose())
   }
 }
@@ -125,6 +112,11 @@ export function handleKittyGraphics(
 export function attachImageLayer(term: Terminal): ImageLayer {
   const canvas = document.createElement('canvas')
   canvas.className = 'maru-image-layer'
+  // xterm 이 글자·선택·링크 밑줄을 그리는 layer 위, helpers(5)·decoration(6) 아래. DOM renderer 는 선택한 글자를 z-index 2
+  // 인 span 으로 다시 그리므로 그보다 위여야 placeholder 글자를 가린다. 클릭은 아래의 xterm 이 받아 프로그램에 마우스 보고로
+  // 보내야 한다.
+  canvas.style.zIndex = '3'
+  canvas.style.pointerEvents = 'none'
   term.element!.querySelector('.xterm-screen')!.appendChild(canvas)
   const ctx = canvas.getContext('2d')!
   const images = new KittyImages<ImageBitmap>(
@@ -132,7 +124,8 @@ export function attachImageLayer(term: Terminal): ImageLayer {
     () => refresh(),
     (image) => image.close()
   )
-  const graphics = handleKittyGraphics(term, images)
+  const placeholders = new PlaceholderRewriter()
+  const graphics = handleKittyGraphics(term, images, placeholders)
   // 그린 placeholder 가 있는 화면 행. 다시 그릴 때 이 행만 지운다.
   let drawnRows = new Set<number>()
 
@@ -154,32 +147,29 @@ export function attachImageLayer(term: Terminal): ImageLayer {
 
   const draw = (from: number, to: number): void => {
     const d = term.dimensions
-    if (!d?.device.canvas.width) return
+    if (!placeholders.seen || !d?.device.canvas.width) return
     const [start, end] = fitCanvas() ? [0, term.rows - 1] : [from, to]
     const cell = { width: d.device.cell.width, height: d.device.cell.height }
     const buffer = term.buffer.active
     const theme = term.options.theme ?? {}
     const scratch = buffer.getNullCell()
+    const selection = term.hasSelection() ? term.getSelectionPosition() : undefined
     for (let y = start; y <= end; y++) {
       const top = y * cell.height
       if (drawnRows.delete(y)) ctx.clearRect(0, top, canvas.width, cell.height)
       const line = buffer.getLine(buffer.viewportY + y)
       if (!line || !line.translateToString(false).includes(PLACEHOLDER_CHAR)) continue
       const reads: CellRead[] = []
-      const backgrounds = new Map<number, string>()
       for (let x = 0; x < term.cols; x++) {
         const c = line.getCell(x, scratch)
         if (!c || c.getChars().codePointAt(0) !== PLACEHOLDER) continue
         reads.push(readCell(c, x))
-        backgrounds.set(x, cellBackground(c, theme))
+        ctx.fillStyle = cellBackground(c, theme)
+        ctx.fillRect(x * cell.width, top, cell.width, cell.height)
       }
       if (!reads.length) continue
       drawnRows.add(y)
       const cells = placeholderCells(reads)
-      for (const { x } of cells) {
-        ctx.fillStyle = backgrounds.get(x)!
-        ctx.fillRect(x * cell.width, top, cell.width, cell.height)
-      }
       for (const run of runs(cells)) {
         const stored = images.get(run.id)
         if (!stored) continue
@@ -199,12 +189,12 @@ export function attachImageLayer(term: Terminal): ImageLayer {
         )
         ctx.restore()
       }
-      if (term.hasSelection()) {
+      if (selection) {
         ctx.save()
         ctx.globalAlpha = SELECTION_ALPHA
         ctx.fillStyle = theme.selectionBackground ?? '#ffffff'
         for (const { x } of cells)
-          if (selected(term, x, buffer.viewportY + y))
+          if (selected(selection, x, buffer.viewportY + y))
             ctx.fillRect(x * cell.width, top, cell.width, cell.height)
         ctx.restore()
       }
@@ -225,12 +215,16 @@ export function attachImageLayer(term: Terminal): ImageLayer {
   const disposables: IDisposable[] = [
     graphics,
     term.onRender(({ start, end }) => draw(start, end)),
-    term.onSelectionChange(refresh),
+    // 선택이 바뀌면 placeholder 를 그린 행만 다시 그린다. 선택 색을 이미지 위에 겹쳐 칠하기 때문이다.
+    term.onSelectionChange(() => {
+      if (drawnRows.size) term.refresh(Math.min(...drawnRows), Math.max(...drawnRows))
+    }),
     term.onDimensionsChange(refresh)
   ]
 
   return {
-    keepImagesThroughNextReset: graphics.keepImagesThroughNextReset,
+    rewrite: graphics.rewrite,
+    resync: graphics.resync,
     dispose: () => {
       for (const d of disposables) d.dispose()
       term.element?.removeEventListener('copy', onCopy)

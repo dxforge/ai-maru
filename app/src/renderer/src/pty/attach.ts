@@ -1,7 +1,6 @@
 import type { Terminal } from '@xterm/xterm'
 import type { PtyExit } from '../../../shared/pty'
 import type { PtyConnection } from './connection'
-import { PlaceholderRewriter } from '../terminal/placeholderBytes'
 import { Acks } from './flow'
 
 export type AttachHandlers = {
@@ -12,8 +11,18 @@ export type AttachHandlers = {
   onSpawned(id: string, cwd: string | undefined): void
   /** pty 가 뜨기 전에 실패했다. 터미널에는 쓰지 않으므로 받는 쪽이 이유를 보인다. */
   onOpenFailed(message: string): void
-  /** resync 헤더를 받았다. maru-pty 가 뒤이어 보내는 RIS 를 xterm 이 처리하기 전에 부른다. */
-  onResync?(): void
+  /** pty 출력을 xterm 에 쓰기 전에 거치는 필터. */
+  output?: OutputFilter
+}
+
+export type OutputFilter = {
+  /** 받은 출력 청크를 xterm 에 쓸 바이트로 바꾼다. */
+  rewrite(chunk: Uint8Array): Uint8Array
+  /**
+   * resync 헤더를 받았다. 뒤이어 오는 출력은 maru-pty 가 보내는 RIS 와 재생이다. 받은 자리에서 부르므로, 그 앞에 받은
+   * 출력을 xterm 이 아직 다 처리하지 않았을 수 있다.
+   */
+  resync(): void
 }
 
 export type Attachment = {
@@ -51,8 +60,6 @@ export function attach(term: Terminal, conn: PtyConnection, handlers: AttachHand
     () => document.hidden
   )
   const visibility = (): void => acks.flush()
-  // 이미지 썸네일 placeholder 의 diacritic 이 옆 칸에 그려지지 않게 바꿔 쓴다(`docs/contracts/claude-integration.md`).
-  const placeholders = new PlaceholderRewriter()
   document.addEventListener('visibilitychange', visibility)
   let primary = true
   // maru-pty 는 첫 프레임이 JSON 요청이 아니면 bad_request 로 연결을 끊는다.
@@ -82,7 +89,7 @@ export function attach(term: Terminal, conn: PtyConnection, handlers: AttachHand
     if (typeof msg !== 'string') {
       const bytes = msg.length
       acks.wrote(bytes)
-      term.write(placeholders.rewrite(msg), () => acks.drew(bytes))
+      term.write(handlers.output?.rewrite(msg) ?? msg, () => acks.drew(bytes))
       return
     }
     const m = JSON.parse(msg)
@@ -94,8 +101,8 @@ export function attach(term: Terminal, conn: PtyConnection, handlers: AttachHand
       case 'resync':
         // xterm 을 따로 reset 하지 않는다. maru-pty 가 이 헤더 뒤에 RIS 와 재생을 보낸다(`docs/contracts/terminal-grid-and-replay.md`).
         // 커서만 먼저 보이게 둔다. xterm 의 RIS 는 숨긴 커서를 되돌리지 않고, 재생은 커서가 숨었을 때만 `?25l` 을 싣기 때문이다.
-        placeholders.reset()
-        term.write('\x1b[?25h', handlers.onResync)
+        handlers.output?.resync()
+        term.write('\x1b[?25h')
         if (!primary) term.resize(m.cols, m.rows)
         break
       case 'replay_end':

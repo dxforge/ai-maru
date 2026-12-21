@@ -6,6 +6,7 @@ import {
   fitInBox,
   KittyImages,
   parseCommand,
+  PLACEHOLDER,
   placeholderCells,
   readPlaceholder,
   runs,
@@ -15,7 +16,7 @@ import {
   type Decode
 } from './kittyGraphics'
 
-const P = String.fromCodePoint(0x10eeee)
+const P = String.fromCodePoint(PLACEHOLDER)
 const d = (n: number): string => String.fromCodePoint(DIACRITICS[n])
 const v = (n: number): string => String.fromCodePoint(SELECTORS[n])
 const cell = (x: number, chars: string, fg = 0x887af3): CellRead => ({
@@ -40,6 +41,16 @@ describe('DIACRITICS', () => {
   it('297개이고 겹치는 글자가 없다', () => {
     expect(DIACRITICS).toHaveLength(297)
     expect(new Set(DIACRITICS).size).toBe(297)
+  })
+})
+
+describe('SELECTORS', () => {
+  it('254개이고 diacritic 과 겹치지 않으며, 폭을 바꾸는 VS15·VS16 은 없다', () => {
+    expect(SELECTORS).toHaveLength(254)
+    expect(new Set(SELECTORS).size).toBe(254)
+    expect(SELECTORS.filter((cp) => DIACRITICS.includes(cp))).toEqual([])
+    expect(SELECTORS).not.toContain(0xfe0e)
+    expect(SELECTORS).not.toContain(0xfe0f)
   })
 })
 

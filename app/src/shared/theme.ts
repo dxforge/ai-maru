@@ -190,27 +190,29 @@ export function uiColors(theme: TerminalTheme) {
   }
 }
 
+/** 16색 ANSI 팔레트의 `ITheme` 키. n 째가 색 번호 n 이다. */
+export const ANSI_NAMES = [
+  'black',
+  'red',
+  'green',
+  'yellow',
+  'blue',
+  'magenta',
+  'cyan',
+  'white',
+  'brightBlack',
+  'brightRed',
+  'brightGreen',
+  'brightYellow',
+  'brightBlue',
+  'brightMagenta',
+  'brightCyan',
+  'brightWhite'
+] as const
+
 export function xtermTheme(theme: TerminalTheme): ITheme {
   const { background, foreground, ansi } = theme
-  const names = [
-    'black',
-    'red',
-    'green',
-    'yellow',
-    'blue',
-    'magenta',
-    'cyan',
-    'white',
-    'brightBlack',
-    'brightRed',
-    'brightGreen',
-    'brightYellow',
-    'brightBlue',
-    'brightMagenta',
-    'brightCyan',
-    'brightWhite'
-  ]
-  const palette = Object.fromEntries(ansi.map((c, i) => [names[i], c]))
+  const palette = Object.fromEntries(ansi.map((c, i) => [ANSI_NAMES[i], c]))
   return {
     background,
     foreground,

@@ -23,10 +23,6 @@ export const DIACRITICS: readonly number[] = DIACRITIC_RANGES.split(' ').flatMap
   return Array.from({ length: to - from + 1 }, (_, i) => from + i)
 })
 
-export const DIACRITIC_INDEX: ReadonlyMap<number, number> = new Map(
-  DIACRITICS.map((cp, i) => [cp, i])
-)
-
 /**
  * diacritic 대신 읽는 variation selector. n 째가 번호 n 이다. `PlaceholderRewriter`(`placeholderBytes.ts`)가 xterm 에
  * 넘기기 전에 diacritic 을 이것으로 바꾼다. VS15·VS16(U+FE0E·FE0F)은 xterm 이 글자 폭을 바꾸므로 뺀다.
@@ -38,7 +34,7 @@ export const SELECTORS: readonly number[] = [
 
 /** 행·열·id 번호를 싣는 글자(diacritic 또는 variation selector)에서 그 번호로. */
 export const MARK_INDEX: ReadonlyMap<number, number> = new Map([
-  ...DIACRITIC_INDEX,
+  ...DIACRITICS.map((cp, i) => [cp, i] as const),
   ...SELECTORS.map((cp, i) => [cp, i] as const)
 ])
 
@@ -88,7 +84,7 @@ export type CellRead = { x: number; chars: string; fg: number | undefined }
  */
 export function placeholderCells(cells: Iterable<CellRead>): PlaceholderCell[] {
   const out: PlaceholderCell[] = []
-  let prev: (PlaceholderCell & { idHigh?: number }) | undefined
+  let prev: PlaceholderCell | undefined
   for (const { x, chars, fg } of cells) {
     const p = readPlaceholder(chars)
     if (!p) {
@@ -97,15 +93,14 @@ export function placeholderCells(cells: Iterable<CellRead>): PlaceholderCell[] {
     }
     const low = fg ?? 0
     const left = prev && prev.x === x - 1 && (prev.id & 0xffffff) === low ? prev : undefined
-    const idHigh = p.idHigh ?? left?.idHigh
+    const idHigh = p.idHigh ?? (left ? Math.floor(left.id / 0x1000000) : 0)
     const cell = {
       x,
-      id: ((idHigh ?? 0) * 0x1000000 + low) >>> 0,
+      id: (idHigh * 0x1000000 + low) >>> 0,
       row: p.row ?? left?.row ?? 0,
-      col: p.col ?? (left ? left.col + 1 : 0),
-      idHigh
+      col: p.col ?? (left ? left.col + 1 : 0)
     }
-    out.push({ x: cell.x, id: cell.id, row: cell.row, col: cell.col })
+    out.push(cell)
     prev = cell
   }
   return out
@@ -177,7 +172,7 @@ export type StoredImage<T> = { image: T; size: Size; cols?: number; rows?: numbe
 export type Decode<T> = (png: Uint8Array) => Promise<{ image: T; size: Size }>
 
 // 한 터미널이 들고 있는 이미지 바이트(압축 전 PNG)의 합의 한도. 넘으면 오래된 이미지부터 버린다.
-export const STORE_LIMIT = 64 * 1024 * 1024
+const STORE_LIMIT = 64 * 1024 * 1024
 // 청크로 받는 중인 이미지의 한도. 넘으면 그 이미지를 버린다.
 const CHUNKS_LIMIT = 32 * 1024 * 1024
 
@@ -229,13 +224,9 @@ export class KittyImages<T> {
     this.continue(keys, payload)
   }
 
-  /** 프로그램이 보낸 RIS. 규격대로 이미지를 모두 지운다. */
+  /** 이미지를 모두 지운다. 프로그램이 보낸 RIS(규격대로)와 `a=d,d=a` 에 부른다. */
   reset(): void {
     this.pending = undefined
-    this.clear()
-  }
-
-  private clear(): void {
     this.generation.clear()
     if (!this.images.size) return
     for (const id of [...this.images.keys()]) this.remove(id)
@@ -258,7 +249,9 @@ export class KittyImages<T> {
   private store(p: Pending): void {
     let png: Uint8Array
     try {
-      png = Uint8Array.from(atob(p.chunks.join('')), (c) => c.charCodeAt(0))
+      const binary = atob(p.chunks.join(''))
+      png = new Uint8Array(binary.length)
+      for (let i = 0; i < binary.length; i++) png[i] = binary.charCodeAt(i)
     } catch {
       return
     }
@@ -281,7 +274,7 @@ export class KittyImages<T> {
 
   private delete(keys: Map<string, string>): void {
     const what = keys.get('d') ?? 'a'
-    if (what === 'a' || what === 'A') return this.clear()
+    if (what === 'a' || what === 'A') return this.reset()
     if (what !== 'i' && what !== 'I') return
     const id = Number(keys.get('i'))
     this.generation.delete(id)

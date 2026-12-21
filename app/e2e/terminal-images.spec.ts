@@ -1,7 +1,8 @@
 import type { ElectronApplication, Page } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { deflateSync } from 'node:zlib'
+import { crc32, deflateSync } from 'node:zlib'
+import { DIACRITICS, PLACEHOLDER } from '../src/renderer/src/terminal/kittyGraphics'
 import {
   activeTerminal,
   cellSize,
@@ -16,18 +17,10 @@ import {
 // Claude Code 의 이미지 썸네일(kitty graphics 의 Unicode placeholder)을 합성 시퀀스로 재현한다.
 // 계약은 `docs/contracts/claude-integration.md` 의 "이미지 썸네일".
 
-const PLACEHOLDER = 0x10eeee
-// kitty 의 `gen/rowcolumn-diacritics.txt` 의 앞 여섯 글자. n 째 글자가 행·열 번호 n 이다.
-const DIACRITICS = [0x0305, 0x030d, 0x030e, 0x0310, 0x0312, 0x033d]
-
-function crc32(bytes: Buffer): number {
-  let c = ~0
-  for (const b of bytes) {
-    c ^= b
-    for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1
-  }
-  return ~c >>> 0
-}
+const RENDERERS = [
+  ['WebGL', {}],
+  ['DOM', DOM_RENDERER]
+] as const
 
 function pngChunk(type: string, data: Buffer): Buffer {
   const body = Buffer.concat([Buffer.from(type), data])
@@ -60,11 +53,18 @@ function redBluePng(width: number, height: number): Buffer {
 const IMAGE_ID = 0x887af3
 const COLS = 6
 
-/** 이미지 id 의 색으로 placeholder 한 행(행 번호 0, 열 0..COLS-1)을 찍는다. 앞뒤에 글자 둘씩을 붙인다. */
-function placeholderRow(label: string, id: number): string {
+/**
+ * 이미지 id 의 색으로 placeholder 한 행(행 번호 0)을 찍는다. n 째 placeholder 의 열은 `columns[n]` 째 diacritic 이다.
+ * 앞뒤에 글자 둘씩을 붙인다.
+ */
+function placeholderRow(
+  label: string,
+  id: number,
+  columns = Array.from({ length: COLS }, (_, i) => i)
+): string {
   const rgb = [id >> 16, (id >> 8) & 0xff, id & 0xff].join(';')
   let row = `${label.slice(0, 2)}\x1b[38;2;${rgb}m`
-  for (let col = 0; col < COLS; col++)
+  for (const col of columns)
     row += String.fromCodePoint(PLACEHOLDER, DIACRITICS[0], DIACRITICS[col])
   return `${row}\x1b[39m${label.slice(2)}\r\n`
 }
@@ -75,25 +75,30 @@ const MISSING_ROW = 2
 // 이미지 첫 열이 놓이는 터미널 열.
 const LEFT = 2
 
-function writeImageFile(dataDir: string): string {
+function imageOutput(): string {
   const image = redBluePng(60, 30).toString('base64')
-  const file = join(dataDir, 'image.bin')
-  writeFileSync(
-    file,
+  return (
     `\x1b_Ga=T,U=1,q=2,f=100,i=${IMAGE_ID},c=${COLS},r=1;${image}\x1b\\` +
-      'before\r\n' +
-      placeholderRow('IMGE', IMAGE_ID) +
-      placeholderRow('NONE', 0xffff00) +
-      'after\r\n'
+    'before\r\n' +
+    placeholderRow('IMGE', IMAGE_ID) +
+    placeholderRow('NONE', 0xffff00) +
+    'after\r\n'
   )
-  return file
 }
 
-async function showImage(page: Page, dataDir: string, before = ''): Promise<void> {
+/** `output` 를 파일로 써서 포커스된 pane 에 찍는다. `before` 는 그 앞에 돌릴 셸 명령이다. */
+async function showImage(page: Page, dataDir: string, before = '', output = imageOutput()) {
+  const file = join(dataDir, 'image.bin')
+  writeFileSync(file, output)
   await activeTerminal(page)
-  await page.keyboard.type(`clear; ${before}cat '${writeImageFile(dataDir)}'; read x\n`)
+  await page.keyboard.type(`clear; ${before}cat '${file}'; read x\n`)
   await expect(screen(page)).toShow('after')
 }
+
+const screenOrigin = (page: Page) =>
+  page
+    .locator('.terminal-view.active .xterm-screen')
+    .evaluate((el) => el.getBoundingClientRect().toJSON() as { x: number; y: number })
 
 type Rgb = [number, number, number]
 
@@ -105,9 +110,7 @@ async function cellPixels(
   row: number
 ): Promise<Rgb[]> {
   const cell = await cellSize(page)
-  const origin = await page
-    .locator('.terminal-view.active .xterm-screen')
-    .evaluate((el) => el.getBoundingClientRect().toJSON())
+  const origin = await screenOrigin(page)
   const rect = {
     x: Math.round(origin.x + col * cell.width + 1),
     y: Math.round(origin.y + row * cell.height + 1),
@@ -146,10 +149,7 @@ async function expectImageAt(app: ElectronApplication, page: Page, row: number) 
     .toBe(true)
 }
 
-for (const [name, env] of [
-  ['WebGL', {}],
-  ['DOM', DOM_RENDERER]
-] as const) {
+for (const [name, env] of RENDERERS) {
   test(`${name} renderer: 이미지를 받은 placeholder 칸에는 이미지를, 받지 못한 칸에는 배경만 그린다`, async ({
     launch,
     dataDir
@@ -194,10 +194,7 @@ test('글꼴 크기를 바꿔도 이미지는 placeholder 칸에 맞춰 그린�
   await expectImageAt(app, page, IMAGE_ROW)
 })
 
-for (const [name, opts] of [
-  ['WebGL', {}],
-  ['DOM', DOM_RENDERER]
-] as const)
+for (const [name, opts] of RENDERERS)
   test(`${name} renderer: 선택한 placeholder 칸에는 이미지 위에 선택 색을 겹치고, 복사한 글에는 placeholder 가 없다`, async ({
     launch,
     dataDir
@@ -214,9 +211,7 @@ for (const [name, opts] of [
     const [redBefore, blueBefore] = [await average(lastSelected), await average(lastSelected + 1)]
 
     const cell = await cellSize(page)
-    const origin = await page
-      .locator('.terminal-view.active .xterm-screen')
-      .evaluate((el) => el.getBoundingClientRect().toJSON())
+    const origin = await screenOrigin(page)
     const y = origin.y + (IMAGE_ROW + 0.5) * cell.height
     await page.mouse.move(origin.x + 0.1 * cell.width, y)
     await page.mouse.down()
@@ -234,32 +229,24 @@ for (const [name, opts] of [
     await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe('IM')
   })
 
-// 큰 썸네일의 오른쪽 열(40~49 째)에 쓰는 diacritic. kitty 의 표에서 히브리 accent 로, 글꼴이 글자 칸 밖까지 그린다.
-const WIDE_COLUMN_DIACRITICS = [
-  0x0598, 0x0599, 0x059c, 0x059d, 0x059e, 0x059f, 0x05a0, 0x05a1, 0x05a8, 0x05a9
-]
+// 큰 썸네일의 오른쪽 열(40~49 째)에 쓰는 diacritic 은 kitty 의 표에서 히브리 accent 로, 글꼴이 글자 칸 밖까지 그린다.
+const WIDE_COLUMNS = Array.from({ length: 10 }, (_, i) => 40 + i)
 
-for (const [name, opts] of [
-  ['WebGL', {}],
-  ['DOM', DOM_RENDERER]
-] as const)
+for (const [name, opts] of RENDERERS)
   test(`${name} renderer: placeholder 의 diacritic 은 옆 글자 칸에 그려지지 않는다`, async ({
     launch,
     dataDir
   }) => {
     const { app, page } = await launch(opts)
-    const rgb = [IMAGE_ID >> 16, (IMAGE_ID >> 8) & 0xff, IMAGE_ID & 0xff].join(';')
-    let row = `  \x1b[38;2;${rgb}m`
-    for (const col of WIDE_COLUMN_DIACRITICS)
-      row += String.fromCodePoint(PLACEHOLDER, DIACRITICS[0], col)
-    const file = join(dataDir, 'wide.bin')
-    writeFileSync(file, `before\r\n${row}\x1b[39m  \r\nafter\r\n`)
-    await activeTerminal(page)
-    await page.keyboard.type(`clear; cat '${file}'; read x\n`)
-    await expect(screen(page)).toShow('after')
+    await showImage(
+      page,
+      dataDir,
+      '',
+      `before\r\n${placeholderRow('    ', IMAGE_ID, WIDE_COLUMNS)}after\r\n`
+    )
     const background = (await cellPixels(app, page, 40, 0))[0]
-    const last = LEFT + WIDE_COLUMN_DIACRITICS.length - 1
-    for (const col of [LEFT - 1, ...Array.from({ length: last - LEFT + 3 }, (_, i) => LEFT + i)]) {
+    // placeholder 칸과 그 왼쪽 한 칸, 오른쪽 두 칸.
+    for (let col = LEFT - 1; col <= LEFT + WIDE_COLUMNS.length + 1; col++) {
       const pixels = await cellPixels(app, page, col, IMAGE_ROW)
       expect(pixels.filter((p) => !same(p, background)).length, `col ${col}`).toBe(0)
     }

@@ -430,7 +430,7 @@ onMounted(() => {
       outcome.value = 'opened'
       emit('spawned', dir)
     },
-    onResync: () => imageLayer?.keepImagesThroughNextReset()
+    output: imageLayer
   })
   // 조합한 글자는 다음 키가 오면 그 키보다 먼저 setTimeout 을 기다리지 않고 간다. 그 바로 뒤에 보낸다.
   // pty 에 보내는 attach 의 listener 보다 뒤에 걸어야 미룬 키가 조합한 글자 뒤로 간다.
@@ -546,14 +546,6 @@ onBeforeUnmount(() => {
 
 .terminal-view :deep(.xterm) {
   padding-left: var(--pad);
-}
-
-/* Claude Code 의 이미지 썸네일(`imageLayer.ts`). xterm 이 글자·선택·링크 밑줄을 그리는 layer 위, helpers(5)·decoration(6) 아래에 둔다.
-   DOM renderer 는 선택한 글자를 z-index 2 인 span 으로 선택 layer 위에 다시 그리므로 그보다 위여야 placeholder 글자를 가린다.
-   선택 색은 `imageLayer.ts` 가 겹쳐 그린다. 클릭은 아래의 xterm 이 받아 프로그램에 마우스 보고로 보내야 한다. */
-.terminal-view :deep(.xterm .maru-image-layer) {
-  z-index: 3;
-  pointer-events: none;
 }
 
 /* xterm.css 가 viewport 를 검게 칠하는데, viewport 는 여백까지 덮고 테마 배경은 그 안쪽에만 칠해진다.

@@ -1,21 +1,13 @@
-import { DIACRITIC_INDEX, MARK_INDEX, SELECTORS } from './kittyGraphics'
+import { DIACRITICS, MARK_INDEX, PLACEHOLDER, SELECTORS } from './kittyGraphics'
 
-// U+10EEEE 의 UTF-8.
-const PLACEHOLDER_UTF8 = [0xf4, 0x8e, 0xbb, 0xae]
+const encoder = new TextEncoder()
+const utf8 = (cp: number): Uint8Array => encoder.encode(String.fromCodePoint(cp))
 
-function utf8(cp: number): number[] {
-  if (cp < 0x80) return [cp]
-  if (cp < 0x800) return [0xc0 | (cp >> 6), 0x80 | (cp & 0x3f)]
-  if (cp < 0x10000) return [0xe0 | (cp >> 12), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f)]
-  return [
-    0xf0 | (cp >> 18),
-    0x80 | ((cp >> 12) & 0x3f),
-    0x80 | ((cp >> 6) & 0x3f),
-    0x80 | (cp & 0x3f)
-  ]
-}
-
-const SELECTOR_UTF8 = SELECTORS.map(utf8)
+const PLACEHOLDER_UTF8 = utf8(PLACEHOLDER)
+// 번호를 싣는 diacritic 에서 같은 번호인 selector 의 UTF-8 로. 번호가 `SELECTORS` 의 수 이상인 diacritic 은 없어 그대로 둔다.
+const SELECTOR_UTF8: ReadonlyMap<number, Uint8Array> = new Map(
+  DIACRITICS.slice(0, SELECTORS.length).map((cp, i) => [cp, utf8(SELECTORS[i])])
+)
 
 function sequenceLength(lead: number): number {
   if (lead >= 0xf0 && lead <= 0xf7) return 4
@@ -41,6 +33,8 @@ export class PlaceholderRewriter {
   private carry: Uint8Array | undefined
   // 마지막 placeholder 뒤에서 읽은 번호 글자(diacritic·selector) 수. placeholder 뒤가 아니면 -1.
   private marks = -1
+  /** placeholder 를 한 번이라도 지났는지. 지나기 전에는 화면에 placeholder 가 없다. */
+  seen = false
 
   /** 출력이 처음부터 다시 온다(resync). 앞 스트림에서 들고 있던 것을 버린다. */
   reset(): void {
@@ -69,33 +63,37 @@ export class PlaceholderRewriter {
           break
         }
         const cp = decode(input, i, length)
-        const index = MARK_INDEX.get(cp)
-        if (index !== undefined) {
-          const replaced = DIACRITIC_INDEX.has(cp) ? SELECTOR_UTF8[index] : undefined
-          if (replaced) out.set(replaced, n)
-          else out.set(input.subarray(i, i + length), n)
-          n += replaced ? replaced.length : length
+        if (MARK_INDEX.has(cp)) {
+          const bytes = SELECTOR_UTF8.get(cp) ?? input.subarray(i, i + length)
+          out.set(bytes, n)
+          n += bytes.length
           i += length
           this.marks = this.marks === 2 ? -1 : this.marks + 1
           continue
         }
         this.marks = -1
       }
-      if (input[i] === 0xf4) {
-        const rest = Math.min(4, input.length - i)
-        let match = true
-        for (let k = 0; k < rest; k++) if (input[i + k] !== PLACEHOLDER_UTF8[k]) match = false
-        if (match && rest < 4) {
-          this.carry = input.slice(i)
-          break
-        }
-        if (match) {
-          out.set(PLACEHOLDER_UTF8, n)
-          n += 4
-          i += 4
-          this.marks = 0
-          continue
-        }
+      // placeholder 의 첫 바이트(0xf4) 앞까지는 그대로 옮긴다.
+      const next = input.indexOf(0xf4, i)
+      const end = next < 0 ? input.length : next
+      out.set(input.subarray(i, end), n)
+      n += end - i
+      i = end
+      if (i === input.length) break
+      const rest = Math.min(4, input.length - i)
+      let match = true
+      for (let k = 0; k < rest; k++) if (input[i + k] !== PLACEHOLDER_UTF8[k]) match = false
+      if (match && rest < 4) {
+        this.carry = input.slice(i)
+        break
+      }
+      if (match) {
+        out.set(PLACEHOLDER_UTF8, n)
+        n += 4
+        i += 4
+        this.marks = 0
+        this.seen = true
+        continue
       }
       out[n++] = input[i++]
     }

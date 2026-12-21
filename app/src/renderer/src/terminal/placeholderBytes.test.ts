@@ -1,9 +1,15 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { DIACRITICS, readPlaceholder, SELECTORS, stripPlaceholders } from './kittyGraphics'
+import {
+  DIACRITICS,
+  PLACEHOLDER,
+  readPlaceholder,
+  SELECTORS,
+  stripPlaceholders
+} from './kittyGraphics'
 import { PlaceholderRewriter } from './placeholderBytes'
 
-const P = String.fromCodePoint(0x10eeee)
+const P = String.fromCodePoint(PLACEHOLDER)
 const d = (n: number): string => String.fromCodePoint(DIACRITICS[n])
 const v = (n: number): string => String.fromCodePoint(SELECTORS[n])
 const encoder = new TextEncoder()
@@ -22,16 +28,6 @@ const readAll = (text: string) =>
     .split(P)
     .slice(1)
     .map((s) => readPlaceholder(P + s))
-
-describe('SELECTORS', () => {
-  it('254개이고 diacritic 과 겹치지 않으며, 폭을 바꾸는 VS15·VS16 은 없다', () => {
-    expect(SELECTORS).toHaveLength(254)
-    expect(new Set(SELECTORS).size).toBe(254)
-    expect(SELECTORS.filter((cp) => DIACRITICS.includes(cp))).toEqual([])
-    expect(SELECTORS).not.toContain(0xfe0e)
-    expect(SELECTORS).not.toContain(0xfe0f)
-  })
-})
 
 describe('PlaceholderRewriter', () => {
   it('placeholder 뒤의 diacritic 셋을 같은 번호의 variation selector 로 바꾼다', () => {
@@ -60,6 +56,14 @@ describe('PlaceholderRewriter', () => {
     expect(r.rewrite(bytes.subarray(0, 2))).toHaveLength(0)
     r.reset()
     expect(decoder.decode(r.rewrite(encoder.encode(`a${d(0)}`)))).toBe(`a${d(0)}`)
+  })
+
+  it('placeholder 를 지나야 seen 이 된다', () => {
+    const r = new PlaceholderRewriter()
+    r.rewrite(encoder.encode(`a${d(0)}`))
+    expect(r.seen).toBe(false)
+    r.rewrite(encoder.encode(`b${P}`))
+    expect(r.seen).toBe(true)
   })
 
   it('placeholder 가 없는 출력은 그대로 돌려준다', () => {

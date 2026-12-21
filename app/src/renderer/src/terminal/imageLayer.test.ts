@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
 import { Terminal } from '@xterm/xterm'
 import { describe, expect, it } from 'vitest'
-import { attach } from '../pty/attach'
-import type { PtyConnection, PtyMessage } from '../pty/connection'
 import { handleKittyGraphics, paletteColor } from './imageLayer'
 
 describe('paletteColor', () => {
@@ -57,11 +55,19 @@ describe('handleKittyGraphics', () => {
     expect(term.buffer.active.getLine(0)!.translateToString(true)).toBe('')
   })
 
-  it('keepImagesThroughNextReset 뒤의 RIS 한 번은 이미지를 지우지 않는다', async () => {
+  it('resync 뒤의 RIS 한 번은 이미지를 지우지 않는다', async () => {
     const { term, got, layer } = setup()
-    layer.keepImagesThroughNextReset()
+    layer.resync()
     await write(term, '\x1bc')
     expect(got).toEqual([])
+    await write(term, '\x1bc')
+    expect(got).toEqual(['reset'])
+  })
+
+  it('resync 앞에 받아 xterm 이 아직 처리하지 않은 RIS 로는 지운다', async () => {
+    const { term, got, layer } = setup()
+    term.write('\x1bc')
+    layer.resync()
     await write(term, '\x1bc')
     expect(got).toEqual(['reset'])
   })
@@ -71,42 +77,5 @@ describe('handleKittyGraphics', () => {
     layer.dispose()
     await write(term, '\x1b_Gi=1\x1b\\\x1bc')
     expect(got).toEqual([])
-  })
-})
-
-describe('resync 와 함께', () => {
-  const latin1 = (s: string): Uint8Array => Uint8Array.from(s, (c) => c.charCodeAt(0))
-  const header = (type: string) =>
-    JSON.stringify({ type, cols: 20, rows: 4, cursor_x: 0, cursor_y: 0 })
-
-  // maru-pty 는 resync 헤더 뒤에 RIS 와 재생을 보낸다(`docs/contracts/terminal-grid-and-replay.md`). 재생한 placeholder 가
-  // 이미지를 다시 찾을 수 있도록 그 RIS 로는 지우지 않는다.
-  it('resync 헤더 뒤의 RIS 로는 이미지를 지우지 않고, 그 뒤 프로그램이 보낸 RIS 로는 지운다', async () => {
-    const { term, got, layer } = setup()
-    let deliver: (msg: PtyMessage) => void = () => {}
-    const conn: PtyConnection = {
-      send: () => {},
-      ack: () => {},
-      onMessage: (cb) => (deliver = cb),
-      onClose: () => {},
-      kill: () => {},
-      close: () => {}
-    }
-    attach(term, conn, {
-      onExit: () => {},
-      onGone: () => {},
-      onSpawned: () => {},
-      onOpenFailed: () => {},
-      onResync: () => layer.keepImagesThroughNextReset()
-    })
-    deliver(header('attached'))
-    deliver(header('resync'))
-    deliver(latin1('\x1bc\x1b[H\x1b[2Jreplayed'))
-    deliver(JSON.stringify({ type: 'replay_end' }))
-    await write(term, '')
-    expect(got).toEqual([])
-    deliver(latin1('\x1bc'))
-    await write(term, '')
-    expect(got).toEqual(['reset'])
   })
 })

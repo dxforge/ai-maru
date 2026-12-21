@@ -2,6 +2,7 @@
 import { Terminal, type IModes } from '@xterm/xterm'
 import { describe, expect, it } from 'vitest'
 import { coreMatch } from '../../../shared/core-source'
+import { handleKittyGraphics } from '../terminal/imageLayer'
 import { attach, GONE_MESSAGE } from './attach'
 import type { PtyConnection, PtyMessage } from './connection'
 
@@ -432,6 +433,24 @@ describe('attach', () => {
       expect(changed(fresh)).toBe(false)
     }
   )
+  // 재생한 placeholder 가 이미지를 다시 찾을 수 있도록, resync 헤더 뒤에 오는 RIS 로는 이미지를 지우지 않는다.
+  it('resync 헤더 뒤의 RIS 로는 이미지를 지우지 않고, 그 뒤 프로그램이 보낸 RIS 로는 지운다', async () => {
+    const term = new Terminal({ cols: 20, rows: 4, allowProposedApi: true })
+    const got: string[] = []
+    const output = handleKittyGraphics(term, { handle: () => {}, reset: () => got.push('reset') })
+    const { conn, deliver } = fakeConnection()
+    attach(term, conn, { ...handlers, output })
+    deliver(header('attached'))
+    deliver(header('resync'))
+    deliver(latin1(`${VT_RESET}\x1b[H\x1b[2Jreplayed`))
+    deliver(REPLAY_END)
+    await new Promise<void>((done) => term.write('', done))
+    expect(got).toEqual([])
+    deliver(latin1('\x1bc'))
+    await new Promise<void>((done) => term.write('', done))
+    expect(got).toEqual(['reset'])
+    term.dispose()
+  })
   it('재생이 커서를 숨겼으면 resync 뒤에도 커서가 숨어 있다', async () => {
     const replay = '\x1b[H\x1b[2Jx\x1b[?25l'
     const resynced = await drawn([
