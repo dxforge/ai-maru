@@ -183,6 +183,8 @@ export class KittyImages<T> {
   // 같은 id 를 다시 받으면 앞서 디코딩 중인 이미지는 버린다.
   private readonly generation = new Map<number, number>()
   private nextGeneration = 0
+  // 디코딩은 한 번에 하나씩 한다. 동시에 디코딩하면 한도 아래 이미지라도 여러 장이 한꺼번에 메모리를 잡기 때문이다.
+  private decoding: Promise<void> = Promise.resolve()
 
   constructor(
     private readonly decode: Decode<T>,
@@ -247,27 +249,37 @@ export class KittyImages<T> {
     } catch {
       return
     }
+    // 디코딩하기 전에 IHDR 에 적힌 크기로 한도를 본다. 디코딩한 뒤에 세면 작은 PNG 가 큰 픽셀 버퍼로 풀리는 것을 막지
+    // 못하기 때문이다. PNG signature 가 없으면 크기를 읽을 수 없으므로 버린다.
+    const header = pngSize(png)
+    if (!header || header.width * header.height * 4 > this.limit) return
     const generation = ++this.nextGeneration
     this.generation.set(p.id, generation)
-    this.decode(png).then(
-      ({ image, size }) => {
-        if (this.generation.get(p.id) !== generation) return this.dispose(image)
-        this.generation.delete(p.id)
-        this.remove(p.id)
-        this.images.set(p.id, {
-          image,
-          size,
-          cols: p.cols,
-          rows: p.rows,
-          bytes: size.width * size.height * 4
-        })
-        this.evict(p.id)
-        this.changed()
-      },
-      () => {
-        if (this.generation.get(p.id) === generation) this.generation.delete(p.id)
+    const current = () => this.generation.get(p.id) === generation
+    this.decoding = this.decoding.then(async () => {
+      if (!current()) return
+      let decoded: Awaited<ReturnType<Decode<T>>>
+      try {
+        decoded = await this.decode(png)
+      } catch {
+        if (current()) this.generation.delete(p.id)
+        return
       }
-    )
+      const { image, size } = decoded
+      if (!current()) return this.dispose(image)
+      this.generation.delete(p.id)
+      this.remove(p.id)
+      this.images.set(p.id, {
+        image,
+        size,
+        cols: p.cols,
+        rows: p.rows,
+        bytes: size.width * size.height * 4
+      })
+      this.evict(p.id)
+      this.changed()
+    })
+    this.decoding = this.decoding.catch((e) => console.error('maru: cannot store the image:', e))
   }
 
   private delete(keys: Map<string, string>): void {
@@ -299,6 +311,15 @@ export class KittyImages<T> {
       this.remove(id)
     }
   }
+}
+
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+
+function pngSize(png: Uint8Array): Size | undefined {
+  if (png.length < 24 || PNG_SIGNATURE.some((b, i) => png[i] !== b)) return undefined
+  if (String.fromCharCode(...png.subarray(12, 16)) !== 'IHDR') return undefined
+  const view = new DataView(png.buffer, png.byteOffset, 24)
+  return { width: view.getUint32(16), height: view.getUint32(20) }
 }
 
 function positive(value: string | undefined): number | undefined {

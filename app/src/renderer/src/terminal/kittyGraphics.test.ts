@@ -1,5 +1,5 @@
 import fc from 'fast-check'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   cellsFor,
   DIACRITICS,
@@ -260,18 +260,27 @@ describe('parseCommand', () => {
   })
 })
 
+const HEADER = 33
+function fakePng(text: string, size = { width: text.length, height: 1 }): Uint8Array {
+  const png = new Uint8Array(HEADER + text.length)
+  png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52])
+  const view = new DataView(png.buffer)
+  view.setUint32(16, size.width)
+  view.setUint32(20, size.height)
+  png.set(new TextEncoder().encode(text), HEADER)
+  return png
+}
+
 function harness(limit?: number) {
   const pending: { png: string; resolve: () => void; reject: () => void }[] = []
   const disposed: string[] = []
   let changes = 0
   const decode: Decode<string> = (png) =>
     new Promise((resolve, reject) => {
-      const text = new TextDecoder().decode(png)
-      pending.push({
-        png: text,
-        resolve: () => resolve({ image: text, size: { width: text.length, height: 1 } }),
-        reject
-      })
+      const text = new TextDecoder().decode(png.subarray(HEADER))
+      const view = new DataView(png.buffer, png.byteOffset)
+      const size = { width: view.getUint32(16), height: view.getUint32(20) }
+      pending.push({ png: text, resolve: () => resolve({ image: text, size }), reject })
     })
   const images = new KittyImages(
     decode,
@@ -279,15 +288,20 @@ function harness(limit?: number) {
     (image) => disposed.push(image),
     limit
   )
+  // `KittyImages` 는 앞 디코딩이 끝나야 다음 `decode` 를 부르므로, `pending` 이 빌 때까지 resolve 하고 기다리기를 되풀이한다.
+  const flush = () => new Promise((resolve) => setTimeout(resolve))
   const finish = async () => {
-    for (const p of pending.splice(0)) p.resolve()
-    await Promise.resolve()
-    await Promise.resolve()
+    await flush()
+    while (pending.length) {
+      for (const p of pending.splice(0)) p.resolve()
+      await flush()
+    }
   }
-  return { images, pending, disposed, finish, changes: () => changes }
+  return { images, pending, disposed, flush, finish, changes: () => changes }
 }
 
-const b64 = (s: string) => btoa(s)
+const b64 = (s: string, size?: { width: number; height: number }) =>
+  btoa(String.fromCharCode(...fakePng(s, size)))
 
 describe('KittyImages', () => {
   it('a=T,U=1 로 받은 이미지와 배치 크기를 들고 있는다', async () => {
@@ -371,12 +385,9 @@ describe('KittyImages', () => {
   it('디코딩 중에 같은 id 를 다시 받으면 늦게 끝난 앞의 디코딩은 버린다', async () => {
     const h = harness()
     h.images.handle(`a=T,U=1,f=100,i=1;${b64('old')}`)
+    await h.flush()
     h.images.handle(`a=T,U=1,f=100,i=1;${b64('new')}`)
-    const [old, fresh] = h.pending.splice(0)
-    fresh.resolve()
-    await Promise.resolve()
-    old.resolve()
-    await Promise.resolve()
+    await h.finish()
     expect(h.images.get(1)?.image).toBe('new')
     expect(h.disposed).toEqual(['old'])
   })
@@ -384,6 +395,7 @@ describe('KittyImages', () => {
   it('디코딩 중에 지운 이미지는 디코딩이 끝나도 넣지 않는다', async () => {
     const h = harness()
     h.images.handle(`a=T,U=1,f=100,i=1;${b64('x')}`)
+    await h.flush()
     h.images.handle('a=d,d=I,i=1')
     await h.finish()
     expect(h.images.get(1)).toBeUndefined()
@@ -404,14 +416,13 @@ describe('KittyImages', () => {
   it('디코딩에 실패하면 들고 있지 않는다', async () => {
     const h = harness()
     h.images.handle(`a=T,U=1,f=100,i=1;${b64('bad')}`)
+    await h.flush()
     h.pending.splice(0)[0].reject()
-    await Promise.resolve()
-    await Promise.resolve()
+    await h.flush()
     expect(h.images.get(1)).toBeUndefined()
     expect(h.changes()).toBe(0)
   })
 
-  // harness 의 decode 는 PNG 바이트 n 개를 n×1 픽셀로 푼다. 한도는 디코딩한 크기(픽셀 × 4)로 센다.
   it('디코딩한 크기가 한도를 넘으면 오래된 이미지부터 놓고, 방금 받은 이미지는 남긴다', async () => {
     const h = harness(40)
     for (const [id, png] of [
@@ -423,9 +434,73 @@ describe('KittyImages', () => {
       await h.finish()
     }
     expect([1, 2, 3].map((id) => h.images.get(id)?.image)).toEqual([undefined, 'bbbb', 'cccc'])
-    h.images.handle(`a=T,U=1,f=100,i=4;${b64('x'.repeat(20))}`)
+    h.images.handle(`a=T,U=1,f=100,i=4;${b64('x'.repeat(10))}`)
     await h.finish()
     expect([2, 3, 4].map((id) => h.images.get(id) !== undefined)).toEqual([false, false, true])
+  })
+
+  it('디코딩하면 한도를 넘는 PNG 는 디코딩하지 않고 버린다', async () => {
+    const h = harness(40)
+    h.images.handle(`a=T,U=1,f=100,i=1;${b64('x'.repeat(11))}`)
+    h.images.handle(`a=T,U=1,f=100,i=2;${b64('x', { width: 8000, height: 8000 })}`)
+    await h.flush()
+    expect(h.pending).toHaveLength(0)
+    await h.finish()
+    expect([1, 2].map((id) => h.images.get(id))).toEqual([undefined, undefined])
+    expect(h.changes()).toBe(0)
+  })
+
+  it('PNG 머리가 아닌 payload 는 디코딩하지 않는다', async () => {
+    const h = harness()
+    h.images.handle(`a=T,U=1,f=100,i=1;${btoa('GIF89a' + 'x'.repeat(40))}`)
+    await h.flush()
+    expect(h.pending).toHaveLength(0)
+  })
+
+  it('디코딩은 한 번에 하나씩 하고, 차례를 기다리는 사이 바뀌거나 지운 id 는 디코딩하지 않는다', async () => {
+    const h = harness()
+    h.images.handle(`a=T,U=1,f=100,i=1;${b64('one')}`)
+    h.images.handle(`a=T,U=1,f=100,i=2;${b64('two')}`)
+    h.images.handle(`a=T,U=1,f=100,i=2;${b64('two-again')}`)
+    h.images.handle(`a=T,U=1,f=100,i=3;${b64('three')}`)
+    h.images.handle('a=d,d=I,i=3')
+    await h.flush()
+    expect(h.pending.map((p) => p.png)).toEqual(['one'])
+    const decoded: string[] = []
+    while (h.pending.length) {
+      const p = h.pending.splice(0)
+      decoded.push(...p.map((x) => x.png))
+      p.forEach((x) => x.resolve())
+      await h.flush()
+      expect(h.pending.length).toBeLessThanOrEqual(1)
+    }
+    expect(decoded).toEqual(['one', 'two-again'])
+    expect([1, 2, 3].map((id) => h.images.get(id)?.image)).toEqual(['one', 'two-again', undefined])
+  })
+
+  it('그린 뒤 알리다 던져도 다음 이미지는 디코딩한다', async () => {
+    const pending: (() => void)[] = []
+    let calls = 0
+    const images = new KittyImages<string>(
+      (png) =>
+        new Promise((resolve) =>
+          pending.push(() => resolve({ image: String(png.length), size: { width: 1, height: 1 } }))
+        ),
+      () => {
+        if (calls++ === 0) throw new Error('draw failed')
+      }
+    )
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    images.handle(`a=T,U=1,f=100,i=1;${b64('one')}`)
+    images.handle(`a=T,U=1,f=100,i=2;${b64('two')}`)
+    for (let k = 0; k < 2; k++) {
+      await new Promise((resolve) => setTimeout(resolve))
+      pending.splice(0).forEach((resolve) => resolve())
+    }
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(images.get(2)).toBeDefined()
+    expect(error).toHaveBeenCalledOnce()
+    error.mockRestore()
   })
 
   it('a=d,d=i 도 그 id 만 지운다', async () => {
